@@ -151,7 +151,7 @@ func Calculate(in Input) Cart {
 				fmt.Sprintf("%s (%s) is no longer available.", l.Title, l.Size), &itemID})
 		case int32(qty) > l.Stock:
 			c.Errors = append(c.Errors, Problem{ErrInsufficientStock,
-				fmt.Sprintf("Only %d left of %s (%s).", l.Stock, l.Title, l.Size), &itemID})
+				StockMessage(l.Stock, l.Title, l.Size), &itemID})
 		}
 		if !l.CodEligible || !l.VendorCodEnabled {
 			c.Errors = append(c.Errors, Problem{ErrCODUnavailable,
@@ -278,4 +278,10 @@ func Money(cents int64) string {
 		s = "-" + s
 	}
 	return s
+}
+
+// StockMessage is the one wording for "not enough stock", used by the
+// calculator and by add/update item conflicts.
+func StockMessage(stock int32, title, size string) string {
+	return fmt.Sprintf("Only %d left of %s (%s).", stock, title, size)
 }

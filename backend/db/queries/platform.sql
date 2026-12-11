@@ -107,3 +107,9 @@ UPDATE categories SET parent_id = $2, name = $3, slug = $4, position = $5 WHERE 
 -- name: DeleteCategory :execrows
 DELETE FROM categories c WHERE c.id = $1
   AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id);
+
+-- name: ListVendorNotificationEmails :many
+-- Vendors among @ids that have a notification address set (checkout: one query, not one per vendor).
+SELECT id, notification_email::text AS notification_email FROM vendors
+WHERE id = ANY(@ids::uuid[]) AND notification_email IS NOT NULL AND btrim(notification_email) <> ''
+ORDER BY id;

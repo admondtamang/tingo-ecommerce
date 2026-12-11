@@ -5,10 +5,10 @@ Priority: customer storefront + checkout first; admin kept minimal. No analytics
 
 **Status (Dec 2026):** Milestones A and B are done, merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)),
 and checked item by item against the original requirements (see [Acceptance](#acceptance-check)).
-Next milestone is not chosen yet — see [Waiting on a decision](#waiting-on-a-decision) and [Next](#next-pick-one).
+C1 (CI + hardening) is done. Next milestone is not chosen yet — see [Waiting on a decision](#waiting-on-a-decision) and [Next](#next-pick-one).
 
 ## Waiting on a decision
-- [ ] **Pick the next milestone** (C1–C6 below). Recommendation: C1 (CI + hardening), then C2 (real auth).
+- [ ] **Pick the next milestone** (C2–C6 below). Recommendation: C2 (real auth).
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
@@ -34,8 +34,20 @@ Next milestone is not chosen yet — see [Waiting on a decision](#waiting-on-a-d
 - [x] Read-only products list (category, vendor, price, total stock)
 - → `docs/preview/milestone-b/`; full click-through of the running app in `docs/preview/live/`
 
+### C1 — CI + hardening
+- [x] GitHub Actions (`.github/workflows/ci.yml`): backend job with a Postgres 16 service (`sqlc diff`, `gofmt`, `go vet`, `go test -race`); web job (lint, `tsc`, build). `make check` runs the same.
+- [x] Guest carts idle for 30 days are deleted hourly by the worker (`cart.RunJanitor`; migration `00002` adds a partial index)
+- [x] Outbox backoff: first retry waits 5 s, doubling, capped at 30 min
+- [x] `cart.NewToken` returns an error instead of panicking
+- [x] One low-stock wording everywhere: "Only N left of {title} ({size})."
+- [x] Wrong-typed JSON fields answer 422 with the field name ("Must be a whole number."); unparseable JSON stays 400
+- [x] Checkout loads all vendors' notification emails in one query
+- [x] `tingo api` refuses to start without a `SESSION_SECRET` of ≥ 32 chars (unless `DEV_LOGIN=true`, which logs a warning)
+- [x] README and `.env.example` describe the real stack
+
 ### Quality gates (all green at merge)
-- Backend: `gofmt`, `go vet`, `go test ./... -race` — 38 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired cookies
+- CI runs on every PR and push to `main`
+- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 41 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired cookies
 - Web: `npm run lint`, `tsc --noEmit`, `npm run build`
 - Playwright end-to-end flows against the real stack (desktop + mobile, no horizontal overflow)
 
@@ -60,24 +72,15 @@ Original requirements vs. what shipped (verified Dec 2026).
 Not in A/B scope: customer accounts, real auth, product editing, platform admin, analytics, deployment (see Next).
 
 ## Known gaps / tech debt
-Small, none blocking. Fix opportunistically or fold into the next milestone.
-- [ ] **No CI.** `make check` exists but nothing runs it on PRs → add a GitHub Actions workflow (Postgres service + `make check`).
-- [ ] Cancelling a vendor order does not give back the coupon use.
-- [ ] Abandoned guest carts are never cleaned up (needs a periodic delete of old carts).
-- [ ] Outbox backoff: `ClaimOutbox` already increments `attempts`, so the first retry waits 10 s, not 5 s.
-- [ ] `cart.NewToken` panics on `crypto/rand` failure (cannot happen on Go ≥ 1.24, but the "no panics" rule says return an error).
-- [ ] Two wordings for low-stock messages ("Only N left of …" vs "Only N available in size …").
-- [ ] Malformed JSON bodies answer 400, never 422 with field names.
-- [ ] Checkout looks up each vendor's notification email one query at a time (fine at this scale).
-- [ ] `SESSION_SECRET` unset → random per process, so admin sessions end on API restart. Set it outside local dev.
-- [ ] README still describes the mock-data storefront.
+The C1 list is fixed (see [C1](#c1--ci--hardening)). Open:
+- [ ] Cancelling a vendor order does not give back the coupon use — waiting on the decision above.
 
 ## Next (pick one)
 Each needs approval before work starts.
 
 | Option | Scope | Notes |
 |---|---|---|
-| **C1 — CI + hardening** | GitHub Actions running `make check`; fix the tech-debt list above | Small; makes every later PR safer. Recommended first. |
+| ~~C1 — CI + hardening~~ | Done | See [C1](#c1--ci--hardening). |
 | **C2 — Real auth** | Clerk (or similar) for admin; replace dev sign-in; keep org scoping | Required before any public deploy. |
 | **C3 — Customer accounts** | Sign-up/sign-in, order history, merge guest cart into account cart on sign-in | Schema already has `carts.user_id`, `orders.user_id`. |
 | **C4 — Vendor catalog editing** | Create/edit products and variants, stock edits, archive | Queries already drafted in `catalog.sql` (`CreateProduct`, `UpsertVariant`, …). |
@@ -89,7 +92,7 @@ Later still: analytics (queries drafted in `ops.sql`), online payments, shipping
 ## How to run (local)
 ```bash
 make infra && make migrate && make seed   # Postgres + Mailpit (Docker), schema, demo data
-cd backend && go run ./cmd/tingo dev      # API :8080 + email worker, dev sign-in on
+cd backend && go run ./cmd/tingo dev      # API :8080 + worker (emails, cart cleanup), dev sign-in on
 cd web && npm install && API_URL=http://localhost:8080 npm run dev   # store :3000, admin /admin
 ```
 Mailpit inbox: http://localhost:8025 · demo coupons: `WELCOME10`, `WINTER20` (over $100), `FALL15` (expired).

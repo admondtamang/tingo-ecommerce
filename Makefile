@@ -3,6 +3,9 @@
 
 DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/tingo?sslmode=disable
 export DATABASE_URL
+# Tests create a throwaway database per package through this admin connection.
+TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+export TEST_DATABASE_URL
 
 help: ## Show commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -16,7 +19,7 @@ migrate: ## Apply DB migrations
 seed: ## Reset DB to demo data
 	cd backend && go run ./cmd/tingo seed
 
-api: ## Run API + email worker on :8080
+api: ## Run API + worker (emails, cart cleanup) on :8080, dev sign-in on
 	cd backend && go run ./cmd/tingo dev
 
 web: ## Run storefront on :3000
@@ -29,7 +32,7 @@ gen: ## Regenerate sqlc code + Next route types
 check: check-backend check-web ## Everything CI runs
 
 check-backend:
-	cd backend && test -z "$$(gofmt -l .)" && go vet ./... && go test ./... -count=1 -race
+	cd backend && sqlc diff && test -z "$$(gofmt -l .)" && go vet ./... && go test ./... -count=1 -race
 
 check-web:
 	cd web && npm run lint && npx tsc --noEmit && npm run build

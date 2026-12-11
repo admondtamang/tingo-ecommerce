@@ -159,7 +159,7 @@ func TestAddItemExceedingStock(t *testing.T) {
 	c.cart(http.MethodPost, "/store/cart/items", addReq{crewM, 1})
 
 	e := c.fail(http.MethodPost, "/store/cart/items", addReq{crewM, 1}, http.StatusConflict, cart.ErrInsufficientStock)
-	if e.Message != "Only 1 available in size M." {
+	if e.Message != "Only 1 left of French Terry Crewneck (M)." {
 		t.Fatalf("message: %q", e.Message)
 	}
 	if e.Cart == nil || len(e.Cart.Items) != 1 || e.Cart.Items[0].Quantity != 1 {

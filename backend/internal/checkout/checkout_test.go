@@ -62,7 +62,10 @@ func count(t *testing.T, d app.Deps, sql string, args ...any) int {
 func newCart(t *testing.T, d app.Deps, coupon string, lines ...line) (string, db.Cart) {
 	t.Helper()
 	ctx := context.Background()
-	raw, hash := cart.NewToken()
+	raw, hash, err := cart.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
 	c, err := d.Q.CreateGuestCart(ctx, hash)
 	if err != nil {
 		t.Fatal(err)

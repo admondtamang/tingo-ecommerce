@@ -191,14 +191,15 @@ func (s *Service) Place(ctx context.Context, rawToken string, req Request) (Orde
 			return Order{}, err
 		}
 	}
+	vendorIDs := make([]uuid.UUID, 0, len(view.Vendors))
 	for _, g := range view.Vendors {
-		v, err := q.GetVendor(ctx, g.Vendor.ID)
-		if err != nil {
-			return Order{}, fmt.Errorf("get vendor: %w", err)
-		}
-		if v.NotificationEmail == nil || strings.TrimSpace(*v.NotificationEmail) == "" {
-			continue
-		}
+		vendorIDs = append(vendorIDs, g.Vendor.ID)
+	}
+	notify, err := q.ListVendorNotificationEmails(ctx, vendorIDs) // only vendors with an address
+	if err != nil {
+		return Order{}, fmt.Errorf("vendor emails: %w", err)
+	}
+	for _, v := range notify {
 		if err := enqueue(ctx, q, TopicVendorNewOrder, VendorNewOrderPayload{OrderID: order.ID, VendorID: v.ID}); err != nil {
 			return Order{}, err
 		}

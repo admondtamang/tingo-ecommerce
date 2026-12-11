@@ -92,6 +92,19 @@ func (q *Queries) DeleteCartItem(ctx context.Context, arg DeleteCartItemParams) 
 	return result.RowsAffected(), nil
 }
 
+const deleteIdleGuestCarts = `-- name: DeleteIdleGuestCarts :execrows
+DELETE FROM carts WHERE user_id IS NULL AND updated_at < $1
+`
+
+// Guest carts nobody touched since @idle_before. Items go with them (ON DELETE CASCADE).
+func (q *Queries) DeleteIdleGuestCarts(ctx context.Context, idleBefore time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdleGuestCarts, idleBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getCartByTokenHash = `-- name: GetCartByTokenHash :one
 SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at FROM carts WHERE token_hash = $1
 `
