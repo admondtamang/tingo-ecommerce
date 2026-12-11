@@ -5,10 +5,10 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { ArrowLeft, Ban, CircleCheck, Truck } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
-import { money } from "@/lib/format";
+import { isRemote, money } from "@/lib/format";
 import type { AdminOrderDetail, VendorOrderStatus } from "@/lib/types";
 import { Notice, cls } from "../ui";
-import { AdminHeader, StatusBadge, useAdmin, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, useOrg, useOnUnauthorized } from "./admin-shell";
 
 const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; danger?: boolean }> = {
   out_for_delivery: { label: "Mark out for delivery", icon: Truck },
@@ -19,7 +19,7 @@ const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; da
 
 export function OrderDetailView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { org } = useAdmin();
+  const org = useOrg();
   const onUnauthorized = useOnUnauthorized();
   const [order, setOrder] = useState<AdminOrderDetail | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -73,7 +73,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
               <ul className="flex flex-col divide-y divide-outline-variant">
                 {order.items.map((it) => (
                   <li key={it.id} className="flex items-center gap-4 py-3">
-                    <Image src={it.image_url} alt="" width={56} height={56} className="size-14 rounded-lg object-cover bg-surface-container" />
+                    <Image src={it.image_url} unoptimized={isRemote(it.image_url)} alt="" width={56} height={56} className="size-14 rounded-lg object-cover bg-surface-container" />
                     <div className="min-w-0 flex-1">
                       <p className="font-body text-label-lg font-semibold truncate">{it.title}</p>
                       <p className="font-body text-body-sm text-on-surface-variant">

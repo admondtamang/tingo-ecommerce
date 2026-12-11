@@ -47,8 +47,10 @@ WHERE vo.order_id = $1
 ORDER BY v.name;
 
 -- name: ListUserOrders :many
-SELECT o.*,
-       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id)::int AS item_count
+-- A signed-in customer's order history, newest first.
+SELECT o.number, o.total_cents, o.created_at,
+       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id)::int AS item_count,
+       COALESCE((SELECT array_agg(DISTINCT vo.status) FROM vendor_orders vo WHERE vo.order_id = o.id), '{}')::text[] AS statuses
 FROM orders o
 WHERE o.user_id = $1
 ORDER BY o.created_at DESC

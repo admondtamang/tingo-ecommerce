@@ -37,16 +37,17 @@ func errCartEmpty() *httpx.Error {
 	return httpx.New(http.StatusConflict, ErrCartEmpty, "Your cart is empty.")
 }
 
-// Place turns the guest cart identified by rawToken into an order, in one
-// transaction. The returned order carries the one-time access key.
-// Business failures are *httpx.Error values.
-func (s *Service) Place(ctx context.Context, rawToken string, req Request) (Order, error) {
+// Place turns the owner's cart (account cart or guest cart) into an order, in
+// one transaction. A signed-in owner's order is linked to their account. The
+// returned order carries the one-time access key. Business failures are
+// *httpx.Error values.
+func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Order, error) {
 	req.normalize()
 	if fields := req.validate(); fields != nil {
 		return Order{}, httpx.Validation(fields)
 	}
 
-	dbCart, err := cart.FindByToken(ctx, s.d.Q, rawToken)
+	dbCart, err := cart.Find(ctx, s.d.Q, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, errCartEmpty()
 	}
@@ -102,7 +103,7 @@ func (s *Service) Place(ctx context.Context, rawToken string, req Request) (Orde
 		}
 		if n == 0 {
 			_ = tx.Rollback(ctx)
-			return Order{}, s.conflictWithFreshCart(ctx, rawToken, cart.ErrInsufficientStock,
+			return Order{}, s.conflictWithFreshCart(ctx, owner, cart.ErrInsufficientStock,
 				fmt.Sprintf("%s (%s) just sold out or has fewer units left than your cart holds.", it.Title, it.Size),
 				&it.ID)
 		}
@@ -117,7 +118,7 @@ func (s *Service) Place(ctx context.Context, rawToken string, req Request) (Orde
 		}
 		if n == 0 {
 			_ = tx.Rollback(ctx)
-			return Order{}, s.conflictWithFreshCart(ctx, rawToken, cart.ErrCouponExhausted,
+			return Order{}, s.conflictWithFreshCart(ctx, owner, cart.ErrCouponExhausted,
 				fmt.Sprintf("Coupon %s has just been fully redeemed.", view.Coupon.Code), nil)
 		}
 		couponCode = &view.Coupon.Code
@@ -135,6 +136,7 @@ func (s *Service) Place(ctx context.Context, rawToken string, req Request) (Orde
 		return Order{}, fmt.Errorf("encode address: %w", err)
 	}
 	order, err := q.InsertOrder(ctx, db.InsertOrderParams{
+		UserID:          uuid.NullUUID{UUID: owner.UserID, Valid: owner.SignedIn()},
 		AccessKeyHash:   accessHash,
 		Email:           optional(req.Email),
 		Phone:           optional(req.Phone),
@@ -235,9 +237,9 @@ func enqueue(ctx context.Context, q *db.Queries, topic string, payload any) erro
 // conflictWithFreshCart builds a 409 carrying the cart as it is now (read
 // after the checkout transaction was rolled back), so the client can show
 // what changed. If the item has a fresh problem, its message is used.
-func (s *Service) conflictWithFreshCart(ctx context.Context, rawToken, code, message string, itemID *uuid.UUID) error {
+func (s *Service) conflictWithFreshCart(ctx context.Context, owner cart.Owner, code, message string, itemID *uuid.UUID) error {
 	e := &httpx.Error{Status: http.StatusConflict, Code: code, Message: message}
-	dbCart, err := cart.FindByToken(ctx, s.d.Q, rawToken)
+	dbCart, err := cart.Find(ctx, s.d.Q, owner)
 	if err != nil {
 		s.d.Log.Warn("checkout: reload cart after conflict", "err", err)
 		return e

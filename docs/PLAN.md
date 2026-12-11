@@ -1,14 +1,15 @@
 # TINGO — plan & status
 
 Multi-vendor apparel marketplace, **Cash on Delivery only**.
-Priority: customer storefront + checkout first; admin kept minimal. No analytics or managed auth yet.
+Priority: customer storefront + checkout first; admin kept minimal. Built-in auth (no managed provider); no analytics yet.
 
 **Status (Dec 2026):** Milestones A and B are done, merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)),
 and checked item by item against the original requirements (see [Acceptance](#acceptance-check)).
-C1 (CI + hardening) is done. Next milestone is not chosen yet — see [Waiting on a decision](#waiting-on-a-decision) and [Next](#next-pick-one).
+C1 (CI + hardening) and C2–C5 (auth, customer accounts, catalog editing, platform admin) are done on branches awaiting review.
+Next candidate: C6 (deployment) — see [Next](#next-pick-one).
 
 ## Waiting on a decision
-- [ ] **Pick the next milestone** (C2–C6 below). Recommendation: C2 (real auth).
+- [ ] **Pick the next milestone.** Recommendation: C6 (deployment) — real auth is in place now.
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
@@ -26,7 +27,7 @@ C1 (CI + hardening) is done. Next milestone is not chosen yet — see [Waiting o
 - [x] **Step 3 — Wire & preview:** web talks to the real API via `/api` rewrite; server field errors shown on the form. → `docs/preview/milestone-a/`
 
 ### Milestone B — minimal admin
-- [x] Password-less test sign-in (super admin / org owner), only with `DEV_LOGIN=true`; HMAC-signed HttpOnly cookie, 12 h
+- [x] Password-less test sign-in (super admin / org owner), only with `DEV_LOGIN=true` (since C2 it issues a normal DB session)
 - [x] Org scoping: every route under `/admin/orgs/:org`; super admin sees all orgs, others only their memberships; other orgs answer 404.
   Access is per **organization**, not per vendor: `owner@knitlab.co` (Northwind) sees KnitLab Studio and Northline Apparel, never Base Loom.
 - [x] Vendor orders: status tabs with counts, search, detail page, mobile card layout
@@ -42,12 +43,41 @@ C1 (CI + hardening) is done. Next milestone is not chosen yet — see [Waiting o
 - [x] One low-stock wording everywhere: "Only N left of {title} ({size})."
 - [x] Wrong-typed JSON fields answer 422 with the field name ("Must be a whole number."); unparseable JSON stays 400
 - [x] Checkout loads all vendors' notification emails in one query
-- [x] `tingo api` refuses to start without a `SESSION_SECRET` of ≥ 32 chars (unless `DEV_LOGIN=true`, which logs a warning)
+- [x] ~~`tingo api` refuses to start without a `SESSION_SECRET`~~ — superseded in C2: sessions live in Postgres, no secret needed
 - [x] README and `.env.example` describe the real stack
+
+### C2 — Built-in auth
+- [x] Email + password in the Go API (`internal/auth`); argon2id (PHC string, m=19 MiB, t=2, p=1); unknown emails cost the same time
+- [x] Sessions in Postgres (migration `00003`): HttpOnly `tingo_session` cookie holds a random token, only its SHA-256 is stored; 30 days, sliding; `Secure` when `STORE_URL` is https; `SameSite=Lax`; new session on every sign-in
+- [x] Unsafe requests from another Origin are refused (403), on top of SameSite
+- [x] Login lockout (5 failures → 15 min) and per-IP rate limit on register/login/reset/password change (429)
+- [x] Forgot / reset password by email: token created by the worker at send time (never stored in the outbox), 1 h, single use; reset ends every session
+- [x] Change password ends the user's other sessions
+- [x] Dev sign-in kept only behind `DEV_LOGIN=true`; `SESSION_SECRET` removed
+- [x] Janitor (worker, hourly): idle guest carts, expired sessions, old password links
+
+### C3 — Customer accounts
+- [x] `/account/register`, `/account/login`, `/forgot-password`, `/reset-password`; account button in the header
+- [x] `/account`: order history (number, date, items, total, per-vendor statuses), change name, change password, sign out
+- [x] Signed-in users get an account cart (any device); on sign-in the guest cart merges in (quantities summed, capped at 99; coupon and contact details kept)
+- [x] Orders placed while signed in are linked to the account and readable without the access key; checkout prefills name/email
+
+### C4 — Vendor catalog editing
+- [x] Create / edit / archive products under `/admin/orgs/:org/products`; vendor must belong to the org
+- [x] Sizes with SKU + stock; stock edits are applied as a **difference** (`stock_was`), so sales during an edit are not lost; never below 0 (409)
+- [x] Optimistic locking on `updated_at`: a stale save answers 409 with a reload action
+- [x] Validation per field and per size row (duplicate SKU, image URL, compare-at > price, active needs price + image)
+- [x] Members: owners invite by email (invite link via the outbox, 7 days), change role, remove; the last owner can't be removed or demoted (row-locked)
+
+### C5 — Platform admin (super admin only; other users get 404)
+- [x] Organizations: list (vendor / member counts), create; jump to an org's members
+- [x] Vendors: list all, create in any org, edit (notification email, commission, dispatch time, COD, active)
+- [x] Coupons: create, edit (max uses can't drop below uses), delete — a used coupon is deactivated instead
+- [x] Categories: two-level tree, create, edit, delete only when it has no products or children
 
 ### Quality gates (all green at merge)
 - CI runs on every PR and push to `main`
-- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 41 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired cookies
+- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 52 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired sessions, lockout, rate limit, cart merge, concurrent last-owner removal
 - Web: `npm run lint`, `tsc --noEmit`, `npm run build`
 - Playwright end-to-end flows against the real stack (desktop + mobile, no horizontal overflow)
 
@@ -68,8 +98,12 @@ Original requirements vs. what shipped (verified Dec 2026).
 | Super admin sees every org; vendor sees only its org | B | ✅ |
 | Vendor orders: list, status changes, restock on cancel (exactly once) | B | ✅ |
 | Minimal admin: read-only products | B | ✅ |
+| Real auth (password, sessions, reset) | C2 | ✅ |
+| Customer accounts, order history, guest cart merge | C3 | ✅ |
+| Vendor product editing, members | C4 | ✅ |
+| Platform admin: orgs, vendors, coupons, categories | C5 | ✅ |
 
-Not in A/B scope: customer accounts, real auth, product editing, platform admin, analytics, deployment (see Next).
+Not done yet: analytics, deployment (see Next).
 
 ## Known gaps / tech debt
 The C1 list is fixed (see [C1](#c1--ci--hardening)). Open:
@@ -81,11 +115,11 @@ Each needs approval before work starts.
 | Option | Scope | Notes |
 |---|---|---|
 | ~~C1 — CI + hardening~~ | Done | See [C1](#c1--ci--hardening). |
-| **C2 — Real auth** | Clerk (or similar) for admin; replace dev sign-in; keep org scoping | Required before any public deploy. |
-| **C3 — Customer accounts** | Sign-up/sign-in, order history, merge guest cart into account cart on sign-in | Schema already has `carts.user_id`, `orders.user_id`. |
-| **C4 — Vendor catalog editing** | Create/edit products and variants, stock edits, archive | Queries already drafted in `catalog.sql` (`CreateProduct`, `UpsertVariant`, …). |
-| **C5 — Platform admin** | Super admin manages orgs, vendors, members, coupons, categories | Queries drafted in `platform.sql`. |
-| **C6 — Deployment** | Containers for API + web, managed Postgres, real SMTP, env/secrets, domain | Needs C2 first (dev sign-in must never ship). |
+| ~~C2 — Real auth~~ | Done | Built-in (argon2id + DB sessions). |
+| ~~C3 — Customer accounts~~ | Done | |
+| ~~C4 — Vendor catalog editing~~ | Done | |
+| ~~C5 — Platform admin~~ | Done | |
+| **C6 — Deployment** | Containers for API + web, managed Postgres, real SMTP, env/secrets, domain | `DEV_LOGIN` must stay off; HTTPS `STORE_URL` so the session cookie is `Secure`. |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments, shipping rates (shipping is free today).
 
@@ -95,6 +129,7 @@ make infra && make migrate && make seed   # Postgres + Mailpit (Docker), schema,
 cd backend && go run ./cmd/tingo dev      # API :8080 + worker (emails, cart cleanup), dev sign-in on
 cd web && npm install && API_URL=http://localhost:8080 npm run dev   # store :3000, admin /admin
 ```
+Demo accounts (password `tingo-demo-pass`): `admin@tingo.store` (super admin), `owner@knitlab.co` (org owner), `shopper@tingo.store` (customer).
 Mailpit inbox: http://localhost:8025 · demo coupons: `WELCOME10`, `WINTER20` (over $100), `FALL15` (expired).
 To share a local run, tunnel port **3000** (it serves pages and proxies `/api`), e.g. `ssh -p 443 -R0:localhost:3000 qr@free.pinggy.io`.
 Cloud Claude sessions cannot open public tunnels (their egress proxy re-terminates TLS), so previews from there are screenshots.
@@ -108,4 +143,5 @@ Cloud Claude sessions cannot open public tunnels (their egress proxy re-terminat
 - Platform-wide coupons. Stock is taken at order creation (conditional UPDATE) and returned on cancel.
 - Emails only through the transactional outbox; skipped when no address is configured.
 - Admin is org-scoped; only the super admin creates orgs and vendors.
+- Built-in auth: argon2id passwords, opaque session tokens in Postgres (revocable), Origin check + SameSite cookie for CSRF.
 - Dev sign-in is test-only and must never be enabled in production.

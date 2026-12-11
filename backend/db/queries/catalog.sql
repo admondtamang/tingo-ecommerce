@@ -66,12 +66,37 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING *;
 
 -- name: UpdateProduct :one
+-- Optimistic: 0 rows when someone saved the product since @expected_updated_at was read.
 UPDATE products SET
-    vendor_id = $2, title = $3, slug = $4, summary = $5, description = $6, color = $7, image_url = $8,
-    status = $9, cod_eligible = $10, price_cents = $11, compare_at_cents = $12, attributes = $13,
+    vendor_id = @vendor_id, title = @title, summary = @summary, description = @description, color = @color,
+    image_url = @image_url, status = @status, price_cents = @price_cents, compare_at_cents = @compare_at_cents,
     updated_at = now()
-WHERE id = $1
+WHERE id = @id AND updated_at = @expected_updated_at
 RETURNING *;
+
+-- name: LockProductInOrg :one
+SELECT p.* FROM products p
+JOIN vendors v ON v.id = p.vendor_id
+WHERE p.id = @id AND v.org_id = @org_id
+FOR UPDATE OF p;
+
+-- name: ProductSlugTaken :one
+SELECT EXISTS (SELECT 1 FROM products WHERE slug = $1)::bool;
+
+-- name: InsertVariant :exec
+INSERT INTO product_variants (product_id, sku, size, position, stock) VALUES ($1, $2, $3, $4, $5);
+
+-- name: UpdateVariantDetails :exec
+UPDATE product_variants SET sku = @sku, position = @position WHERE product_id = @product_id AND size = @size;
+
+-- name: AdjustVariantStock :execrows
+-- Applies an admin's stock edit as a delta, so units sold meanwhile are not
+-- overwritten. 0 rows => the result would go below zero.
+UPDATE product_variants SET stock = stock + @delta::int
+WHERE product_id = @product_id AND size = @size AND stock + @delta::int >= 0;
+
+-- name: CountCategories :one
+SELECT count(*)::int FROM categories WHERE id = ANY(@ids::uuid[]);
 
 -- name: ArchiveProduct :execrows
 UPDATE products p SET status = 'archived', updated_at = now()
@@ -85,13 +110,6 @@ DELETE FROM product_categories WHERE product_id = $1;
 INSERT INTO product_categories (product_id, category_id)
 SELECT @product_id::uuid, unnest(@category_ids::uuid[])
 ON CONFLICT DO NOTHING;
-
--- name: UpsertVariant :one
-INSERT INTO product_variants (product_id, sku, size, position, stock)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (product_id, size) DO UPDATE
-SET sku = EXCLUDED.sku, position = EXCLUDED.position, stock = EXCLUDED.stock
-RETURNING *;
 
 -- name: DeleteVariantsExcept :exec
 DELETE FROM product_variants WHERE product_id = @product_id AND NOT (size = ANY(@keep_sizes::text[]));

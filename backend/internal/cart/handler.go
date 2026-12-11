@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/mail"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -70,8 +69,8 @@ type customerRequest struct {
 
 func (h *handler) get(c echo.Context) error {
 	ctx := c.Request().Context()
-	raw := c.Request().Header.Get(TokenHeader)
-	dbCart, err := FindByToken(ctx, h.q, raw)
+	owner := OwnerOf(c)
+	dbCart, err := Find(ctx, h.q, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c.JSON(http.StatusOK, EmptyView())
 	}
@@ -82,7 +81,9 @@ func (h *handler) get(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	c.Response().Header().Set(TokenHeader, raw)
+	if owner.Token != "" {
+		c.Response().Header().Set(TokenHeader, owner.Token)
+	}
 	return c.JSON(http.StatusOK, view)
 }
 
@@ -311,7 +312,7 @@ func (tc *txCart) errorWithCart(ctx context.Context, status int, code, message s
 // is a 404 cart_not_found. Any error from fn rolls everything back.
 func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *txCart) error) error {
 	ctx := c.Request().Context()
-	raw := c.Request().Header.Get(TokenHeader)
+	owner := OwnerOf(c)
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -321,19 +322,15 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 	q := h.q.WithTx(tx)
 
 	tc := &txCart{q: q, now: h.now()}
-	found, err := FindByToken(ctx, q, raw)
+	found, err := Find(ctx, q, owner)
 	switch {
 	case err == nil:
 		if tc.cart, err = q.LockCart(ctx, found.ID); err != nil {
 			return fmt.Errorf("lock cart: %w", err)
 		}
 	case errors.Is(err, pgx.ErrNoRows) && create:
-		var hash []byte
-		if raw, hash, err = NewToken(); err != nil {
+		if tc.cart, owner, err = createCart(ctx, q, owner); err != nil {
 			return err
-		}
-		if tc.cart, err = q.CreateGuestCart(ctx, hash); err != nil {
-			return fmt.Errorf("create cart: %w", err)
 		}
 		tc.isNew = true
 	case errors.Is(err, pgx.ErrNoRows):
@@ -361,7 +358,9 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit cart tx: %w", err)
 	}
-	c.Response().Header().Set(TokenHeader, raw)
+	if owner.Token != "" {
+		c.Response().Header().Set(TokenHeader, owner.Token)
+	}
 	return c.JSON(http.StatusOK, view)
 }
 
@@ -393,7 +392,7 @@ func parseItemID(c echo.Context) (uuid.UUID, bool) {
 func (r *customerRequest) validate() map[string]string {
 	fields := map[string]string{}
 	if r.Email != nil {
-		if e := strings.TrimSpace(*r.Email); e != "" && !validEmail(e) {
+		if e := strings.TrimSpace(*r.Email); e != "" && !httpx.ValidEmail(e) {
 			fields["email"] = "Enter a valid email address."
 		}
 	}
@@ -427,9 +426,4 @@ func (r *customerRequest) mergeInto(cust *Customer) {
 			cust.Address = &a
 		}
 	}
-}
-
-func validEmail(s string) bool {
-	a, err := mail.ParseAddress(s)
-	return err == nil && a.Address == s && a.Name == "" && strings.Contains(s[strings.LastIndex(s, "@")+1:], ".")
 }

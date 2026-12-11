@@ -461,8 +461,9 @@ func (q *Queries) ListOrderItems(ctx context.Context, orderID uuid.UUID) ([]Orde
 }
 
 const listUserOrders = `-- name: ListUserOrders :many
-SELECT o.id, o.number, o.user_id, o.access_key_hash, o.email, o.phone, o.customer_name, o.shipping_address, o.note, o.payment_method, o.coupon_code, o.subtotal_cents, o.discount_cents, o.shipping_cents, o.total_cents, o.created_at,
-       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id)::int AS item_count
+SELECT o.number, o.total_cents, o.created_at,
+       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id)::int AS item_count,
+       COALESCE((SELECT array_agg(DISTINCT vo.status) FROM vendor_orders vo WHERE vo.order_id = o.id), '{}')::text[] AS statuses
 FROM orders o
 WHERE o.user_id = $1
 ORDER BY o.created_at DESC
@@ -470,25 +471,14 @@ LIMIT 50
 `
 
 type ListUserOrdersRow struct {
-	ID              uuid.UUID       `json:"id"`
-	Number          string          `json:"number"`
-	UserID          uuid.NullUUID   `json:"user_id"`
-	AccessKeyHash   []byte          `json:"access_key_hash"`
-	Email           *string         `json:"email"`
-	Phone           *string         `json:"phone"`
-	CustomerName    string          `json:"customer_name"`
-	ShippingAddress json.RawMessage `json:"shipping_address"`
-	Note            string          `json:"note"`
-	PaymentMethod   string          `json:"payment_method"`
-	CouponCode      *string         `json:"coupon_code"`
-	SubtotalCents   int64           `json:"subtotal_cents"`
-	DiscountCents   int64           `json:"discount_cents"`
-	ShippingCents   int64           `json:"shipping_cents"`
-	TotalCents      int64           `json:"total_cents"`
-	CreatedAt       time.Time       `json:"created_at"`
-	ItemCount       int32           `json:"item_count"`
+	Number     string    `json:"number"`
+	TotalCents int64     `json:"total_cents"`
+	CreatedAt  time.Time `json:"created_at"`
+	ItemCount  int32     `json:"item_count"`
+	Statuses   []string  `json:"statuses"`
 }
 
+// A signed-in customer's order history, newest first.
 func (q *Queries) ListUserOrders(ctx context.Context, userID uuid.NullUUID) ([]ListUserOrdersRow, error) {
 	rows, err := q.db.Query(ctx, listUserOrders, userID)
 	if err != nil {
@@ -499,23 +489,11 @@ func (q *Queries) ListUserOrders(ctx context.Context, userID uuid.NullUUID) ([]L
 	for rows.Next() {
 		var i ListUserOrdersRow
 		if err := rows.Scan(
-			&i.ID,
 			&i.Number,
-			&i.UserID,
-			&i.AccessKeyHash,
-			&i.Email,
-			&i.Phone,
-			&i.CustomerName,
-			&i.ShippingAddress,
-			&i.Note,
-			&i.PaymentMethod,
-			&i.CouponCode,
-			&i.SubtotalCents,
-			&i.DiscountCents,
-			&i.ShippingCents,
 			&i.TotalCents,
 			&i.CreatedAt,
 			&i.ItemCount,
+			&i.Statuses,
 		); err != nil {
 			return nil, err
 		}

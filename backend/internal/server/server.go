@@ -3,12 +3,15 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/admin"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/catalog"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/config"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -19,6 +22,9 @@ func New(d app.Deps) *echo.Echo {
 	e.HideBanner = true
 	e.HidePort = true
 	e.HTTPErrorHandler = httpx.ErrorHandler(d.Log)
+	// Client IP (rate limits) from X-Forwarded-For, trusted only when the
+	// direct peer is loopback or a private address (the Next.js proxy).
+	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestID())
@@ -31,10 +37,15 @@ func New(d app.Deps) *echo.Echo {
 		},
 	}))
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins:  d.Cfg.CORSOrigins,
-		AllowHeaders:  []string{echo.HeaderContentType, cart.TokenHeader},
-		ExposeHeaders: []string{cart.TokenHeader},
+		AllowOrigins:     d.Cfg.CORSOrigins,
+		AllowHeaders:     []string{echo.HeaderContentType, cart.TokenHeader},
+		AllowCredentials: true,
+		ExposeHeaders:    []string{cart.TokenHeader},
 	}))
+
+	sess := auth.NewSessions(d.Q, d.Cfg.StoreURL)
+	e.Use(sameOrigin(d.Cfg))
+	e.Use(sess.Middleware)
 
 	e.GET("/healthz", func(c echo.Context) error {
 		if err := d.Pool.Ping(c.Request().Context()); err != nil {
@@ -43,11 +54,38 @@ func New(d app.Deps) *echo.Echo {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	auth.Register(e.Group("/auth"), d, sess, cart.AdoptGuestCart(d.Pool, d.Q))
+
 	store := e.Group("/store")
 	catalog.Register(store, d)
 	cart.Register(store, d)
 	checkout.Register(store, d)
 
-	admin.Register(e.Group("/admin"), d)
+	admin.Register(e.Group("/admin"), d, sess)
 	return e
+}
+
+// sameOrigin rejects state-changing requests that a browser sent from another
+// site (CSRF). Sessions are SameSite=Lax cookies already; this also covers
+// same-site subdomains. Requests without an Origin header (non-browser
+// clients) are allowed: they cannot carry a victim's cookie.
+func sameOrigin(cfg config.Config) echo.MiddlewareFunc {
+	allowed := map[string]bool{}
+	for _, o := range append([]string{cfg.StoreURL}, cfg.CORSOrigins...) {
+		if u, err := url.Parse(o); err == nil && u.Host != "" {
+			allowed[u.Scheme+"://"+u.Host] = true
+		}
+	}
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			switch c.Request().Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				return next(c)
+			}
+			if o := c.Request().Header.Get(echo.HeaderOrigin); o != "" && !allowed[o] {
+				return httpx.New(http.StatusForbidden, "bad_origin", "Request blocked: it came from another site.")
+			}
+			return next(c)
+		}
+	}
 }

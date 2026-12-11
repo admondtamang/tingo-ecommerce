@@ -7,46 +7,131 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
+const createPasswordToken = `-- name: CreatePasswordToken :exec
+
+INSERT INTO password_tokens (token_hash, user_id, purpose, expires_at) VALUES ($1, $2, $3, $4)
+`
+
+type CreatePasswordTokenParams struct {
+	TokenHash []byte    `json:"token_hash"`
+	UserID    uuid.UUID `json:"user_id"`
+	Purpose   string    `json:"purpose"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// ── Password tokens ────────────────────────────────────────────────
+func (q *Queries) CreatePasswordToken(ctx context.Context, arg CreatePasswordTokenParams) error {
+	_, err := q.db.Exec(ctx, createPasswordToken,
+		arg.TokenHash,
+		arg.UserID,
+		arg.Purpose,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const createSession = `-- name: CreateSession :exec
+
+INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
+`
+
+type CreateSessionParams struct {
+	TokenHash []byte    `json:"token_hash"`
+	UserID    uuid.UUID `json:"user_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// ── Sessions ───────────────────────────────────────────────────────
+func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
+	_, err := q.db.Exec(ctx, createSession, arg.TokenHash, arg.UserID, arg.ExpiresAt)
+	return err
+}
+
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (auth_subject, email, name, is_super_admin)
-VALUES ($1, $2, $3, $4)
-RETURNING id, auth_subject, email, name, is_super_admin, created_at
+INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
+RETURNING id, email, name, is_super_admin, created_at, password_hash, failed_logins, locked_until
 `
 
 type CreateUserParams struct {
-	AuthSubject  *string `json:"auth_subject"`
 	Email        string  `json:"email"`
 	Name         string  `json:"name"`
-	IsSuperAdmin bool    `json:"is_super_admin"`
+	PasswordHash *string `json:"password_hash"`
 }
 
+// Self sign-up (customers). Fails on a duplicate email (unique violation).
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUser,
-		arg.AuthSubject,
-		arg.Email,
-		arg.Name,
-		arg.IsSuperAdmin,
-	)
+	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.Name, arg.PasswordHash)
 	var i User
 	err := row.Scan(
 		&i.ID,
-		&i.AuthSubject,
 		&i.Email,
 		&i.Name,
 		&i.IsSuperAdmin,
 		&i.CreatedAt,
+		&i.PasswordHash,
+		&i.FailedLogins,
+		&i.LockedUntil,
 	)
 	return i, err
 }
 
+const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
+DELETE FROM sessions WHERE expires_at < now()
+`
+
+func (q *Queries) DeleteExpiredSessions(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSessions)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSession = `-- name: DeleteSession :exec
+DELETE FROM sessions WHERE token_hash = $1
+`
+
+func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.Exec(ctx, deleteSession, tokenHash)
+	return err
+}
+
+const deleteStalePasswordTokens = `-- name: DeleteStalePasswordTokens :execrows
+DELETE FROM password_tokens WHERE expires_at < now() - interval '7 days'
+`
+
+func (q *Queries) DeleteStalePasswordTokens(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStalePasswordTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2::bytea
+`
+
+type DeleteUserSessionsParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Keep   []byte    `json:"keep"`
+}
+
+// Signs a user out everywhere, except the session @keep (may be empty).
+func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessionsParams) error {
+	_, err := q.db.Exec(ctx, deleteUserSessions, arg.UserID, arg.Keep)
+	return err
+}
+
 const ensureUserByEmail = `-- name: EnsureUserByEmail :one
 INSERT INTO users (email, name) VALUES ($1, $2)
-ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-RETURNING id, auth_subject, email, name, is_super_admin, created_at
+ON CONFLICT (email) DO UPDATE SET name = CASE WHEN users.name = '' THEN EXCLUDED.name ELSE users.name END
+RETURNING id, email, name, is_super_admin, created_at, password_hash, failed_logins, locked_until
 `
 
 type EnsureUserByEmailParams struct {
@@ -54,19 +139,35 @@ type EnsureUserByEmailParams struct {
 	Name  string `json:"name"`
 }
 
-// Used by invitations: returns the existing user or creates an unlinked one.
+// Invitations: returns the existing user or creates one without a password.
 func (q *Queries) EnsureUserByEmail(ctx context.Context, arg EnsureUserByEmailParams) (User, error) {
 	row := q.db.QueryRow(ctx, ensureUserByEmail, arg.Email, arg.Name)
 	var i User
 	err := row.Scan(
 		&i.ID,
-		&i.AuthSubject,
 		&i.Email,
 		&i.Name,
 		&i.IsSuperAdmin,
 		&i.CreatedAt,
+		&i.PasswordHash,
+		&i.FailedLogins,
+		&i.LockedUntil,
 	)
 	return i, err
+}
+
+const extendSession = `-- name: ExtendSession :exec
+UPDATE sessions SET expires_at = $2 WHERE token_hash = $1
+`
+
+type ExtendSessionParams struct {
+	TokenHash []byte    `json:"token_hash"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) error {
+	_, err := q.db.Exec(ctx, extendSession, arg.TokenHash, arg.ExpiresAt)
+	return err
 }
 
 const getMembership = `-- name: GetMembership :one
@@ -106,8 +207,38 @@ func (q *Queries) GetOrganization(ctx context.Context, id uuid.UUID) (Organizati
 	return i, err
 }
 
+const getSessionUser = `-- name: GetSessionUser :one
+SELECT u.id, u.email, u.name, u.is_super_admin, u.created_at, u.password_hash, u.failed_logins, u.locked_until, s.expires_at AS session_expires_at
+FROM sessions s
+JOIN users u ON u.id = s.user_id
+WHERE s.token_hash = $1 AND s.expires_at > now()
+`
+
+type GetSessionUserRow struct {
+	User             User      `json:"user"`
+	SessionExpiresAt time.Time `json:"session_expires_at"`
+}
+
+// The signed-in user for a session token, if the session is still valid.
+func (q *Queries) GetSessionUser(ctx context.Context, tokenHash []byte) (GetSessionUserRow, error) {
+	row := q.db.QueryRow(ctx, getSessionUser, tokenHash)
+	var i GetSessionUserRow
+	err := row.Scan(
+		&i.User.ID,
+		&i.User.Email,
+		&i.User.Name,
+		&i.User.IsSuperAdmin,
+		&i.User.CreatedAt,
+		&i.User.PasswordHash,
+		&i.User.FailedLogins,
+		&i.User.LockedUntil,
+		&i.SessionExpiresAt,
+	)
+	return i, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, auth_subject, email, name, is_super_admin, created_at FROM users WHERE email = $1
+SELECT id, email, name, is_super_admin, created_at, password_hash, failed_logins, locked_until FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -115,17 +246,19 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 	var i User
 	err := row.Scan(
 		&i.ID,
-		&i.AuthSubject,
 		&i.Email,
 		&i.Name,
 		&i.IsSuperAdmin,
 		&i.CreatedAt,
+		&i.PasswordHash,
+		&i.FailedLogins,
+		&i.LockedUntil,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, auth_subject, email, name, is_super_admin, created_at FROM users WHERE id = $1
+SELECT id, email, name, is_super_admin, created_at, password_hash, failed_logins, locked_until FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -133,56 +266,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	var i User
 	err := row.Scan(
 		&i.ID,
-		&i.AuthSubject,
 		&i.Email,
 		&i.Name,
 		&i.IsSuperAdmin,
 		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getUserBySubject = `-- name: GetUserBySubject :one
-SELECT id, auth_subject, email, name, is_super_admin, created_at FROM users WHERE auth_subject = $1
-`
-
-func (q *Queries) GetUserBySubject(ctx context.Context, authSubject *string) (User, error) {
-	row := q.db.QueryRow(ctx, getUserBySubject, authSubject)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.AuthSubject,
-		&i.Email,
-		&i.Name,
-		&i.IsSuperAdmin,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const linkUserSubjectByEmail = `-- name: LinkUserSubjectByEmail :one
-UPDATE users SET auth_subject = $2, name = CASE WHEN name = '' THEN $3 ELSE name END
-WHERE email = $1 AND auth_subject IS NULL
-RETURNING id, auth_subject, email, name, is_super_admin, created_at
-`
-
-type LinkUserSubjectByEmailParams struct {
-	Email       string  `json:"email"`
-	AuthSubject *string `json:"auth_subject"`
-	Name        string  `json:"name"`
-}
-
-// Links a pre-invited (email only) user to their identity-provider subject.
-func (q *Queries) LinkUserSubjectByEmail(ctx context.Context, arg LinkUserSubjectByEmailParams) (User, error) {
-	row := q.db.QueryRow(ctx, linkUserSubjectByEmail, arg.Email, arg.AuthSubject, arg.Name)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.AuthSubject,
-		&i.Email,
-		&i.Name,
-		&i.IsSuperAdmin,
-		&i.CreatedAt,
+		&i.PasswordHash,
+		&i.FailedLogins,
+		&i.LockedUntil,
 	)
 	return i, err
 }
@@ -272,11 +362,105 @@ func (q *Queries) ListMembershipsForUser(ctx context.Context, userID uuid.UUID) 
 	return items, nil
 }
 
-const promoteSuperAdmins = `-- name: PromoteSuperAdmins :exec
-UPDATE users SET is_super_admin = true WHERE email = ANY($1::citext[])
+const recordFailedLogin = `-- name: RecordFailedLogin :one
+UPDATE users SET
+    failed_logins = failed_logins + 1,
+    locked_until  = CASE WHEN failed_logins + 1 >= $1::int THEN $2::timestamptz ELSE locked_until END
+WHERE id = $3
+RETURNING failed_logins, locked_until
 `
 
-func (q *Queries) PromoteSuperAdmins(ctx context.Context, emails []string) error {
-	_, err := q.db.Exec(ctx, promoteSuperAdmins, emails)
+type RecordFailedLoginParams struct {
+	MaxFailures int32     `json:"max_failures"`
+	LockUntil   time.Time `json:"lock_until"`
+	ID          uuid.UUID `json:"id"`
+}
+
+type RecordFailedLoginRow struct {
+	FailedLogins int32      `json:"failed_logins"`
+	LockedUntil  *time.Time `json:"locked_until"`
+}
+
+// After @max_failures wrong passwords in a row the account is locked until @lock_until.
+func (q *Queries) RecordFailedLogin(ctx context.Context, arg RecordFailedLoginParams) (RecordFailedLoginRow, error) {
+	row := q.db.QueryRow(ctx, recordFailedLogin, arg.MaxFailures, arg.LockUntil, arg.ID)
+	var i RecordFailedLoginRow
+	err := row.Scan(&i.FailedLogins, &i.LockedUntil)
+	return i, err
+}
+
+const resetFailedLogins = `-- name: ResetFailedLogins :exec
+UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1 AND (failed_logins <> 0 OR locked_until IS NOT NULL)
+`
+
+func (q *Queries) ResetFailedLogins(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetFailedLogins, id)
 	return err
+}
+
+const revokePasswordTokens = `-- name: RevokePasswordTokens :exec
+UPDATE password_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL
+`
+
+func (q *Queries) RevokePasswordTokens(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokePasswordTokens, userID)
+	return err
+}
+
+const setUserPassword = `-- name: SetUserPassword :exec
+UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1
+`
+
+type SetUserPasswordParams struct {
+	ID           uuid.UUID `json:"id"`
+	PasswordHash *string   `json:"password_hash"`
+}
+
+func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error {
+	_, err := q.db.Exec(ctx, setUserPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
+const updateUserName = `-- name: UpdateUserName :one
+UPDATE users SET name = $2 WHERE id = $1 RETURNING id, email, name, is_super_admin, created_at, password_hash, failed_logins, locked_until
+`
+
+type UpdateUserNameParams struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserName, arg.ID, arg.Name)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.IsSuperAdmin,
+		&i.CreatedAt,
+		&i.PasswordHash,
+		&i.FailedLogins,
+		&i.LockedUntil,
+	)
+	return i, err
+}
+
+const usePasswordToken = `-- name: UsePasswordToken :one
+UPDATE password_tokens SET used_at = now()
+WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+RETURNING user_id, purpose
+`
+
+type UsePasswordTokenRow struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Purpose string    `json:"purpose"`
+}
+
+// Single use: the conditional UPDATE lets exactly one caller have it.
+func (q *Queries) UsePasswordToken(ctx context.Context, tokenHash []byte) (UsePasswordTokenRow, error) {
+	row := q.db.QueryRow(ctx, usePasswordToken, tokenHash)
+	var i UsePasswordTokenRow
+	err := row.Scan(&i.UserID, &i.Purpose)
+	return i, err
 }

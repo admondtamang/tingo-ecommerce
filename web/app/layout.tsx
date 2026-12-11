@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Mono, DM_Sans, Instrument_Sans } from "next/font/google";
+import { AccountProvider } from "@/components/account-provider";
 import { CartProvider } from "@/components/cart-provider";
 import "./globals.css";
 
@@ -18,7 +19,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${dmSans.variable} ${instrumentSans.variable} ${dmMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-body">
-        <CartProvider>{children}</CartProvider>
+        <AccountProvider>
+          <CartProvider>{children}</CartProvider>
+        </AccountProvider>
       </body>
     </html>
   );

@@ -66,7 +66,7 @@ func placeOrder(t *testing.T, d app.Deps, req checkout.Request, coupon string, s
 			t.Fatal(err)
 		}
 	}
-	o, err := checkout.NewService(d).Place(ctx, raw, req)
+	o, err := checkout.NewService(d).Place(ctx, cart.Owner{Token: raw}, req)
 	if err != nil {
 		t.Fatalf("place order: %v", err)
 	}

@@ -3,12 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Eye, Search } from "lucide-react";
+import { Eye, Pencil, Plus, Search } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
-import { money } from "@/lib/format";
+import { isRemote, money } from "@/lib/format";
 import type { AdminProduct } from "@/lib/types";
-import { Notice } from "../ui";
-import { AdminHeader, useAdmin, useOnUnauthorized } from "./admin-shell";
+import { Notice, cls } from "../ui";
+import { AdminHeader, useOrg, useOnUnauthorized } from "./admin-shell";
 
 const productStatus = {
   active: "bg-success-container text-on-success-container",
@@ -17,7 +17,7 @@ const productStatus = {
 } as const;
 
 export function ProductsView() {
-  const { org } = useAdmin();
+  const org = useOrg();
   const onUnauthorized = useOnUnauthorized();
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
@@ -47,7 +47,10 @@ export function ProductsView() {
   return (
     <>
       <AdminHeader title="Products">
-        <span className="font-body text-body-sm text-on-surface-variant">Read-only for now</span>
+        <Link href="/admin/products/new" className={cls.btnPrimary.replace("h-12", "h-10")}>
+          <Plus className="size-[18px]" aria-hidden="true" />
+          New product
+        </Link>
       </AdminHeader>
       <div className="p-4 md:p-8 flex flex-col gap-5">
         <label className="relative sm:w-80">
@@ -75,7 +78,7 @@ export function ProductsView() {
                 <th className="px-4 py-3 font-semibold text-right">Price</th>
                 <th className="px-4 py-3 font-semibold text-right">Stock</th>
                 <th className="px-6 py-3 font-semibold text-right">
-                  <span className="sr-only">View</span>
+                  <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
@@ -98,8 +101,10 @@ export function ProductsView() {
                 <tr key={p.id} className="border-t border-outline-variant">
                   <td className="px-6 py-3">
                     <span className="flex items-center gap-3">
-                      <Image src={p.image_url} alt="" width={40} height={40} className="size-10 rounded-lg object-cover bg-surface-container" />
-                      <span className="font-semibold">{p.title}</span>
+                      <Image src={p.image_url} unoptimized={isRemote(p.image_url)} alt="" width={40} height={40} className="size-10 rounded-lg object-cover bg-surface-container" />
+                      <Link href={`/admin/products/${p.id}`} className="font-semibold hover:text-primary hover:underline">
+                        {p.title}
+                      </Link>
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -119,7 +124,15 @@ export function ProductsView() {
                   <td className={`px-4 py-3 text-right font-mono text-mono-md tabular-nums ${p.total_stock === 0 ? "text-error" : ""}`}>
                     {p.total_stock}
                   </td>
-                  <td className="px-6 py-3 text-right">
+                  <td className="px-6 py-3 text-right whitespace-nowrap">
+                    <Link
+                      href={`/admin/products/${p.id}`}
+                      className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
+                      aria-label={`Edit ${p.title}`}
+                    >
+                      <Pencil className="size-[18px]" aria-hidden="true" />
+                    </Link>
+                    {p.status === "active" && (
                     <Link
                       href={`/products/${p.slug}`}
                       className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
@@ -127,6 +140,7 @@ export function ProductsView() {
                     >
                       <Eye className="size-[18px]" aria-hidden="true" />
                     </Link>
+                    )}
                   </td>
                 </tr>
               ))}

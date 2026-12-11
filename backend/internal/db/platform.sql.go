@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const categorySlugTaken = `-- name: CategorySlugTaken :one
+SELECT EXISTS (SELECT 1 FROM categories WHERE slug = $1 AND id <> $2)::bool
+`
+
+type CategorySlugTakenParams struct {
+	Slug     string    `json:"slug"`
+	ExceptID uuid.UUID `json:"except_id"`
+}
+
+func (q *Queries) CategorySlugTaken(ctx context.Context, arg CategorySlugTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, categorySlugTaken, arg.Slug, arg.ExceptID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createCategory = `-- name: CreateCategory :one
 
 INSERT INTO categories (parent_id, name, slug, position) VALUES ($1, $2, $3, $4) RETURNING id, parent_id, name, slug, position, created_at
@@ -171,8 +187,10 @@ func (q *Queries) DeactivateCoupon(ctx context.Context, id uuid.UUID) (int64, er
 const deleteCategory = `-- name: DeleteCategory :execrows
 DELETE FROM categories c WHERE c.id = $1
   AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.category_id = c.id)
 `
 
+// Only an empty leaf: no sub-categories and no products.
 func (q *Queries) DeleteCategory(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteCategory, id)
 	if err != nil {
@@ -208,6 +226,24 @@ func (q *Queries) DeleteUnusedCoupon(ctx context.Context, id uuid.UUID) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getCategory = `-- name: GetCategory :one
+SELECT id, parent_id, name, slug, position, created_at FROM categories WHERE id = $1
+`
+
+func (q *Queries) GetCategory(ctx context.Context, id uuid.UUID) (Category, error) {
+	row := q.db.QueryRow(ctx, getCategory, id)
+	var i Category
+	err := row.Scan(
+		&i.ID,
+		&i.ParentID,
+		&i.Name,
+		&i.Slug,
+		&i.Position,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getCouponByCode = `-- name: GetCouponByCode :one
@@ -249,6 +285,41 @@ func (q *Queries) GetCouponByID(ctx context.Context, id uuid.UUID) (Coupon, erro
 		&i.UsedCount,
 		&i.ExpiresAt,
 		&i.Active,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getMember = `-- name: GetMember :one
+SELECT u.id AS user_id, u.email, u.name, m.role, (u.password_hash IS NOT NULL)::bool AS has_password, m.created_at
+FROM org_memberships m
+JOIN users u ON u.id = m.user_id
+WHERE m.org_id = $1 AND m.user_id = $2
+`
+
+type GetMemberParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+type GetMemberRow struct {
+	UserID      uuid.UUID `json:"user_id"`
+	Email       string    `json:"email"`
+	Name        string    `json:"name"`
+	Role        string    `json:"role"`
+	HasPassword bool      `json:"has_password"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
+	row := q.db.QueryRow(ctx, getMember, arg.OrgID, arg.UserID)
+	var i GetMemberRow
+	err := row.Scan(
+		&i.UserID,
+		&i.Email,
+		&i.Name,
+		&i.Role,
+		&i.HasPassword,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -401,7 +472,7 @@ func (q *Queries) ListCoupons(ctx context.Context) ([]Coupon, error) {
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT u.id AS user_id, u.email, u.name, m.role, (u.auth_subject IS NOT NULL)::bool AS has_signed_in, m.created_at
+SELECT u.id AS user_id, u.email, u.name, m.role, (u.password_hash IS NOT NULL)::bool AS has_password, m.created_at
 FROM org_memberships m
 JOIN users u ON u.id = m.user_id
 WHERE m.org_id = $1
@@ -413,7 +484,7 @@ type ListMembersRow struct {
 	Email       string    `json:"email"`
 	Name        string    `json:"name"`
 	Role        string    `json:"role"`
-	HasSignedIn bool      `json:"has_signed_in"`
+	HasPassword bool      `json:"has_password"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -431,7 +502,7 @@ func (q *Queries) ListMembers(ctx context.Context, orgID uuid.UUID) ([]ListMembe
 			&i.Email,
 			&i.Name,
 			&i.Role,
-			&i.HasSignedIn,
+			&i.HasPassword,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -574,6 +645,42 @@ func (q *Queries) ListVendorsByOrg(ctx context.Context, orgID uuid.UUID) ([]List
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockOrgOwners = `-- name: LockOrgOwners :many
+SELECT user_id FROM org_memberships WHERE org_id = $1 AND role = 'owner' ORDER BY user_id FOR UPDATE
+`
+
+// Owners of an org, locked, so two concurrent removals cannot both pass the last-owner check.
+func (q *Queries) LockOrgOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockOrgOwners, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const orgSlugTaken = `-- name: OrgSlugTaken :one
+SELECT EXISTS (SELECT 1 FROM organizations WHERE slug = $1)::bool
+`
+
+func (q *Queries) OrgSlugTaken(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, orgSlugTaken, slug)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const updateCategory = `-- name: UpdateCategory :one
@@ -761,4 +868,15 @@ func (q *Queries) UpsertMembership(ctx context.Context, arg UpsertMembershipPara
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const vendorSlugTaken = `-- name: VendorSlugTaken :one
+SELECT EXISTS (SELECT 1 FROM vendors WHERE slug = $1)::bool
+`
+
+func (q *Queries) VendorSlugTaken(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, vendorSlugTaken, slug)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }

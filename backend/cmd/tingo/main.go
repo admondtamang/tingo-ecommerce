@@ -3,7 +3,7 @@
 //	tingo migrate   apply database migrations
 //	tingo seed      reset the database to demo data (development only)
 //	tingo api       serve the HTTP API
-//	tingo worker    deliver outbox events (emails) and delete idle guest carts
+//	tingo worker    deliver outbox events (emails); delete idle guest carts, expired sessions and links
 //	tingo dev       migrate + api + worker in one process, dev sign-in on
 package main
 
@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
-	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/config"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/database"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/janitor"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/notify"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"golang.org/x/sync/errgroup"
@@ -72,9 +72,6 @@ func run(ctx context.Context, cmd string, log *slog.Logger) error {
 		log.Info("demo data loaded")
 		return nil
 	case "api":
-		if err := cfg.CheckSessionSecret(); err != nil {
-			return err
-		}
 		if cfg.DevLogin {
 			log.Warn("DEV_LOGIN=true: anyone can sign in to the admin without a password. Never use this in production.")
 		}
@@ -82,13 +79,13 @@ func run(ctx context.Context, cmd string, log *slog.Logger) error {
 	case "worker":
 		g, gctx := errgroup.WithContext(ctx)
 		g.Go(func() error { return notify.Run(gctx, d) })
-		g.Go(func() error { return cart.RunJanitor(gctx, d) })
+		g.Go(func() error { return janitor.Run(gctx, d) })
 		return g.Wait()
 	case "dev":
 		g, gctx := errgroup.WithContext(ctx)
 		g.Go(func() error { return serve(gctx, d) })
 		g.Go(func() error { return notify.Run(gctx, d) })
-		g.Go(func() error { return cart.RunJanitor(gctx, d) })
+		g.Go(func() error { return janitor.Run(gctx, d) })
 		return g.Wait()
 	}
 	return fmt.Errorf("unknown command %q", cmd)

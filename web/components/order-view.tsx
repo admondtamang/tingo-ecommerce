@@ -5,7 +5,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { Banknote, Check } from "lucide-react";
 import { checkoutApi, errorMessage } from "@/lib/api";
-import { money } from "@/lib/format";
+import { isRemote, money } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import { TotalsList } from "./order-summary";
 import { Notice, cls } from "./ui";
@@ -84,7 +84,7 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
             {order.items.map((i) => (
               <li key={i.sku} className="flex items-center gap-4">
                 <div className="relative size-16 shrink-0 rounded-lg overflow-hidden bg-surface-container-low">
-                  <Image src={i.image_url} alt="" fill sizes="64px" className="object-cover" />
+                  <Image src={i.image_url} unoptimized={isRemote(i.image_url)} alt="" fill sizes="64px" className="object-cover" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-headline text-title-md font-semibold truncate">{i.title}</p>

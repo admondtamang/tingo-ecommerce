@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Logo } from "./ui";
+import { AccountButton } from "./account-button";
 import { CartButton } from "./cart-button";
 
 type Variant = "store" | "cart" | "checkout" | "minimal";
@@ -21,8 +22,13 @@ export function SiteHeader({ variant = "store" }: { variant?: Variant }) {
             <div className="col-span-2">
               <Logo />
             </div>
-            <div className="justify-self-end">
-              {variant === "store" && <CartButton />}
+            <div className="justify-self-end flex items-center gap-1 sm:gap-2">
+              {variant === "store" && (
+                <>
+                  <AccountButton />
+                  <CartButton />
+                </>
+              )}
               {variant === "cart" && <BackLink href="/">Continue shopping</BackLink>}
             </div>
           </>

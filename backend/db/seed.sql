@@ -1,14 +1,16 @@
 -- Demo data (development only). Wipes everything and reloads the catalog
 -- the storefront mock used, so screens look identical against the real API.
-TRUNCATE outbox, order_items, vendor_orders, orders, cart_items, carts, coupons,
+TRUNCATE password_tokens, sessions, outbox, order_items, vendor_orders, orders, cart_items, carts, coupons,
          product_variants, product_categories, products, categories, vendors,
          org_memberships, organizations, users RESTART IDENTITY CASCADE;
 ALTER SEQUENCE order_number_seq RESTART WITH 84292;
 
--- Users (passwordless dev login arrives in Milestone B)
-INSERT INTO users (email, name, is_super_admin) VALUES
-    ('admin@tingo.store', 'TINGO Admin', true),
-    ('owner@knitlab.co', 'Kira Lab', false);
+-- Users. Every demo account's password is "tingo-demo-pass" (argon2id below).
+-- Demo data only: never load this seed into a real deployment.
+INSERT INTO users (email, name, is_super_admin, password_hash) VALUES
+    ('admin@tingo.store', 'TINGO Admin', true,  '$argon2id$v=19$m=19456,t=2,p=1$i+5g2FIMJSEUiy0ywuPUgw$YwBgRDRozxfWoilv7S67Cly5g/1DFOozrMSsRBarsaE'),
+    ('owner@knitlab.co',  'Kira Lab',    false, '$argon2id$v=19$m=19456,t=2,p=1$i+5g2FIMJSEUiy0ywuPUgw$YwBgRDRozxfWoilv7S67Cly5g/1DFOozrMSsRBarsaE'),
+    ('shopper@tingo.store', 'Sam Shopper', false, '$argon2id$v=19$m=19456,t=2,p=1$i+5g2FIMJSEUiy0ywuPUgw$YwBgRDRozxfWoilv7S67Cly5g/1DFOozrMSsRBarsaE');
 
 -- Organizations: one org manages two vendors, another manages one.
 INSERT INTO organizations (name, slug) VALUES

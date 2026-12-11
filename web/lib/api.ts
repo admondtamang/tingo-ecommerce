@@ -7,9 +7,24 @@
  *
  * The server is the single source of truth for the cart: every cart call
  * returns the full recalculated Cart. Guest carts are identified by an opaque
- * `Cart-Token` that the server issues and we keep in localStorage.
+ * `Cart-Token` that the server issues and we keep in localStorage. Signed-in
+ * shoppers (HttpOnly session cookie) use their account cart instead: at
+ * sign-in the server merges the guest cart into it, so we drop the token.
  */
 import type {
+  Account,
+  AccountOrder,
+  AdminCategory,
+  AdminCategoryInput,
+  AdminCoupon,
+  AdminCouponInput,
+  AdminMember,
+  AdminOrganization,
+  AdminProductForm,
+  AdminProductInput,
+  AdminVendor,
+  AdminVendorInput,
+  MemberRole,
   AdminMe,
   AdminOrderDetail,
   AdminOrderList,
@@ -135,7 +150,44 @@ export const checkoutApi = {
   },
 };
 
-/** Normalised message for any API failure. */
+// ── Accounts (browser; the session is an HttpOnly cookie on this origin) ──
+
+export const authApi = {
+  async register(email: string, password: string, name: string): Promise<Account> {
+    const me = await send<Account>("POST", "/auth/register", { email, password, name });
+    localStorage.removeItem(TOKEN_KEY); // the guest cart now lives in the account
+    return me;
+  },
+  async login(email: string, password: string): Promise<Account> {
+    const me = await send<Account>("POST", "/auth/login", { email, password });
+    localStorage.removeItem(TOKEN_KEY);
+    return me;
+  },
+  async logout(): Promise<void> {
+    await send<void>("POST", "/auth/logout");
+    localStorage.removeItem(TOKEN_KEY);
+  },
+  /** The signed-in account, or null when signed out. */
+  async me(): Promise<Account | null> {
+    try {
+      return await browserFetch<Account>("/auth/me");
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) return null;
+      throw err;
+    }
+  },
+  updateName: (name: string) => send<Account>("PATCH", "/auth/me", { name }),
+  changePassword: (current_password: string, new_password: string) =>
+    send<void>("POST", "/auth/password", { current_password, new_password }),
+  forgotPassword: (email: string) => send<void>("POST", "/auth/password/forgot", { email }),
+  async resetPassword(token: string, password: string): Promise<Account> {
+    const me = await send<Account>("POST", "/auth/password/reset", { token, password });
+    localStorage.removeItem(TOKEN_KEY);
+    return me;
+  },
+  orders: () => browserFetch<AccountOrder[]>("/store/account/orders"),
+};
+
 // ── Admin (browser; the session is an HttpOnly cookie on this origin) ──
 
 const orgPath = (org: string) => `/admin/orgs/${encodeURIComponent(org)}`;
@@ -147,10 +199,15 @@ function query(params: Record<string, string | undefined>): string {
   return s ? `?${s}` : "";
 }
 
+const productPath = (org: string, id: string) => `${orgPath(org)}/products/${encodeURIComponent(id)}`;
+const memberPath = (org: string, user: string) => `${orgPath(org)}/members/${encodeURIComponent(user)}`;
+const platform = "/admin/platform";
+
 export const adminApi = {
+  /** Dev-only password-less picker; 404 (dev_login_disabled) outside local testing. */
   devUsers: () => browserFetch<DevLoginUser[]>("/admin/dev-login"),
-  signIn: (email: string) => send<AdminMe>("POST", "/admin/dev-login", { email }),
-  signOut: () => send<void>("POST", "/admin/logout"),
+  devSignIn: (email: string) => send<AdminMe>("POST", "/admin/dev-login", { email }),
+  signOut: () => authApi.logout(),
   me: () => browserFetch<AdminMe>("/admin/me"),
   orders: (org: string, opts: { status?: VendorOrderStatus; q?: string } = {}) =>
     browserFetch<AdminOrderList>(`${orgPath(org)}/orders${query(opts)}`),
@@ -158,9 +215,40 @@ export const adminApi = {
     browserFetch<AdminOrderDetail>(`${orgPath(org)}/orders/${encodeURIComponent(id)}`),
   setOrderStatus: (org: string, id: string, status: VendorOrderStatus) =>
     send<AdminOrderDetail>("PATCH", `${orgPath(org)}/orders/${encodeURIComponent(id)}`, { status }),
-  products: (org: string, opts: { q?: string } = {}) =>
+  products: (org: string, opts: { q?: string; status?: string } = {}) =>
     browserFetch<AdminProduct[]>(`${orgPath(org)}/products${query(opts)}`),
+  product: (org: string, id: string) => browserFetch<AdminProductForm>(productPath(org, id)),
+  createProduct: (org: string, p: AdminProductInput) => send<AdminProductForm>("POST", `${orgPath(org)}/products`, p),
+  updateProduct: (org: string, id: string, p: AdminProductInput) => send<AdminProductForm>("PUT", productPath(org, id), p),
+  archiveProduct: (org: string, id: string) => send<void>("DELETE", productPath(org, id)),
+  vendors: (org: string) => browserFetch<AdminVendor[]>(`${orgPath(org)}/vendors`),
+  categories: () => browserFetch<AdminCategory[]>("/admin/categories"),
+
+  members: (org: string) => browserFetch<AdminMember[]>(`${orgPath(org)}/members`),
+  addMember: (org: string, m: { email: string; name: string; role: MemberRole }) =>
+    send<AdminMember>("POST", `${orgPath(org)}/members`, m),
+  setMemberRole: (org: string, user: string, role: MemberRole) => send<AdminMember>("PATCH", memberPath(org, user), { role }),
+  removeMember: (org: string, user: string) => send<void>("DELETE", memberPath(org, user)),
+
+  platform: {
+    orgs: () => browserFetch<AdminOrganization[]>(`${platform}/orgs`),
+    createOrg: (name: string) => send<AdminOrganization>("POST", `${platform}/orgs`, { name }),
+    vendors: () => browserFetch<AdminVendor[]>(`${platform}/vendors`),
+    createVendor: (v: AdminVendorInput) => send<AdminVendor>("POST", `${platform}/vendors`, v),
+    updateVendor: (id: string, v: AdminVendorInput) => send<AdminVendor>("PUT", `${platform}/vendors/${encodeURIComponent(id)}`, v),
+    coupons: () => browserFetch<AdminCoupon[]>(`${platform}/coupons`),
+    createCoupon: (c: AdminCouponInput) => send<AdminCoupon>("POST", `${platform}/coupons`, c),
+    updateCoupon: (id: string, c: AdminCouponInput) => send<AdminCoupon>("PUT", `${platform}/coupons/${encodeURIComponent(id)}`, c),
+    /** Deletes an unused coupon; a used one is deactivated instead (deleted: false). */
+    deleteCoupon: (id: string) => send<{ deleted: boolean }>("DELETE", `${platform}/coupons/${encodeURIComponent(id)}`),
+    categories: () => browserFetch<AdminCategory[]>(`${platform}/categories`),
+    createCategory: (c: AdminCategoryInput) => send<AdminCategory>("POST", `${platform}/categories`, c),
+    updateCategory: (id: string, c: AdminCategoryInput) => send<AdminCategory>("PUT", `${platform}/categories/${encodeURIComponent(id)}`, c),
+    deleteCategory: (id: string) => send<void>("DELETE", `${platform}/categories/${encodeURIComponent(id)}`),
+  },
 };
+
+/** Normalised message for any API failure. */
 
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiRequestError) return err.message;

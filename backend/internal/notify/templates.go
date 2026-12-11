@@ -194,3 +194,37 @@ func render(h *htmltemplate.Template, t *texttemplate.Template, data any) (html,
 	}
 	return hb.String(), tb.String(), nil
 }
+
+// passwordEmail: a forgot-password link, or an invitation to an organization
+// (with a link to set a password when the account has none yet).
+type passwordEmail struct {
+	Name    string
+	Invite  bool
+	OrgName string
+	Link    string // set-password link; "" for an invite to an account that has a password
+	SignIn  string // sign-in page, for invites without a link
+	Expires string // "1 hour", "7 days"
+}
+
+var passwordHTML = newHTML("password", `{{template "start"}}
+{{if .Invite}}<h1 style="margin:0 0 8px;font-size:22px;">You've been added to {{.OrgName}}</h1>
+<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">{{if .Name}}Hi {{.Name}}, you{{else}}You{{end}} can now manage {{.OrgName}}'s orders and products in TINGO Admin.</p>
+{{else}}<h1 style="margin:0 0 8px;font-size:22px;">Reset your password</h1>
+<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Someone (hopefully you) asked to reset the password of your TINGO account.</p>{{end}}
+{{if .Link}}<p style="margin:0 0 12px;"><a href="{{.Link}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">{{if .Invite}}Set your password{{else}}Choose a new password{{end}}</a></p>
+<p style="margin:0;color:#6B7280;font-size:13px;">The link works once and expires in {{.Expires}}.{{if not .Invite}} If you didn't ask for this, ignore this email; your password stays the same.{{end}}</p>
+{{else}}<p style="margin:0;"><a href="{{.SignIn}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">Sign in</a></p>{{end}}
+{{template "end"}}`)
+
+var passwordText = texttemplate.Must(texttemplate.New("password").Parse(`{{if .Invite}}You've been added to {{.OrgName}} on TINGO.
+
+You can now manage its orders and products in TINGO Admin.
+{{else}}Reset your TINGO password
+
+Someone (hopefully you) asked to reset the password of your TINGO account.
+{{end}}
+{{if .Link}}{{if .Invite}}Set your password{{else}}Choose a new password{{end}}: {{.Link}}
+
+The link works once and expires in {{.Expires}}.{{if not .Invite}} If you didn't ask for this, ignore this email; your password stays the same.{{end}}
+{{else}}Sign in: {{.SignIn}}
+{{end}}`))

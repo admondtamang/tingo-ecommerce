@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, ShoppingBag, Trash2, X } from "lucide-react";
 import { cartApi } from "@/lib/api";
-import { money } from "@/lib/format";
+import { isRemote, money } from "@/lib/format";
 import { useCart } from "./cart-provider";
 import { QuantityStepper } from "./quantity-stepper";
 import { TotalsList } from "./order-summary";
@@ -58,7 +58,7 @@ export function CartView() {
             {cart.items.map((item) => (
               <li key={item.id} className={`${cls.card} p-4 flex gap-4`}>
                 <Link href={`/products/${item.slug}`} className="relative shrink-0 size-20 md:size-24 rounded-lg overflow-hidden bg-surface-container-low">
-                  <Image src={item.image_url} alt="" fill sizes="96px" className="object-cover" />
+                  <Image src={item.image_url} unoptimized={isRemote(item.image_url)} alt="" fill sizes="96px" className="object-cover" />
                 </Link>
                 <div className="flex-1 min-w-0 flex flex-col gap-2">
                   <div className="flex items-start justify-between gap-3">
