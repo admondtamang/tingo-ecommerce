@@ -3,8 +3,14 @@
 Multi-vendor apparel marketplace, **Cash on Delivery only**.
 Priority: customer storefront + checkout first; admin kept minimal. No analytics or managed auth yet.
 
-**Status (Dec 2026):** Milestones A and B are done and merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)).
-Next milestone is not chosen yet — see [Next](#next-pick-one).
+**Status (Dec 2026):** Milestones A and B are done, merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)),
+and checked item by item against the original requirements (see [Acceptance](#acceptance-check)).
+Next milestone is not chosen yet — see [Waiting on a decision](#waiting-on-a-decision) and [Next](#next-pick-one).
+
+## Waiting on a decision
+- [ ] **Pick the next milestone** (C1–C6 below). Recommendation: C1 (CI + hardening), then C2 (real auth).
+- [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
+- [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
 ## Done
 
@@ -21,7 +27,8 @@ Next milestone is not chosen yet — see [Next](#next-pick-one).
 
 ### Milestone B — minimal admin
 - [x] Password-less test sign-in (super admin / org owner), only with `DEV_LOGIN=true`; HMAC-signed HttpOnly cookie, 12 h
-- [x] Org scoping: every route under `/admin/orgs/:org`; super admin sees all orgs, others only their memberships; other orgs answer 404
+- [x] Org scoping: every route under `/admin/orgs/:org`; super admin sees all orgs, others only their memberships; other orgs answer 404.
+  Access is per **organization**, not per vendor: `owner@knitlab.co` (Northwind) sees KnitLab Studio and Northline Apparel, never Base Loom.
 - [x] Vendor orders: status tabs with counts, search, detail page, mobile card layout
 - [x] Status flow `pending → out_for_delivery → collected`; cancel from either open state restocks under a row lock (restocks once)
 - [x] Read-only products list (category, vendor, price, total stock)
@@ -31,6 +38,26 @@ Next milestone is not chosen yet — see [Next](#next-pick-one).
 - Backend: `gofmt`, `go vet`, `go test ./... -race` — 38 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired cookies
 - Web: `npm run lint`, `tsc --noEmit`, `npm run build`
 - Playwright end-to-end flows against the real stack (desktop + mobile, no horizontal overflow)
+
+## Acceptance check
+Original requirements vs. what shipped (verified Dec 2026).
+
+| Requirement | Milestone | Status |
+|---|---|---|
+| Storefront: home, product, cart, checkout, confirmation; desktop + mobile, from the Stitch design | A | ✅ |
+| Server-side cart: separate API calls, totals recalculated on every change, single source of truth | A | ✅ |
+| Items from several vendors in one cart; order split per vendor | A | ✅ |
+| Guest checkout, Cash on Delivery only | A | ✅ |
+| Platform-wide coupons | A | ✅ |
+| Stock taken at order creation, no overselling (20 concurrent buyers, 1 unit → 1 order) | A | ✅ |
+| On order: email customer and vendor, only where an address is set | A | ✅ |
+| SMTP via Mailpit locally, with retries | A | ✅ |
+| Plain test login, no password: super admin + one vendor, test only | B | ✅ |
+| Super admin sees every org; vendor sees only its org | B | ✅ |
+| Vendor orders: list, status changes, restock on cancel (exactly once) | B | ✅ |
+| Minimal admin: read-only products | B | ✅ |
+
+Not in A/B scope: customer accounts, real auth, product editing, platform admin, analytics, deployment (see Next).
 
 ## Known gaps / tech debt
 Small, none blocking. Fix opportunistically or fold into the next milestone.
