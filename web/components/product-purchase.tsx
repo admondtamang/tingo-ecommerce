@@ -12,7 +12,8 @@ import { Notice, cls } from "./ui";
 
 export function ProductPurchase({ product }: { product: ProductDetail }) {
   const router = useRouter();
-  const { run, pending, error } = useCart();
+  const { run, pending } = useCart();
+  const [error, setError] = useState<string | null>(null);
   const firstAvailable = product.variants.find((v) => v.in_stock);
   const [variantId, setVariantId] = useState(product.variants.length === 1 ? firstAvailable?.id : undefined);
   const [qty, setQty] = useState(1);
@@ -24,8 +25,9 @@ export function ProductPurchase({ product }: { product: ProductDetail }) {
   async function add() {
     setTouched(true);
     if (!variant) return;
-    const ok = await run(() => cartApi.addItem(variant.id, qty));
-    if (ok) router.push("/cart");
+    const err = await run(() => cartApi.addItem(variant.id, qty));
+    setError(err);
+    if (!err) router.push("/cart");
   }
 
   return (

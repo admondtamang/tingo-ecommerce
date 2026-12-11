@@ -4,11 +4,11 @@ Priority: customer storefront + checkout. Admin minimal. No analytics, no Clerk 
 
 ## Milestone A — storefront + checkout
 - [x] **Step 1 — Static UI** (Next.js on mock data): home, product, cart, checkout, confirmation; desktop + mobile. *Approved.*
-- [ ] **Step 2 — Go backend** (2 parallel agents)
-  - [ ] Shared skeleton: Echo, config, error format, DB pool, migrations, seed data
-  - [ ] Agent 1: catalog API + cart API (`Cart-Token`, calculator, coupons)
-  - [ ] Agent 2: checkout transaction, outbox worker, customer/vendor emails, concurrency tests
-- [ ] **Step 3 — Wire & preview**: swap `web/lib/api.ts` to the real API, run flow, Mailpit emails, API log
+- [x] **Step 2 — Go backend** (2 parallel agents)
+  - [x] Shared skeleton: Echo, config, error format, DB pool, migrations, seed data
+  - [x] Agent 1: catalog API + cart API (`Cart-Token`, calculator, coupons)
+  - [x] Agent 2: checkout transaction, outbox worker, customer/vendor emails, concurrency tests
+- [x] **Step 3 — Wire & preview**: swap `web/lib/api.ts` to the real API, run flow, Mailpit emails, API log — done, see `docs/preview/milestone-a/`
 
 ## Milestone B — minimal admin
 - [ ] Passwordless test login (Super admin / Vendor), dev mode only

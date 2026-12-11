@@ -8,10 +8,11 @@ interface CartContextValue {
   /** Last cart returned by the server; null until the first load. */
   cart: Cart | null;
   pending: boolean;
-  error: string | null;
-  clearError: () => void;
-  /** Runs a cart mutation and replaces local state with the server's cart. */
-  run: (op: () => Promise<Cart>) => Promise<boolean>;
+  /**
+   * Runs a cart mutation and replaces local state with the server's cart.
+   * Resolves to null on success, or the error message for the caller to show.
+   */
+  run: (op: () => Promise<Cart>) => Promise<string | null>;
   reload: () => Promise<void>;
 }
 
@@ -20,7 +21,6 @@ const CartContext = createContext<CartContextValue | null>(null);
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     setCart(await cartApi.get());
@@ -36,23 +36,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const run = useCallback(async (op: () => Promise<Cart>) => {
     setPending(true);
-    setError(null);
     try {
       setCart(await op());
-      return true;
+      return null;
     } catch (err) {
-      setError(errorMessage(err));
       // Cart errors carry the server's current cart: resync instead of guessing.
       if (err instanceof ApiRequestError && err.cart) setCart(err.cart);
-      return false;
+      return errorMessage(err);
     } finally {
       setPending(false);
     }
   }, []);
 
   const value = useMemo(
-    () => ({ cart, pending, error, clearError: () => setError(null), run, reload }),
-    [cart, pending, error, run, reload],
+    () => ({ cart, pending, run, reload }),
+    [cart, pending, run, reload],
   );
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
