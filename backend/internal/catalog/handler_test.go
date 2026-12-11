@@ -1,0 +1,120 @@
+package catalog_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"github.com/admondtamang/simple-ecommerce/backend/internal/catalog"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
+	"github.com/labstack/echo/v4"
+)
+
+func get(t *testing.T, e *echo.Echo, path string, wantStatus int, v any) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	if rec.Code != wantStatus {
+		t.Fatalf("GET %s: status %d: %s", path, rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), v); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body, err)
+	}
+}
+
+func TestCatalog(t *testing.T) {
+	e := server.New(testutil.NewDeps(t))
+
+	t.Run("categories", func(t *testing.T) {
+		var cats []catalog.Category
+		get(t, e, "/store/categories", http.StatusOK, &cats)
+		var slugs []string
+		for _, c := range cats {
+			if c.ParentSlug != nil {
+				t.Fatalf("seed categories are top level: %+v", c)
+			}
+			slugs = append(slugs, c.Slug)
+		}
+		if !slices.Equal(slugs, []string{"tops", "hoodies", "bottoms", "accessories"}) {
+			t.Fatalf("slugs: %v", slugs)
+		}
+	})
+
+	t.Run("list products", func(t *testing.T) {
+		var raw []map[string]any
+		get(t, e, "/store/products", http.StatusOK, &raw)
+		if len(raw) != 6 {
+			t.Fatalf("want 6 products, got %d", len(raw))
+		}
+		for _, k := range []string{"id", "slug", "title", "summary", "color", "image_url", "price", "compare_at_price", "vendor", "category_slugs"} {
+			if _, ok := raw[0][k]; !ok {
+				t.Fatalf("product JSON missing %q: %v", k, raw[0])
+			}
+		}
+
+		var ps []catalog.ProductSummary
+		get(t, e, "/store/products", http.StatusOK, &ps)
+		if ps[0].Slug != "everyday-pullover-hoodie" || ps[0].Price != 7400 || ps[0].Vendor.Name != "KnitLab Studio" {
+			t.Fatalf("first product: %+v", ps[0])
+		}
+		if !slices.Equal(ps[0].CategorySlugs, []string{"hoodies"}) {
+			t.Fatalf("category slugs: %v", ps[0].CategorySlugs)
+		}
+		for _, p := range ps {
+			if p.Slug == "relaxed-chino-pant" && (p.CompareAtPrice == nil || *p.CompareAtPrice != 8000) {
+				t.Fatalf("compare_at_price: %+v", p)
+			}
+		}
+	})
+
+	t.Run("filter by category", func(t *testing.T) {
+		var ps []catalog.ProductSummary
+		get(t, e, "/store/products?category=tops", http.StatusOK, &ps)
+		var slugs []string
+		for _, p := range ps {
+			slugs = append(slugs, p.Slug)
+		}
+		slices.Sort(slugs)
+		if !slices.Equal(slugs, []string{"french-terry-crewneck", "heavyweight-boxy-tee", "structured-overshirt"}) {
+			t.Fatalf("tops: %v", slugs)
+		}
+
+		var none []catalog.ProductSummary
+		get(t, e, "/store/products?category=nothing-here", http.StatusOK, &none)
+		if none == nil || len(none) != 0 {
+			t.Fatalf("unknown category must return []: %v", none)
+		}
+	})
+
+	t.Run("detail", func(t *testing.T) {
+		var p catalog.ProductDetail
+		get(t, e, "/store/products/heavyweight-boxy-tee", http.StatusOK, &p)
+		if p.Title != "Heavyweight Boxy Tee" || p.Price != 3800 || p.Description == "" || !p.CODEligible {
+			t.Fatalf("detail: %+v", p)
+		}
+		if len(p.Categories) != 1 || p.Categories[0].Slug != "tops" || p.Categories[0].Name != "Tops" {
+			t.Fatalf("categories: %+v", p.Categories)
+		}
+		if len(p.Variants) != 4 {
+			t.Fatalf("variants: %+v", p.Variants)
+		}
+		xl := p.Variants[3]
+		if xl.Size != "XL" || xl.InStock || xl.Stock != 0 || xl.SKU != "TG-TB-240-CHK-XL" {
+			t.Fatalf("XL variant: %+v", xl)
+		}
+		if m := p.Variants[1]; m.Size != "M" || !m.InStock || m.Stock != 34 {
+			t.Fatalf("M variant: %+v", m)
+		}
+	})
+
+	t.Run("detail not found", func(t *testing.T) {
+		var body struct{ Code string }
+		get(t, e, "/store/products/no-such-product", http.StatusNotFound, &body)
+		if body.Code != "not_found" {
+			t.Fatalf("code: %q", body.Code)
+		}
+	})
+}

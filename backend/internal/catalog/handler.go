@@ -2,9 +2,144 @@
 package catalog
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
 )
 
-// Register mounts this module's routes under /store. (Stub: implemented in step 2.)
-func Register(g *echo.Group, d app.Deps) {}
+type handler struct {
+	q *db.Queries
+}
+
+// Register mounts the catalog routes under /store.
+func Register(g *echo.Group, d app.Deps) {
+	h := &handler{q: d.Q}
+	g.GET("/categories", h.listCategories)
+	g.GET("/products", h.listProducts)
+	g.GET("/products/:slug", h.getProduct)
+}
+
+func (h *handler) listCategories(c echo.Context) error {
+	rows, err := h.q.ListCategories(c.Request().Context())
+	if err != nil {
+		return fmt.Errorf("list categories: %w", err)
+	}
+	slugByID := make(map[uuid.UUID]string, len(rows))
+	for _, r := range rows {
+		slugByID[r.ID] = r.Slug
+	}
+	out := make([]Category, 0, len(rows))
+	for _, r := range rows {
+		cat := Category{ID: r.ID, Name: r.Name, Slug: r.Slug}
+		if r.ParentID.Valid {
+			if s, ok := slugByID[r.ParentID.UUID]; ok {
+				cat.ParentSlug = &s
+			}
+		}
+		out = append(out, cat)
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+func (h *handler) listProducts(c echo.Context) error {
+	ctx := c.Request().Context()
+	var category *string
+	if s := strings.TrimSpace(c.QueryParam("category")); s != "" {
+		category = &s
+	}
+	rows, err := h.q.ListStoreProducts(ctx, category)
+	if err != nil {
+		return fmt.Errorf("list products: %w", err)
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	slugs, err := h.categorySlugs(c, ids)
+	if err != nil {
+		return err
+	}
+	out := make([]ProductSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ProductSummary{
+			ID: r.ID, Slug: r.Slug, Title: r.Title, Summary: r.Summary, Color: r.Color, ImageURL: r.ImageUrl,
+			Price: r.PriceCents, CompareAtPrice: r.CompareAtCents,
+			Vendor:        VendorRef{ID: r.VendorID, Name: r.VendorName},
+			CategorySlugs: nonNil(slugs[r.ID]),
+		})
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+// categorySlugs loads the category slugs of all given products in one query.
+func (h *handler) categorySlugs(c echo.Context, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
+	out := make(map[uuid.UUID][]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := h.q.ListCategorySlugsForProducts(c.Request().Context(), ids)
+	if err != nil {
+		return nil, fmt.Errorf("list product category slugs: %w", err)
+	}
+	for _, r := range rows {
+		out[r.ProductID] = append(out[r.ProductID], r.Slug)
+	}
+	return out, nil
+}
+
+func (h *handler) getProduct(c echo.Context) error {
+	ctx := c.Request().Context()
+	p, err := h.q.GetStoreProductBySlug(ctx, c.Param("slug"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("Product not found.")
+	}
+	if err != nil {
+		return fmt.Errorf("get product: %w", err)
+	}
+	cats, err := h.q.ListCategoriesForProduct(ctx, p.ID)
+	if err != nil {
+		return fmt.Errorf("list product categories: %w", err)
+	}
+	variants, err := h.q.ListVariantsByProduct(ctx, p.ID)
+	if err != nil {
+		return fmt.Errorf("list variants: %w", err)
+	}
+
+	detail := ProductDetail{
+		ProductSummary: ProductSummary{
+			ID: p.ID, Slug: p.Slug, Title: p.Title, Summary: p.Summary, Color: p.Color, ImageURL: p.ImageUrl,
+			Price: p.PriceCents, CompareAtPrice: p.CompareAtCents,
+			Vendor:        VendorRef{ID: p.VendorID, Name: p.VendorName},
+			CategorySlugs: make([]string, 0, len(cats)),
+		},
+		Description: p.Description,
+		Categories:  make([]CategoryRef, 0, len(cats)),
+		Variants:    make([]Variant, 0, len(variants)),
+		CODEligible: p.CodEligible,
+	}
+	for _, cat := range cats {
+		detail.CategorySlugs = append(detail.CategorySlugs, cat.Slug)
+		detail.Categories = append(detail.Categories, CategoryRef{Name: cat.Name, Slug: cat.Slug})
+	}
+	for _, v := range variants {
+		detail.Variants = append(detail.Variants, Variant{
+			ID: v.ID, Size: v.Size, SKU: v.Sku, InStock: v.Stock > 0, Stock: max(v.Stock, 0),
+		})
+	}
+	return c.JSON(http.StatusOK, detail)
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}

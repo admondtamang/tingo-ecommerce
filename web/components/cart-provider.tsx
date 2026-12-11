@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { cartApi, errorMessage } from "@/lib/api";
+import { ApiRequestError, cartApi, errorMessage } from "@/lib/api";
 import type { Cart } from "@/lib/types";
 
 interface CartContextValue {
@@ -42,6 +42,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return true;
     } catch (err) {
       setError(errorMessage(err));
+      // Cart errors carry the server's current cart: resync instead of guessing.
+      if (err instanceof ApiRequestError && err.cart) setCart(err.cart);
       return false;
     } finally {
       setPending(false);

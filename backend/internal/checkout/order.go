@@ -1,0 +1,164 @@
+package checkout
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/google/uuid"
+)
+
+// Outbox topics written by checkout and delivered by the notify worker.
+const (
+	TopicOrderConfirmation = "email.order_confirmation"
+	TopicVendorNewOrder    = "email.vendor_new_order"
+)
+
+// OrderConfirmationPayload is the outbox payload of TopicOrderConfirmation.
+type OrderConfirmationPayload struct {
+	OrderID uuid.UUID `json:"order_id"`
+}
+
+// VendorNewOrderPayload is the outbox payload of TopicVendorNewOrder.
+type VendorNewOrderPayload struct {
+	OrderID  uuid.UUID `json:"order_id"`
+	VendorID uuid.UUID `json:"vendor_id"`
+}
+
+// Payment statuses (Order.payment_status in web/lib/types.ts).
+const (
+	PaymentPendingCollection = "pending_collection"
+	PaymentCollected         = "collected"
+)
+
+// ── Response shapes (must match Order / OrderItem in web/lib/types.ts) ──
+
+type OrderItem struct {
+	Title     string         `json:"title"`
+	ImageURL  string         `json:"image_url"`
+	Color     string         `json:"color"`
+	Size      string         `json:"size"`
+	SKU       string         `json:"sku"`
+	Quantity  int32          `json:"quantity"`
+	UnitPrice int64          `json:"unit_price"`
+	LineTotal int64          `json:"line_total"`
+	Vendor    cart.VendorRef `json:"vendor"`
+}
+
+type VendorOrder struct {
+	Vendor cart.VendorRef `json:"vendor"`
+	Status string         `json:"status"`
+	Total  int64          `json:"total"`
+}
+
+type Order struct {
+	Number          string        `json:"number"`
+	Email           *string       `json:"email"`
+	Phone           *string       `json:"phone"`
+	CustomerName    string        `json:"customer_name"`
+	ShippingAddress cart.Address  `json:"shipping_address"`
+	Note            string        `json:"note"`
+	PaymentMethod   string        `json:"payment_method"`
+	PaymentStatus   string        `json:"payment_status"`
+	CouponCode      *string       `json:"coupon_code"`
+	Totals          cart.Totals   `json:"totals"`
+	Items           []OrderItem   `json:"items"`
+	VendorOrders    []VendorOrder `json:"vendor_orders"`
+	CreatedAt       time.Time     `json:"created_at"`
+	// AccessKey is returned exactly once, by checkout.
+	AccessKey string `json:"access_key,omitempty"`
+}
+
+// BuildOrder assembles the API view of a stored order. q may be bound to a
+// transaction (checkout reads its own writes) or to the pool.
+func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
+	vos, err := q.ListVendorOrdersForOrder(ctx, o.ID)
+	if err != nil {
+		return Order{}, fmt.Errorf("list vendor orders: %w", err)
+	}
+	rows, err := q.ListOrderItems(ctx, o.ID)
+	if err != nil {
+		return Order{}, fmt.Errorf("list order items: %w", err)
+	}
+	var addr cart.Address
+	if err := json.Unmarshal(o.ShippingAddress, &addr); err != nil {
+		return Order{}, fmt.Errorf("decode shipping address: %w", err)
+	}
+
+	vendorByVO := make(map[uuid.UUID]cart.VendorRef, len(vos))
+	out := Order{
+		Number:          o.Number,
+		Email:           o.Email,
+		Phone:           o.Phone,
+		CustomerName:    o.CustomerName,
+		ShippingAddress: addr,
+		Note:            o.Note,
+		PaymentMethod:   o.PaymentMethod,
+		CouponCode:      o.CouponCode,
+		Totals: cart.Totals{
+			Subtotal: o.SubtotalCents,
+			Discount: o.DiscountCents,
+			Shipping: o.ShippingCents,
+			Total:    o.TotalCents,
+			Currency: "USD",
+		},
+		Items:        make([]OrderItem, 0, len(rows)),
+		VendorOrders: make([]VendorOrder, 0, len(vos)),
+		CreatedAt:    o.CreatedAt,
+	}
+	for _, vo := range vos {
+		ref := cart.VendorRef{ID: vo.VendorID, Name: vo.VendorName}
+		vendorByVO[vo.ID] = ref
+		out.VendorOrders = append(out.VendorOrders, VendorOrder{Vendor: ref, Status: vo.Status, Total: vo.TotalCents})
+	}
+	for _, it := range rows {
+		out.Items = append(out.Items, OrderItem{
+			Title: it.Title, ImageURL: it.ImageUrl, Color: it.Color, Size: it.Size, SKU: it.Sku,
+			Quantity: it.Quantity, UnitPrice: it.UnitPriceCents, LineTotal: it.LineTotalCents,
+			Vendor: vendorByVO[it.VendorOrderID],
+		})
+	}
+	out.PaymentStatus = paymentStatus(out.VendorOrders)
+	return out, nil
+}
+
+// paymentStatus is "collected" once every live (non-cancelled) package has
+// been paid for in cash, otherwise "pending_collection".
+func paymentStatus(vos []VendorOrder) string {
+	live := 0
+	for _, vo := range vos {
+		switch vo.Status {
+		case "cancelled":
+			continue
+		case "collected":
+			live++
+		default:
+			return PaymentPendingCollection
+		}
+	}
+	if live == 0 {
+		return PaymentPendingCollection
+	}
+	return PaymentCollected
+}
+
+// newAccessKey returns a random order access key and the hash that is stored.
+func newAccessKey() (raw string, hash []byte, err error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", nil, fmt.Errorf("generate access key: %w", err)
+	}
+	raw = base64.RawURLEncoding.EncodeToString(b)
+	return raw, hashAccessKey(raw), nil
+}
+
+func hashAccessKey(raw string) []byte {
+	sum := sha256.Sum256([]byte(raw))
+	return sum[:]
+}
