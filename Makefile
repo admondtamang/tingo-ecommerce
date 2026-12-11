@@ -35,4 +35,4 @@ check-backend:
 	cd backend && sqlc diff && test -z "$$(gofmt -l .)" && go vet ./... && go test ./... -count=1 -race
 
 check-web:
-	cd web && npm run lint && npx tsc --noEmit && npm run build
+	cd web && npm run lint && npx next typegen && npx tsc --noEmit && npm run build
