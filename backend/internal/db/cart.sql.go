@@ -13,6 +13,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const adoptCartDetails = `-- name: AdoptCartDetails :exec
+UPDATE carts t SET
+    coupon_id = COALESCE(t.coupon_id, g.coupon_id),
+    customer  = CASE WHEN t.customer = '{}'::jsonb THEN g.customer ELSE g.customer || t.customer END
+FROM carts g
+WHERE t.id = $1 AND g.id = $2
+`
+
+type AdoptCartDetailsParams struct {
+	TargetCartID uuid.UUID `json:"target_cart_id"`
+	SourceCartID uuid.UUID `json:"source_cart_id"`
+}
+
+// After a merge: keep the user's coupon/customer, fill gaps from the guest cart.
+func (q *Queries) AdoptCartDetails(ctx context.Context, arg AdoptCartDetailsParams) error {
+	_, err := q.db.Exec(ctx, adoptCartDetails, arg.TargetCartID, arg.SourceCartID)
+	return err
+}
+
 const bumpCartVersion = `-- name: BumpCartVersion :one
 UPDATE carts SET version = version + 1, updated_at = now() WHERE id = $1 RETURNING version
 `
@@ -45,13 +64,19 @@ func (q *Queries) CreateGuestCart(ctx context.Context, tokenHash []byte) (Cart, 
 }
 
 const createUserCart = `-- name: CreateUserCart :one
-INSERT INTO carts (user_id) VALUES ($1)
+INSERT INTO carts (user_id, customer) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET updated_at = carts.updated_at
 RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at
 `
 
-func (q *Queries) CreateUserCart(ctx context.Context, userID uuid.NullUUID) (Cart, error) {
-	row := q.db.QueryRow(ctx, createUserCart, userID)
+type CreateUserCartParams struct {
+	UserID   uuid.NullUUID   `json:"user_id"`
+	Customer json.RawMessage `json:"customer"`
+}
+
+// customer starts with the account's email and name.
+func (q *Queries) CreateUserCart(ctx context.Context, arg CreateUserCartParams) (Cart, error) {
+	row := q.db.QueryRow(ctx, createUserCart, arg.UserID, arg.Customer)
 	var i Cart
 	err := row.Scan(
 		&i.ID,
@@ -318,20 +343,21 @@ func (q *Queries) LockCart(ctx context.Context, id uuid.UUID) (Cart, error) {
 
 const mergeCartItems = `-- name: MergeCartItems :exec
 INSERT INTO cart_items (cart_id, variant_id, quantity)
-SELECT $1::uuid, g.variant_id, g.quantity
+SELECT $1::uuid, g.variant_id, LEAST(g.quantity, $2::int)
 FROM cart_items g
-WHERE g.cart_id = $2::uuid
-ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity
+WHERE g.cart_id = $3::uuid
+ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, $2::int)
 `
 
 type MergeCartItemsParams struct {
 	TargetCartID uuid.UUID `json:"target_cart_id"`
+	MaxQuantity  int32     `json:"max_quantity"`
 	SourceCartID uuid.UUID `json:"source_cart_id"`
 }
 
-// Moves a guest cart's lines into the user's cart, summing quantities.
+// Copies a guest cart's lines into the user's cart, summing quantities (capped).
 func (q *Queries) MergeCartItems(ctx context.Context, arg MergeCartItemsParams) error {
-	_, err := q.db.Exec(ctx, mergeCartItems, arg.TargetCartID, arg.SourceCartID)
+	_, err := q.db.Exec(ctx, mergeCartItems, arg.TargetCartID, arg.MaxQuantity, arg.SourceCartID)
 	return err
 }
 

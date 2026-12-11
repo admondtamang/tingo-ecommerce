@@ -5,7 +5,8 @@ SELECT * FROM carts WHERE user_id = $1;
 SELECT * FROM carts WHERE token_hash = $1;
 
 -- name: CreateUserCart :one
-INSERT INTO carts (user_id) VALUES ($1)
+-- customer starts with the account's email and name.
+INSERT INTO carts (user_id, customer) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET updated_at = carts.updated_at
 RETURNING *;
 
@@ -67,13 +68,21 @@ UPDATE cart_items SET quantity = $3 WHERE id = $1 AND cart_id = $2;
 DELETE FROM cart_items WHERE id = $1 AND cart_id = $2;
 
 -- name: MergeCartItems :exec
--- Moves a guest cart's lines into the user's cart, summing quantities.
+-- Copies a guest cart's lines into the user's cart, summing quantities (capped).
 INSERT INTO cart_items (cart_id, variant_id, quantity)
-SELECT @target_cart_id::uuid, g.variant_id, g.quantity
+SELECT @target_cart_id::uuid, g.variant_id, LEAST(g.quantity, @max_quantity::int)
 FROM cart_items g
 WHERE g.cart_id = @source_cart_id::uuid
-ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity;
+ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, @max_quantity::int);
 
 -- name: DeleteIdleGuestCarts :execrows
 -- Guest carts nobody touched since @idle_before. Items go with them (ON DELETE CASCADE).
 DELETE FROM carts WHERE user_id IS NULL AND updated_at < @idle_before;
+
+-- name: AdoptCartDetails :exec
+-- After a merge: keep the user's coupon/customer, fill gaps from the guest cart.
+UPDATE carts t SET
+    coupon_id = COALESCE(t.coupon_id, g.coupon_id),
+    customer  = CASE WHEN t.customer = '{}'::jsonb THEN g.customer ELSE g.customer || t.customer END
+FROM carts g
+WHERE t.id = @target_cart_id AND g.id = @source_cart_id;

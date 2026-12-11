@@ -7,12 +7,12 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { AdminOrderList, VendorOrderStatus } from "@/lib/types";
 import { Notice } from "../ui";
-import { AdminHeader, StatusBadge, statusLabel, useAdmin, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, statusLabel, useOrg, useOnUnauthorized } from "./admin-shell";
 
 const tabs: (VendorOrderStatus | "all")[] = ["all", "pending", "out_for_delivery", "collected", "cancelled"];
 
 export function OrdersView() {
-  const { org } = useAdmin();
+  const org = useOrg();
   const onUnauthorized = useOnUnauthorized();
   const [status, setStatus] = useState<VendorOrderStatus | "all">("all");
   const [search, setSearch] = useState("");

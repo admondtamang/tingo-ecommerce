@@ -1,3 +1,7 @@
+// Package admin serves the back office. Every query is scoped to an
+// organization the caller may access (super admins: any; others: their
+// memberships): vendor orders, catalog editing and members. Super admins also
+// get /admin/platform: organizations, vendors, coupons and categories.
 package admin
 
 import (
@@ -5,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/google/uuid"
@@ -45,33 +51,43 @@ func canMove(from, to string) bool {
 type handler struct {
 	pool     *pgxpool.Pool
 	q        *db.Queries
-	sess     *sessions
+	sess     *auth.Sessions
+	log      *slog.Logger
 	devLogin bool
+	now      func() time.Time
 }
 
-// Register mounts /admin.
-func Register(g *echo.Group, d app.Deps) {
-	s := newSessions(d.Cfg.SessionSecret)
-	if d.Cfg.SessionSecret == "" && d.Log != nil {
-		d.Log.Warn("SESSION_SECRET not set: admin sessions end when the API restarts")
-	}
-	h := &handler{pool: d.Pool, q: d.Q, sess: s, devLogin: d.Cfg.DevLogin}
+// Register mounts /admin. Sign-in itself is /auth/login (shared with the
+// store); /admin/dev-login is the password-less test picker (DEV_LOGIN only).
+func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
+	h := &handler{pool: d.Pool, q: d.Q, sess: sess, log: d.Log, devLogin: d.Cfg.DevLogin, now: time.Now}
 
 	g.GET("/dev-login", h.devUsers)
 	g.POST("/dev-login", h.devSignIn)
-	g.POST("/logout", h.logout)
 
-	auth := g.Group("", h.requireUser)
-	auth.GET("/me", h.me)
-	org := auth.Group("/orgs/:org", h.requireOrg)
+	adm := g.Group("", auth.RequireUser, h.requireAdmin)
+	adm.GET("/me", h.me)
+	adm.GET("/categories", h.listCategories)
+
+	org := adm.Group("/orgs/:org", h.requireOrg)
 	org.GET("/orders", h.listOrders)
 	org.GET("/orders/:id", h.getOrder)
 	org.PATCH("/orders/:id", h.updateOrder)
-	org.GET("/products", h.listProducts)
 	org.GET("/vendors", h.listVendors)
+	org.GET("/products", h.listProducts)
+	org.POST("/products", h.createProduct)
+	org.GET("/products/:id", h.getProduct)
+	org.PUT("/products/:id", h.updateProduct)
+	org.DELETE("/products/:id", h.archiveProduct)
+	org.GET("/members", h.listMembers)
+	org.POST("/members", h.addMember, h.requireOwner)
+	org.PATCH("/members/:user", h.updateMember, h.requireOwner)
+	org.DELETE("/members/:user", h.removeMember, h.requireOwner)
+
+	registerPlatform(adm.Group("/platform", h.requireSuperAdmin), h)
 }
 
-// ── Sign-in ──────────────────────────────────────────────────────────
+// ── Dev sign-in (test only) ──────────────────────────────────────────
 
 func (h *handler) requireDev() error {
 	if !h.devLogin {
@@ -116,45 +132,61 @@ func (h *handler) devSignIn(c echo.Context) error {
 	if !u.IsSuperAdmin && len(me.Orgs) == 0 {
 		return httpx.Validation(map[string]string{"email": "This account has no admin access."})
 	}
-	v, exp := h.sess.issue(u.ID)
-	c.SetCookie(h.sess.cookie(v, exp))
+	if err := h.sess.Issue(ctx, h.q, c, u.ID); err != nil {
+		return err
+	}
 	return c.JSON(http.StatusOK, me)
-}
-
-func (h *handler) logout(c echo.Context) error {
-	c.SetCookie(h.sess.cookie("", time.Unix(0, 0)))
-	return c.NoContent(http.StatusNoContent)
 }
 
 // ── Access ───────────────────────────────────────────────────────────
 
 const (
-	ctxUser = "admin.user"
-	ctxOrg  = "admin.org"
+	ctxOrg     = "admin.org"
+	ctxOrgRole = "admin.org_role"
 )
 
-func unauthorized() error {
-	return httpx.New(http.StatusUnauthorized, "unauthorized", "Please sign in.")
+func currentUser(c echo.Context) db.User {
+	u, _ := auth.CurrentUser(c)
+	return u
 }
 
-func (h *handler) requireUser(next echo.HandlerFunc) echo.HandlerFunc {
+func forbidden(msg string) error {
+	return httpx.New(http.StatusForbidden, "forbidden", msg)
+}
+
+// requireAdmin lets in super admins and members of at least one organization.
+// A signed-in customer gets 403.
+func (h *handler) requireAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		ck, err := c.Cookie(CookieName)
-		if err != nil {
-			return unauthorized()
+		u := currentUser(c)
+		if !u.IsSuperAdmin {
+			ms, err := h.q.ListMembershipsForUser(c.Request().Context(), u.ID)
+			if err != nil {
+				return err
+			}
+			if len(ms) == 0 {
+				return forbidden("This account has no admin access.")
+			}
 		}
-		id, err := h.sess.verify(ck.Value)
-		if err != nil {
-			return unauthorized()
+		return next(c)
+	}
+}
+
+func (h *handler) requireSuperAdmin(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if !currentUser(c).IsSuperAdmin {
+			return httpx.NotFound("Not found.")
 		}
-		u, err := h.q.GetUserByID(c.Request().Context(), id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return unauthorized()
+		return next(c)
+	}
+}
+
+// requireOwner allows org owners and super admins (staff may not manage members).
+func (h *handler) requireOwner(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if r := c.Get(ctxOrgRole).(string); r != "owner" && r != "super_admin" {
+			return forbidden("Only organization owners can manage members.")
 		}
-		if err != nil {
-			return err
-		}
-		c.Set(ctxUser, u)
 		return next(c)
 	}
 }
@@ -163,19 +195,22 @@ func (h *handler) requireUser(next echo.HandlerFunc) echo.HandlerFunc {
 // caller cannot see answers 404, the same as one that does not exist.
 func (h *handler) requireOrg(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		u := c.Get(ctxUser).(db.User)
+		u := currentUser(c)
 		orgID, err := uuid.Parse(c.Param("org"))
 		if err != nil {
 			return httpx.NotFound("Organization not found.")
 		}
 		ctx := c.Request().Context()
+		role := "super_admin"
 		if !u.IsSuperAdmin {
-			if _, err := h.q.GetMembership(ctx, db.GetMembershipParams{OrgID: orgID, UserID: u.ID}); err != nil {
+			m, err := h.q.GetMembership(ctx, db.GetMembershipParams{OrgID: orgID, UserID: u.ID})
+			if err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
 					return httpx.NotFound("Organization not found.")
 				}
 				return err
 			}
+			role = m.Role
 		}
 		if _, err := h.q.GetOrganization(ctx, orgID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -184,6 +219,7 @@ func (h *handler) requireOrg(next echo.HandlerFunc) echo.HandlerFunc {
 			return err
 		}
 		c.Set(ctxOrg, orgID)
+		c.Set(ctxOrgRole, role)
 		return next(c)
 	}
 }
@@ -225,7 +261,7 @@ func (h *handler) buildMe(ctx context.Context, u db.User) (Me, error) {
 }
 
 func (h *handler) me(c echo.Context) error {
-	me, err := h.buildMe(c.Request().Context(), c.Get(ctxUser).(db.User))
+	me, err := h.buildMe(c.Request().Context(), currentUser(c))
 	if err != nil {
 		return err
 	}
@@ -435,33 +471,4 @@ func label(status string) string {
 		return "(empty)"
 	}
 	return status
-}
-
-// ── Catalog (read-only) ──────────────────────────────────────────────
-
-func (h *handler) listProducts(c echo.Context) error {
-	var vendor uuid.NullUUID
-	if v := c.QueryParam("vendor_id"); v != "" {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			return httpx.Validation(map[string]string{"vendor_id": "Invalid vendor."})
-		}
-		vendor = uuid.NullUUID{UUID: id, Valid: true}
-	}
-	rows, err := h.q.ListAdminProducts(c.Request().Context(), db.ListAdminProductsParams{
-		OrgID: c.Get(ctxOrg).(uuid.UUID), VendorID: vendor,
-		Status: optional(c.QueryParam("status")), Q: optional(c.QueryParam("q")),
-	})
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
-}
-
-func (h *handler) listVendors(c echo.Context) error {
-	rows, err := h.q.ListVendorsByOrg(c.Request().Context(), c.Get(ctxOrg).(uuid.UUID))
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
 }

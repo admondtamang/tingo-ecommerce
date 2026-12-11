@@ -21,11 +21,17 @@ RETURNING *;
 DELETE FROM org_memberships WHERE org_id = $1 AND user_id = $2;
 
 -- name: ListMembers :many
-SELECT u.id AS user_id, u.email, u.name, m.role, (u.auth_subject IS NOT NULL)::bool AS has_signed_in, m.created_at
+SELECT u.id AS user_id, u.email, u.name, m.role, (u.password_hash IS NOT NULL)::bool AS has_password, m.created_at
 FROM org_memberships m
 JOIN users u ON u.id = m.user_id
 WHERE m.org_id = $1
 ORDER BY m.role, u.email;
+
+-- name: GetMember :one
+SELECT u.id AS user_id, u.email, u.name, m.role, (u.password_hash IS NOT NULL)::bool AS has_password, m.created_at
+FROM org_memberships m
+JOIN users u ON u.id = m.user_id
+WHERE m.org_id = $1 AND m.user_id = $2;
 
 -- ── Vendors ────────────────────────────────────────────────────────
 
@@ -105,8 +111,26 @@ INSERT INTO categories (parent_id, name, slug, position) VALUES ($1, $2, $3, $4)
 UPDATE categories SET parent_id = $2, name = $3, slug = $4, position = $5 WHERE id = $1 RETURNING *;
 
 -- name: DeleteCategory :execrows
+-- Only an empty leaf: no sub-categories and no products.
 DELETE FROM categories c WHERE c.id = $1
-  AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id);
+  AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.category_id = c.id);
+
+-- name: GetCategory :one
+SELECT * FROM categories WHERE id = $1;
+
+-- name: CategorySlugTaken :one
+SELECT EXISTS (SELECT 1 FROM categories WHERE slug = @slug AND id <> @except_id)::bool;
+
+-- name: OrgSlugTaken :one
+SELECT EXISTS (SELECT 1 FROM organizations WHERE slug = $1)::bool;
+
+-- name: VendorSlugTaken :one
+SELECT EXISTS (SELECT 1 FROM vendors WHERE slug = $1)::bool;
+
+-- name: LockOrgOwners :many
+-- Owners of an org, locked, so two concurrent removals cannot both pass the last-owner check.
+SELECT user_id FROM org_memberships WHERE org_id = $1 AND role = 'owner' ORDER BY user_id FOR UPDATE;
 
 -- name: ListVendorNotificationEmails :many
 -- Vendors among @ids that have a notification address set (checkout: one query, not one per vendor).

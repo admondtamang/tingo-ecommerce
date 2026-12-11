@@ -29,6 +29,27 @@ func (q *Queries) AddProductCategories(ctx context.Context, arg AddProductCatego
 	return err
 }
 
+const adjustVariantStock = `-- name: AdjustVariantStock :execrows
+UPDATE product_variants SET stock = stock + $1::int
+WHERE product_id = $2 AND size = $3 AND stock + $1::int >= 0
+`
+
+type AdjustVariantStockParams struct {
+	Delta     int32     `json:"delta"`
+	ProductID uuid.UUID `json:"product_id"`
+	Size      string    `json:"size"`
+}
+
+// Applies an admin's stock edit as a delta, so units sold meanwhile are not
+// overwritten. 0 rows => the result would go below zero.
+func (q *Queries) AdjustVariantStock(ctx context.Context, arg AdjustVariantStockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adjustVariantStock, arg.Delta, arg.ProductID, arg.Size)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const archiveProduct = `-- name: ArchiveProduct :execrows
 UPDATE products p SET status = 'archived', updated_at = now()
 FROM vendors v
@@ -55,6 +76,17 @@ DELETE FROM product_categories WHERE product_id = $1
 func (q *Queries) ClearProductCategories(ctx context.Context, productID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, clearProductCategories, productID)
 	return err
+}
+
+const countCategories = `-- name: CountCategories :one
+SELECT count(*)::int FROM categories WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) CountCategories(ctx context.Context, ids []uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countCategories, ids)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const createProduct = `-- name: CreateProduct :one
@@ -211,6 +243,29 @@ func (q *Queries) GetStoreProductBySlug(ctx context.Context, slug string) (GetSt
 		&i.VendorName,
 	)
 	return i, err
+}
+
+const insertVariant = `-- name: InsertVariant :exec
+INSERT INTO product_variants (product_id, sku, size, position, stock) VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertVariantParams struct {
+	ProductID uuid.UUID `json:"product_id"`
+	Sku       string    `json:"sku"`
+	Size      string    `json:"size"`
+	Position  int32     `json:"position"`
+	Stock     int32     `json:"stock"`
+}
+
+func (q *Queries) InsertVariant(ctx context.Context, arg InsertVariantParams) error {
+	_, err := q.db.Exec(ctx, insertVariant,
+		arg.ProductID,
+		arg.Sku,
+		arg.Size,
+		arg.Position,
+		arg.Stock,
+	)
+	return err
 }
 
 const listAdminProducts = `-- name: ListAdminProducts :many
@@ -462,46 +517,89 @@ func (q *Queries) ListVariantsByProduct(ctx context.Context, productID uuid.UUID
 	return items, nil
 }
 
+const lockProductInOrg = `-- name: LockProductInOrg :one
+SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at FROM products p
+JOIN vendors v ON v.id = p.vendor_id
+WHERE p.id = $1 AND v.org_id = $2
+FOR UPDATE OF p
+`
+
+type LockProductInOrgParams struct {
+	ID    uuid.UUID `json:"id"`
+	OrgID uuid.UUID `json:"org_id"`
+}
+
+func (q *Queries) LockProductInOrg(ctx context.Context, arg LockProductInOrgParams) (Product, error) {
+	row := q.db.QueryRow(ctx, lockProductInOrg, arg.ID, arg.OrgID)
+	var i Product
+	err := row.Scan(
+		&i.ID,
+		&i.VendorID,
+		&i.Title,
+		&i.Slug,
+		&i.Summary,
+		&i.Description,
+		&i.Color,
+		&i.ImageUrl,
+		&i.Status,
+		&i.CodEligible,
+		&i.PriceCents,
+		&i.CompareAtCents,
+		&i.Attributes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const productSlugTaken = `-- name: ProductSlugTaken :one
+SELECT EXISTS (SELECT 1 FROM products WHERE slug = $1)::bool
+`
+
+func (q *Queries) ProductSlugTaken(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, productSlugTaken, slug)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const updateProduct = `-- name: UpdateProduct :one
 UPDATE products SET
-    vendor_id = $2, title = $3, slug = $4, summary = $5, description = $6, color = $7, image_url = $8,
-    status = $9, cod_eligible = $10, price_cents = $11, compare_at_cents = $12, attributes = $13,
+    vendor_id = $1, title = $2, summary = $3, description = $4, color = $5,
+    image_url = $6, status = $7, price_cents = $8, compare_at_cents = $9,
     updated_at = now()
-WHERE id = $1
+WHERE id = $10 AND updated_at = $11
 RETURNING id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at
 `
 
 type UpdateProductParams struct {
-	ID             uuid.UUID       `json:"id"`
-	VendorID       uuid.UUID       `json:"vendor_id"`
-	Title          string          `json:"title"`
-	Slug           string          `json:"slug"`
-	Summary        string          `json:"summary"`
-	Description    string          `json:"description"`
-	Color          string          `json:"color"`
-	ImageUrl       string          `json:"image_url"`
-	Status         string          `json:"status"`
-	CodEligible    bool            `json:"cod_eligible"`
-	PriceCents     int64           `json:"price_cents"`
-	CompareAtCents *int64          `json:"compare_at_cents"`
-	Attributes     json.RawMessage `json:"attributes"`
+	VendorID          uuid.UUID `json:"vendor_id"`
+	Title             string    `json:"title"`
+	Summary           string    `json:"summary"`
+	Description       string    `json:"description"`
+	Color             string    `json:"color"`
+	ImageUrl          string    `json:"image_url"`
+	Status            string    `json:"status"`
+	PriceCents        int64     `json:"price_cents"`
+	CompareAtCents    *int64    `json:"compare_at_cents"`
+	ID                uuid.UUID `json:"id"`
+	ExpectedUpdatedAt time.Time `json:"expected_updated_at"`
 }
 
+// Optimistic: 0 rows when someone saved the product since @expected_updated_at was read.
 func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (Product, error) {
 	row := q.db.QueryRow(ctx, updateProduct,
-		arg.ID,
 		arg.VendorID,
 		arg.Title,
-		arg.Slug,
 		arg.Summary,
 		arg.Description,
 		arg.Color,
 		arg.ImageUrl,
 		arg.Status,
-		arg.CodEligible,
 		arg.PriceCents,
 		arg.CompareAtCents,
-		arg.Attributes,
+		arg.ID,
+		arg.ExpectedUpdatedAt,
 	)
 	var i Product
 	err := row.Scan(
@@ -524,38 +622,23 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (P
 	return i, err
 }
 
-const upsertVariant = `-- name: UpsertVariant :one
-INSERT INTO product_variants (product_id, sku, size, position, stock)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (product_id, size) DO UPDATE
-SET sku = EXCLUDED.sku, position = EXCLUDED.position, stock = EXCLUDED.stock
-RETURNING id, product_id, sku, size, position, stock
+const updateVariantDetails = `-- name: UpdateVariantDetails :exec
+UPDATE product_variants SET sku = $1, position = $2 WHERE product_id = $3 AND size = $4
 `
 
-type UpsertVariantParams struct {
-	ProductID uuid.UUID `json:"product_id"`
+type UpdateVariantDetailsParams struct {
 	Sku       string    `json:"sku"`
-	Size      string    `json:"size"`
 	Position  int32     `json:"position"`
-	Stock     int32     `json:"stock"`
+	ProductID uuid.UUID `json:"product_id"`
+	Size      string    `json:"size"`
 }
 
-func (q *Queries) UpsertVariant(ctx context.Context, arg UpsertVariantParams) (ProductVariant, error) {
-	row := q.db.QueryRow(ctx, upsertVariant,
-		arg.ProductID,
+func (q *Queries) UpdateVariantDetails(ctx context.Context, arg UpdateVariantDetailsParams) error {
+	_, err := q.db.Exec(ctx, updateVariantDetails,
 		arg.Sku,
-		arg.Size,
 		arg.Position,
-		arg.Stock,
+		arg.ProductID,
+		arg.Size,
 	)
-	var i ProductVariant
-	err := row.Scan(
-		&i.ID,
-		&i.ProductID,
-		&i.Sku,
-		&i.Size,
-		&i.Position,
-		&i.Stock,
-	)
-	return i, err
+	return err
 }

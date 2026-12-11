@@ -3,10 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banknote, CircleCheck, Contact } from "lucide-react";
 import { ApiRequestError, checkoutApi, errorMessage } from "@/lib/api";
-import { money } from "@/lib/format";
+import { isRemote, money } from "@/lib/format";
 import type { CheckoutRequest } from "@/lib/types";
 import { useCart } from "./cart-provider";
 import { TotalsList } from "./order-summary";
@@ -33,6 +33,22 @@ export function CheckoutView() {
   const [errors, setErrors] = useState<Partial<Record<keyof Fields, string>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+
+  // Prefill once from the cart's saved details (a signed-in account's cart
+  // starts with its email and name). Never overwrite what the shopper typed.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (!cart || prefilled.current) return;
+    prefilled.current = true;
+    const c = cart.customer;
+    setFields((f) => ({
+      contact: f.contact || c.email || c.phone || "",
+      name: f.name || c.name || "",
+      line1: f.line1 || c.address?.line1 || "",
+      city: f.city || c.address?.city || "",
+      postal_code: f.postal_code || c.address?.postal_code || "",
+    }));
+  }, [cart]);
 
   if (!cart) return <div className="h-96 rounded-xl bg-surface-container animate-pulse" />;
   if (cart.items.length === 0) {
@@ -165,7 +181,7 @@ export function CheckoutView() {
             {cart.items.map((i) => (
               <li key={i.id} className="flex items-center gap-4">
                 <div className="relative size-16 shrink-0 rounded-lg overflow-hidden bg-surface-container-low">
-                  <Image src={i.image_url} alt="" fill sizes="64px" className="object-cover" />
+                  <Image src={i.image_url} unoptimized={isRemote(i.image_url)} alt="" fill sizes="64px" className="object-cover" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-headline text-title-md font-semibold truncate">{i.title}</p>

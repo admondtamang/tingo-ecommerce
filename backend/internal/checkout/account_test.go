@@ -1,0 +1,120 @@
+package checkout_test
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
+	"github.com/google/uuid"
+)
+
+type accountCart struct {
+	Version int `json:"version"`
+	Items   []struct {
+		SKU      string `json:"sku"`
+		Quantity int    `json:"quantity"`
+	} `json:"items"`
+	Coupon *struct {
+		Code string `json:"code"`
+	} `json:"coupon"`
+	Customer struct {
+		Email string `json:"email"`
+		Name  string `json:"name"`
+	} `json:"customer"`
+}
+
+// A guest cart is merged into the account cart at sign-in; signed-in orders
+// show up in the account and open without the access key.
+func TestAccountCartAndOrders(t *testing.T) {
+	d := testutil.NewDeps(t)
+	e := server.New(d)
+	ctx := context.Background()
+	var crew, hoodie uuid.UUID
+	if err := d.Pool.QueryRow(ctx, "SELECT id FROM product_variants WHERE sku = 'TG-CR-FT-OAT-L'").Scan(&crew); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Pool.QueryRow(ctx, "SELECT id FROM product_variants WHERE sku = 'TG-HD-420-CBL-M'").Scan(&hoodie); err != nil {
+		t.Fatal(err)
+	}
+
+	// Signed in on another device: the account cart already holds a hoodie.
+	other := testutil.NewClient(t, e)
+	testutil.Expect(t, other.Do(http.MethodPost, "/auth/login", map[string]string{"email": "shopper@tingo.store", "password": "tingo-demo-pass"}), http.StatusOK)
+	r := other.Do(http.MethodPost, "/store/cart/items", map[string]any{"variant_id": hoodie, "quantity": 1})
+	testutil.Expect(t, r, http.StatusOK)
+	if r.Headers.Get("Cart-Token") != "" {
+		t.Fatal("account cart answered with a guest Cart-Token")
+	}
+	if c := testutil.Decode[accountCart](t, r); c.Customer.Email != "shopper@tingo.store" || c.Customer.Name != "Sam Shopper" {
+		t.Fatalf("account cart customer not prefilled: %+v", c.Customer)
+	}
+
+	// As a guest on this device: crewneck + hoodie + coupon.
+	shop := testutil.NewClient(t, e)
+	r = shop.Do(http.MethodPost, "/store/cart/items", map[string]any{"variant_id": crew, "quantity": 1})
+	testutil.Expect(t, r, http.StatusOK)
+	shop.Headers["Cart-Token"] = r.Headers.Get("Cart-Token")
+	testutil.Expect(t, shop.Do(http.MethodPost, "/store/cart/items", map[string]any{"variant_id": hoodie, "quantity": 2}), http.StatusOK)
+	testutil.Expect(t, shop.Do(http.MethodPost, "/store/cart/coupon", map[string]string{"code": "WELCOME10"}), http.StatusOK)
+
+	testutil.Expect(t, shop.Do(http.MethodPost, "/auth/login", map[string]string{"email": "shopper@tingo.store", "password": "tingo-demo-pass"}), http.StatusOK)
+	var guests int
+	if err := d.Pool.QueryRow(ctx, "SELECT count(*) FROM carts WHERE user_id IS NULL").Scan(&guests); err != nil {
+		t.Fatal(err)
+	}
+	if guests != 0 {
+		t.Fatalf("guest carts left after merge = %d", guests)
+	}
+	c := testutil.Decode[accountCart](t, shop.Do(http.MethodGet, "/store/cart", nil))
+	qty := map[string]int{}
+	for _, it := range c.Items {
+		qty[it.SKU] = it.Quantity
+	}
+	if len(c.Items) != 2 || qty["TG-CR-FT-OAT-L"] != 1 {
+		t.Fatalf("merged cart = %+v", c.Items)
+	}
+	for sku, n := range qty {
+		if sku != "TG-CR-FT-OAT-L" && n != 3 {
+			t.Fatalf("hoodie quantity = %d, want 1+2", n)
+		}
+	}
+	if c.Coupon == nil || c.Coupon.Code != "WELCOME10" {
+		t.Fatalf("coupon not carried over: %+v", c.Coupon)
+	}
+	// The other device sees the same account cart.
+	if oc := testutil.Decode[accountCart](t, other.Do(http.MethodGet, "/store/cart", nil)); len(oc.Items) != 2 {
+		t.Fatalf("other device cart = %+v", oc.Items)
+	}
+
+	r = shop.Do(http.MethodPost, "/store/checkout", map[string]any{
+		"email": "shopper@tingo.store", "name": "Sam Shopper", "payment_method": "cod",
+		"address": map[string]string{"line1": "1 Main St", "city": "Austin", "postal_code": "73301"},
+	})
+	testutil.Expect(t, r, http.StatusCreated)
+	number := testutil.Decode[struct{ Number string }](t, r).Number
+
+	var owned bool
+	if err := d.Pool.QueryRow(ctx, "SELECT user_id IS NOT NULL FROM orders WHERE number = $1", number).Scan(&owned); err != nil || !owned {
+		t.Fatalf("order not linked to the account (%v)", err)
+	}
+	list := testutil.Decode[[]struct {
+		Number    string   `json:"number"`
+		ItemCount int      `json:"item_count"`
+		Statuses  []string `json:"statuses"`
+	}](t, shop.Do(http.MethodGet, "/store/account/orders", nil))
+	if len(list) != 1 || list[0].Number != number || list[0].ItemCount != 4 || len(list[0].Statuses) == 0 {
+		t.Fatalf("account orders = %+v", list)
+	}
+	// The owner opens it without the access key; anyone else does not.
+	testutil.Expect(t, shop.Do(http.MethodGet, "/store/orders/"+number, nil), http.StatusOK)
+	testutil.Expect(t, testutil.NewClient(t, e).Do(http.MethodGet, "/store/orders/"+number, nil), http.StatusNotFound)
+	stranger := testutil.NewClient(t, e)
+	testutil.Expect(t, stranger.Do(http.MethodPost, "/auth/register", map[string]string{"email": "eve@example.com", "password": "eavesdropper-1", "name": "Eve"}), http.StatusCreated)
+	testutil.Expect(t, stranger.Do(http.MethodGet, "/store/orders/"+number, nil), http.StatusNotFound)
+	if l := testutil.Decode[[]any](t, stranger.Do(http.MethodGet, "/store/account/orders", nil)); len(l) != 0 {
+		t.Fatalf("stranger sees orders: %v", l)
+	}
+	testutil.Expect(t, testutil.NewClient(t, e).Do(http.MethodGet, "/store/account/orders", nil), http.StatusUnauthorized)
+}

@@ -2,13 +2,9 @@
 package config
 
 import (
-	"errors"
 	"os"
 	"strconv"
 )
-
-// MinSessionSecret is the shortest SESSION_SECRET accepted outside dev sign-in.
-const MinSessionSecret = 32
 
 type Config struct {
 	DatabaseURL string // DATABASE_URL
@@ -23,9 +19,6 @@ type Config struct {
 	// DevLogin enables password-less admin sign-in by email (DEV_LOGIN=true).
 	// For local testing only; `tingo dev` turns it on.
 	DevLogin bool
-	// SessionSecret signs admin session cookies (SESSION_SECRET). When empty a
-	// random secret is generated at start-up, so sessions end on restart.
-	SessionSecret string
 }
 
 func Load() Config {
@@ -38,8 +31,7 @@ func Load() Config {
 		SMTPPort:    envInt("SMTP_PORT", 1025),
 		MailFrom:    env("MAIL_FROM", "TINGO <orders@tingo.store>"),
 
-		DevLogin:      env("DEV_LOGIN", "") == "true",
-		SessionSecret: env("SESSION_SECRET", ""),
+		DevLogin: env("DEV_LOGIN", "") == "true",
 	}
 }
 
@@ -55,14 +47,4 @@ func envInt(key string, def int) int {
 		return v
 	}
 	return def
-}
-
-// CheckSessionSecret is enforced by `tingo api`: real admin sessions need a
-// stable secret so they survive restarts and cannot be forged. Only dev
-// sign-in (local testing) may run with a random per-process secret.
-func (c Config) CheckSessionSecret() error {
-	if c.DevLogin || len(c.SessionSecret) >= MinSessionSecret {
-		return nil
-	}
-	return errors.New("SESSION_SECRET must be at least 32 characters (generate one: openssl rand -base64 32)")
 }

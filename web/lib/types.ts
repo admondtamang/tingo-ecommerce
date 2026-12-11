@@ -273,3 +273,155 @@ export interface AdminProduct {
   total_stock: number;
   category_names: string[];
 }
+
+// ── Accounts (customers and admins share one sign-in) ───────────────
+
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  is_super_admin: boolean;
+  /** Can open the admin (super admin or member of an organization). */
+  is_admin: boolean;
+}
+
+export interface AccountOrder {
+  number: string;
+  total: Cents;
+  item_count: number;
+  /** Distinct statuses of the order's vendor packages. */
+  statuses: VendorOrderStatus[];
+  created_at: string;
+}
+
+// ── Admin: catalog editing ──────────────────────────────────────────
+
+export type ProductStatus = "draft" | "active" | "archived";
+
+export interface AdminCategory {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  slug: string;
+  position: number;
+  product_count: number;
+}
+
+export interface AdminVendor {
+  id: string;
+  org_id: string;
+  name: string;
+  slug: string;
+  location: string;
+  notification_email: string | null;
+  cod_enabled: boolean;
+  commission_bps: number;
+  dispatch_sla: "24h" | "48h" | "3-5d";
+  active: boolean;
+  created_at: string;
+  product_count: number;
+  /** Platform list only. */
+  org_name?: string;
+}
+
+export interface AdminVariantForm {
+  size: string;
+  sku: string;
+  stock: number;
+  position: number;
+}
+
+/** A product as the edit form loads it. */
+export interface AdminProductForm {
+  id: string;
+  slug: string;
+  vendor_id: string;
+  title: string;
+  summary: string;
+  description: string;
+  color: string;
+  image_url: string;
+  status: ProductStatus;
+  price_cents: Cents;
+  compare_at_cents: Cents | null;
+  category_ids: string[];
+  variants: AdminVariantForm[];
+  /** Send back unchanged on save: a save based on an older version is refused (409). */
+  updated_at: string;
+}
+
+export interface AdminProductInput {
+  vendor_id: string;
+  title: string;
+  summary: string;
+  description: string;
+  color: string;
+  image_url: string;
+  status: ProductStatus;
+  price_cents: Cents;
+  compare_at_cents: Cents | null;
+  category_ids: string[];
+  /** stock_was: the stock the form showed for an existing size; the difference is applied. */
+  variants: { size: string; sku: string; stock: number; stock_was?: number }[];
+  updated_at?: string;
+}
+
+// ── Admin: members ──────────────────────────────────────────────────
+
+export type MemberRole = "owner" | "staff";
+
+export interface AdminMember {
+  user_id: string;
+  email: string;
+  name: string;
+  role: MemberRole;
+  /** false until they set a password from their invitation email. */
+  has_password: boolean;
+  created_at: string;
+}
+
+// ── Admin: platform (super admin) ───────────────────────────────────
+
+export interface AdminOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  created_at: string;
+  vendor_count: number;
+  member_count: number;
+}
+
+export interface AdminVendorInput {
+  org_id?: string;
+  name: string;
+  location: string;
+  /** "" sends no vendor emails. */
+  notification_email: string;
+  cod_enabled: boolean;
+  commission_bps: number;
+  dispatch_sla: "24h" | "48h" | "3-5d";
+  active: boolean;
+}
+
+export interface AdminCoupon {
+  id: string;
+  code: string;
+  kind: "percent" | "fixed";
+  /** percent: 1–100; fixed: cents. */
+  value: number;
+  min_subtotal_cents: Cents;
+  max_uses: number | null;
+  used_count: number;
+  expires_at: string | null;
+  active: boolean;
+  created_at: string;
+}
+
+export type AdminCouponInput = Omit<AdminCoupon, "id" | "used_count" | "created_at">;
+
+export interface AdminCategoryInput {
+  name: string;
+  slug?: string;
+  parent_id: string | null;
+  position: number;
+}

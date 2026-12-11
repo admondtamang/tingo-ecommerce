@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import type { Category, ProductSummary } from "@/lib/types";
-import { money } from "@/lib/format";
+import { isRemote, money } from "@/lib/format";
 import { cls } from "./ui";
 
 /** Home grid with client-side category filter (catalog is small). */
@@ -58,6 +58,7 @@ function ProductCard({ product: p, priority }: { product: ProductSummary; priori
       <div className="relative aspect-[4/5] bg-surface-container-low overflow-hidden">
         <Image
           src={p.image_url}
+          unoptimized={isRemote(p.image_url)}
           alt={`${p.title} in ${p.color}`}
           fill
           priority={priority}

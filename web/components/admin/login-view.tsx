@@ -3,11 +3,17 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowRight, Store } from "lucide-react";
-import { adminApi, errorMessage } from "@/lib/api";
+import { ApiRequestError, adminApi, authApi, errorMessage } from "@/lib/api";
 import type { DevLoginUser } from "@/lib/types";
+import { hardNavigate } from "../account-provider";
+import { PasswordField, TextField, apiFailure, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
 
 export function LoginView() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  // Dev picker: only when the API runs with DEV_LOGIN=true (local testing).
   const [users, setUsers] = useState<DevLoginUser[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -17,19 +23,43 @@ export function LoginView() {
     adminApi
       .devUsers()
       .then((u) => alive && setUsers(u))
-      .catch((err) => alive && setFailure(errorMessage(err)));
+      .catch((err) => {
+        if (alive && !(err instanceof ApiRequestError && err.status === 404)) setFailure(errorMessage(err));
+      });
     return () => {
       alive = false;
     };
   }, []);
 
-  async function signIn(email: string) {
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy("password");
+    setFailure(null);
+    setErrors({});
+    try {
+      const me = await authApi.login(email.trim(), password);
+      if (!me.is_admin) {
+        await authApi.logout().catch(() => undefined);
+        setFailure("This account has no admin access. Customers sign in on the store.");
+        setBusy(null);
+        return;
+      }
+      // Full load: a new session must not reuse client state from the last one.
+      hardNavigate("/admin/orders");
+    } catch (err) {
+      const f = apiFailure(err);
+      setErrors(f.fields);
+      setFailure(f.message);
+      setBusy(null);
+    }
+  }
+
+  async function devSignIn(email: string) {
     setBusy(email);
     setFailure(null);
     try {
-      await adminApi.signIn(email);
-      // Full load: a new session must not reuse client state from the last one.
-      window.location.assign(new URL("/admin/orders", window.location.origin).href);
+      await adminApi.devSignIn(email);
+      hardNavigate("/admin/orders");
     } catch (err) {
       setFailure(errorMessage(err));
       setBusy(null);
@@ -51,16 +81,27 @@ export function LoginView() {
           <p className="font-body text-body-md text-on-surface-variant">Manage vendor orders and products.</p>
         </div>
 
-        <Notice tone="info">Test mode: choose an account. No password needed.</Notice>
-        {failure && <Notice>{failure}</Notice>}
+        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+          <TextField id="email" label="Email" type="email" autoComplete="username" value={email} onChange={setEmail} error={errors.email} />
+          <PasswordField id="password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} error={errors.password} />
+          <Link href="/forgot-password" className="self-start font-body text-body-sm font-semibold text-primary hover:underline">
+            Forgot password?
+          </Link>
+          {failure && <Notice>{failure}</Notice>}
+          <button type="submit" className={cls.btnPrimary} disabled={busy !== null}>
+            {busy === "password" ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
 
+        {users && users.length > 0 && (
+        <div className="flex flex-col gap-3 pt-4 border-t border-outline-variant">
+        <Notice tone="info">Test mode (DEV_LOGIN): choose an account, no password needed.</Notice>
         <ul className="flex flex-col gap-3">
-          {users === null && !failure && <li className="h-16 rounded-lg bg-surface-container animate-pulse" />}
-          {users?.map((u) => (
+          {users.map((u) => (
             <li key={u.id}>
               <button
                 type="button"
-                onClick={() => signIn(u.email)}
+                onClick={() => devSignIn(u.email)}
                 disabled={busy !== null}
                 className="w-full flex items-center justify-between gap-3 rounded-lg border border-outline-variant px-4 py-3 text-left hover:border-primary hover:bg-primary/5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
@@ -75,6 +116,8 @@ export function LoginView() {
             </li>
           ))}
         </ul>
+        </div>
+        )}
 
         <div className="pt-4 border-t border-outline-variant">
           <Link href="/" className="inline-flex items-center gap-2 font-body text-body-sm text-on-surface-variant hover:text-on-surface">

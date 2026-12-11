@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/admondtamang/simple-ecommerce/backend/internal/admin"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
 	"github.com/google/uuid"
@@ -45,7 +45,7 @@ func (c *client) do(method, path string, body any, headers ...string) resp {
 	rec := httptest.NewRecorder()
 	c.e.ServeHTTP(rec, req)
 	for _, ck := range rec.Result().Cookies() {
-		if ck.Name == admin.CookieName {
+		if ck.Name == auth.CookieName {
 			c.cookie = ck
 		}
 	}
@@ -150,7 +150,7 @@ func TestSignInAndScoping(t *testing.T) {
 	expect(t, anon.do(http.MethodPost, "/admin/dev-login", map[string]string{"email": "nobody@example.com"}), http.StatusUnprocessableEntity)
 
 	// A forged cookie is rejected.
-	forged := &client{t: t, e: e, cookie: &http.Cookie{Name: admin.CookieName, Value: "AAAA.BBBB"}}
+	forged := &client{t: t, e: e, cookie: &http.Cookie{Name: auth.CookieName, Value: "AAAA.BBBB"}}
 	expect(t, forged.do(http.MethodGet, "/admin/me", nil), http.StatusUnauthorized)
 
 	type me struct {
@@ -189,7 +189,7 @@ func TestSignInAndScoping(t *testing.T) {
 	}
 	expect(t, super.do(http.MethodGet, "/admin/orgs/"+baseLoom.String()+"/products", nil), http.StatusOK)
 
-	expect(t, owner.do(http.MethodPost, "/admin/logout", nil), http.StatusNoContent)
+	expect(t, owner.do(http.MethodPost, "/auth/logout", nil), http.StatusNoContent)
 	expect(t, owner.do(http.MethodGet, "/admin/me", nil), http.StatusUnauthorized)
 }
 

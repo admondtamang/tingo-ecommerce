@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"reflect"
 	"strings"
 
@@ -32,6 +33,12 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 func New(status int, code, message string) *Error {
 	return &Error{Status: status, Code: code, Message: message}
+}
+
+// WithFields attaches per-field messages (shown next to form inputs).
+func (e *Error) WithFields(fields map[string]string) *Error {
+	e.Fields = fields
+	return e
 }
 
 func BadRequest(message string) *Error { return New(http.StatusBadRequest, "bad_request", message) }
@@ -103,4 +110,10 @@ func ErrorHandler(log *slog.Logger) echo.HTTPErrorHandler {
 		}
 		_ = c.JSON(apiErr.Status, apiErr)
 	}
+}
+
+// ValidEmail accepts a bare address (no display name) with a dotted domain.
+func ValidEmail(s string) bool {
+	a, err := mail.ParseAddress(s)
+	return err == nil && a.Address == s && a.Name == "" && strings.Contains(s[strings.LastIndex(s, "@")+1:], ".")
 }

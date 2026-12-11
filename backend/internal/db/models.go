@@ -113,6 +113,15 @@ type Outbox struct {
 	DoneAt    *time.Time      `json:"done_at"`
 }
 
+type PasswordToken struct {
+	TokenHash []byte     `json:"token_hash"`
+	UserID    uuid.UUID  `json:"user_id"`
+	Purpose   string     `json:"purpose"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
 type Product struct {
 	ID             uuid.UUID       `json:"id"`
 	VendorID       uuid.UUID       `json:"vendor_id"`
@@ -145,13 +154,22 @@ type ProductVariant struct {
 	Stock     int32     `json:"stock"`
 }
 
+type Session struct {
+	TokenHash []byte    `json:"token_hash"`
+	UserID    uuid.UUID `json:"user_id"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 type User struct {
-	ID           uuid.UUID `json:"id"`
-	AuthSubject  *string   `json:"auth_subject"`
-	Email        string    `json:"email"`
-	Name         string    `json:"name"`
-	IsSuperAdmin bool      `json:"is_super_admin"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           uuid.UUID  `json:"id"`
+	Email        string     `json:"email"`
+	Name         string     `json:"name"`
+	IsSuperAdmin bool       `json:"is_super_admin"`
+	CreatedAt    time.Time  `json:"created_at"`
+	PasswordHash *string    `json:"password_hash"`
+	FailedLogins int32      `json:"failed_logins"`
+	LockedUntil  *time.Time `json:"locked_until"`
 }
 
 type Vendor struct {

@@ -1,4 +1,4 @@
-// Package notify delivers outbox events (order emails).
+// Package notify delivers outbox events (order and account emails).
 package notify
 
 import (
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
@@ -141,6 +142,13 @@ func (p *Processor) handle(ctx context.Context, row db.Outbox) error {
 			return permanent("invalid payload: %s", row.Payload)
 		}
 		return p.sendVendorNewOrder(ctx, pl.OrderID, pl.VendorID)
+	case auth.TopicPasswordEmail:
+		var pl auth.PasswordEmailPayload
+		if err := json.Unmarshal(row.Payload, &pl); err != nil || pl.UserID == uuid.Nil ||
+			(pl.Purpose != auth.PurposeReset && pl.Purpose != auth.PurposeInvite) {
+			return permanent("invalid payload: %s", row.Payload)
+		}
+		return p.sendPasswordEmail(ctx, pl)
 	default:
 		return permanent("unknown topic %q", row.Topic)
 	}
@@ -284,6 +292,41 @@ func shippingLabel(cents int64) string {
 		return "Free"
 	}
 	return cart.Money(cents)
+}
+
+// sendPasswordEmail creates the one-time link now (no usable secret waits in
+// the outbox) and mails it. A retry makes a new link; earlier ones expire.
+// An invite to an account that already has a password links to sign-in.
+func (p *Processor) sendPasswordEmail(ctx context.Context, pl auth.PasswordEmailPayload) error {
+	u, err := p.d.Q.GetUserByID(ctx, pl.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return permanent("user %s not found", pl.UserID)
+	}
+	if err != nil {
+		return fmt.Errorf("get user: %w", err)
+	}
+	base := strings.TrimRight(p.d.Cfg.StoreURL, "/")
+	data := passwordEmail{Name: u.Name, Invite: pl.Purpose == auth.PurposeInvite, OrgName: pl.OrgName, SignIn: base + "/admin/login"}
+	subject := "Reset your TINGO password"
+	if data.Invite {
+		subject = fmt.Sprintf("You've been added to %s on TINGO", pl.OrgName)
+	}
+	if !data.Invite || u.PasswordHash == nil {
+		raw, err := auth.NewPasswordLink(ctx, p.d.Q, u.ID, pl.Purpose, p.now())
+		if err != nil {
+			return err
+		}
+		data.Link = base + "/reset-password?token=" + url.QueryEscape(raw)
+		data.Expires = "1 hour"
+		if data.Invite {
+			data.Expires = "7 days"
+		}
+	}
+	html, text, err := render(passwordHTML, passwordText, data)
+	if err != nil {
+		return permanentError{err}
+	}
+	return p.mailer.Send(ctx, Message{To: u.Email, Subject: subject, Text: text, HTML: html})
 }
 
 func orderURL(base, number string) string {
