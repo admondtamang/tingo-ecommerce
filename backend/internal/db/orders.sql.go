@@ -565,6 +565,38 @@ func (q *Queries) ListVendorOrderItems(ctx context.Context, vendorOrderID uuid.U
 	return items, nil
 }
 
+const listVendorOrderRestock = `-- name: ListVendorOrderRestock :many
+SELECT variant_id, quantity FROM order_items
+WHERE vendor_order_id = $1 AND variant_id IS NOT NULL
+ORDER BY variant_id
+`
+
+type ListVendorOrderRestockRow struct {
+	VariantID uuid.NullUUID `json:"variant_id"`
+	Quantity  int32         `json:"quantity"`
+}
+
+// Lines to put back on cancel; variant_id is NULL if the variant was deleted since.
+func (q *Queries) ListVendorOrderRestock(ctx context.Context, vendorOrderID uuid.UUID) ([]ListVendorOrderRestockRow, error) {
+	rows, err := q.db.Query(ctx, listVendorOrderRestock, vendorOrderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVendorOrderRestockRow{}
+	for rows.Next() {
+		var i ListVendorOrderRestockRow
+		if err := rows.Scan(&i.VariantID, &i.Quantity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVendorOrdersForOrder = `-- name: ListVendorOrdersForOrder :many
 SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, v.name AS vendor_name, v.notification_email AS vendor_email
 FROM vendor_orders vo

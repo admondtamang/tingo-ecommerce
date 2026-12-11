@@ -11,8 +11,8 @@ Priority: customer storefront + checkout. Admin minimal. No analytics, no Clerk 
 - [x] **Step 3 — Wire & preview**: swap `web/lib/api.ts` to the real API, run flow, Mailpit emails, API log — done, see `docs/preview/milestone-a/`
 
 ## Milestone B — minimal admin
-- [ ] Passwordless test login (Super admin / Vendor), dev mode only
-- [ ] Vendor orders list + status changes (restock on cancel)
+- [x] Passwordless test login (Super admin / Vendor), dev mode only
+- [x] Vendor orders list + status changes (restock on cancel) — done, see `docs/preview/milestone-b/`
 - [ ] Read-only products list
 
 ## Later

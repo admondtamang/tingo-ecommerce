@@ -106,6 +106,24 @@ func (q *Queries) GetOrganization(ctx context.Context, id uuid.UUID) (Organizati
 	return i, err
 }
 
+const getUserByEmail = `-- name: GetUserByEmail :one
+SELECT id, auth_subject, email, name, is_super_admin, created_at FROM users WHERE email = $1
+`
+
+func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByEmail, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.AuthSubject,
+		&i.Email,
+		&i.Name,
+		&i.IsSuperAdmin,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, auth_subject, email, name, is_super_admin, created_at FROM users WHERE id = $1
 `
@@ -167,6 +185,51 @@ func (q *Queries) LinkUserSubjectByEmail(ctx context.Context, arg LinkUserSubjec
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listDevLoginUsers = `-- name: ListDevLoginUsers :many
+SELECT u.id, u.email, u.name, u.is_super_admin,
+       COALESCE((SELECT string_agg(o.name, ', ' ORDER BY o.name)
+                 FROM org_memberships m JOIN organizations o ON o.id = m.org_id
+                 WHERE m.user_id = u.id), '')::text AS org_names
+FROM users u
+WHERE u.is_super_admin OR EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = u.id)
+ORDER BY u.is_super_admin DESC, u.email
+`
+
+type ListDevLoginUsersRow struct {
+	ID           uuid.UUID `json:"id"`
+	Email        string    `json:"email"`
+	Name         string    `json:"name"`
+	IsSuperAdmin bool      `json:"is_super_admin"`
+	OrgNames     string    `json:"org_names"`
+}
+
+// Dev-only login picker: everyone who can reach the admin (super admins and org members).
+func (q *Queries) ListDevLoginUsers(ctx context.Context) ([]ListDevLoginUsersRow, error) {
+	rows, err := q.db.Query(ctx, listDevLoginUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDevLoginUsersRow{}
+	for rows.Next() {
+		var i ListDevLoginUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Name,
+			&i.IsSuperAdmin,
+			&i.OrgNames,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMembershipsForUser = `-- name: ListMembershipsForUser :many

@@ -4,6 +4,7 @@ package server
 import (
 	"net/http"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/admin"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/catalog"
@@ -46,5 +47,7 @@ func New(d app.Deps) *echo.Echo {
 	catalog.Register(store, d)
 	cart.Register(store, d)
 	checkout.Register(store, d)
+
+	admin.Register(e.Group("/admin"), d)
 	return e
 }

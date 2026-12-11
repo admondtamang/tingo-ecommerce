@@ -1,0 +1,23 @@
+| Method | Path | Status |
+|---|---|---|
+| GET | `/api/admin/me` | 401 |
+| GET | `/api/admin/dev-login` | 200 |
+| POST | `/api/admin/dev-login` | 200 |
+| GET | `/api/admin/me` | 200 |
+| GET | `/api/admin/orgs/:id/orders` | 200 |
+| GET | `/api/admin/orgs/:id/orders?q=Maya` | 200 |
+| GET | `/api/admin/orgs/:id/orders` | 200 |
+| GET | `/api/admin/orgs/:id/orders/:id` | 200 |
+| PATCH | `/api/admin/orgs/:id/orders/:id` | 200 |
+| PATCH | `/api/admin/orgs/:id/orders/:id` | 200 |
+| GET | `/api/admin/orgs/:id/orders` | 200 |
+| GET | `/api/admin/orgs/:id/orders/:id` | 200 |
+| PATCH | `/api/admin/orgs/:id/orders/:id` | 200 |
+| GET | `/api/admin/orgs/:id/orders` | 200 |
+| GET | `/api/admin/orgs/:id/orders?status=cancelled` | 200 |
+| GET | `/api/admin/orgs/:id/products` | 200 |
+| POST | `/api/admin/logout` | 204 |
+| GET | `/api/admin/dev-login` | 200 |
+| POST | `/api/admin/dev-login` | 200 |
+| GET | `/api/admin/me` | 200 |
+| GET | `/api/admin/orgs/:id/orders` | 200 |

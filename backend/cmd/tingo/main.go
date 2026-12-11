@@ -43,6 +43,9 @@ func main() {
 
 func run(ctx context.Context, cmd string, log *slog.Logger) error {
 	cfg := config.Load()
+	if cmd == "dev" {
+		cfg.DevLogin = true // local development: password-less admin sign-in
+	}
 	if cmd == "migrate" || cmd == "dev" {
 		if err := database.Migrate(cfg.DatabaseURL); err != nil {
 			return fmt.Errorf("migrate: %w", err)

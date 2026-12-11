@@ -102,3 +102,9 @@ UPDATE vendor_orders SET status = $2, updated_at = now() WHERE id = $1 RETURNING
 
 -- name: RestockVariant :exec
 UPDATE product_variants SET stock = stock + @qty::int WHERE id = @id;
+
+-- name: ListVendorOrderRestock :many
+-- Lines to put back on cancel; variant_id is NULL if the variant was deleted since.
+SELECT variant_id, quantity FROM order_items
+WHERE vendor_order_id = $1 AND variant_id IS NOT NULL
+ORDER BY variant_id;

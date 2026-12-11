@@ -177,3 +177,99 @@ export interface ApiError {
   /** Present when the error is about the cart (e.g. stock changed at checkout). */
   cart?: Cart;
 }
+
+// ── Admin (back office) ─────────────────────────────────────────────
+
+export type AdminRole = "super_admin" | "owner" | "staff";
+
+export interface AdminOrgRef {
+  id: string;
+  name: string;
+  role: AdminRole;
+}
+
+export interface AdminMe {
+  id: string;
+  email: string;
+  name: string;
+  is_super_admin: boolean;
+  orgs: AdminOrgRef[];
+}
+
+/** Dev-only sign-in picker entry. */
+export interface DevLoginUser {
+  id: string;
+  email: string;
+  name: string;
+  is_super_admin: boolean;
+  org_names: string;
+}
+
+export interface AdminOrderRow {
+  id: string;
+  status: VendorOrderStatus;
+  total_cents: Cents;
+  created_at: string;
+  updated_at: string;
+  number: string;
+  customer_name: string;
+  email: string | null;
+  phone: string | null;
+  vendor_id: string;
+  vendor_name: string;
+  item_count: number;
+}
+
+export interface AdminOrderList {
+  orders: AdminOrderRow[];
+  /** Per status, plus "all". */
+  counts: Record<VendorOrderStatus | "all", number>;
+}
+
+export interface AdminOrderLine {
+  id: string;
+  title: string;
+  sku: string;
+  size: string;
+  color: string;
+  image_url: string;
+  unit_price_cents: Cents;
+  quantity: number;
+  line_total_cents: Cents;
+}
+
+export interface AdminOrderDetail {
+  id: string;
+  number: string;
+  status: VendorOrderStatus;
+  next_statuses: VendorOrderStatus[];
+  vendor_id: string;
+  vendor_name: string;
+  customer_name: string;
+  email: string | null;
+  phone: string | null;
+  shipping_address: Address;
+  note: string;
+  coupon_code: string | null;
+  subtotal_cents: Cents;
+  discount_cents: Cents;
+  total_cents: Cents;
+  commission_cents: Cents;
+  created_at: string;
+  updated_at: string;
+  items: AdminOrderLine[];
+}
+
+export interface AdminProduct {
+  id: string;
+  slug: string;
+  title: string;
+  status: "draft" | "active" | "archived";
+  price_cents: Cents;
+  image_url: string;
+  updated_at: string;
+  vendor_id: string;
+  vendor_name: string;
+  total_stock: number;
+  category_names: string[];
+}

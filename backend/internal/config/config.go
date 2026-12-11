@@ -15,6 +15,13 @@ type Config struct {
 	SMTPHost string // SMTP_HOST
 	SMTPPort int    // SMTP_PORT
 	MailFrom string // MAIL_FROM
+
+	// DevLogin enables password-less admin sign-in by email (DEV_LOGIN=true).
+	// For local testing only; `tingo dev` turns it on.
+	DevLogin bool
+	// SessionSecret signs admin session cookies (SESSION_SECRET). When empty a
+	// random secret is generated at start-up, so sessions end on restart.
+	SessionSecret string
 }
 
 func Load() Config {
@@ -26,6 +33,9 @@ func Load() Config {
 		SMTPHost:    env("SMTP_HOST", "127.0.0.1"),
 		SMTPPort:    envInt("SMTP_PORT", 1025),
 		MailFrom:    env("MAIL_FROM", "TINGO <orders@tingo.store>"),
+
+		DevLogin:      env("DEV_LOGIN", "") == "true",
+		SessionSecret: env("SESSION_SECRET", ""),
 	}
 }
 
