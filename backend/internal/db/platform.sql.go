@@ -488,6 +488,38 @@ func (q *Queries) ListOrganizations(ctx context.Context) ([]ListOrganizationsRow
 	return items, nil
 }
 
+const listVendorNotificationEmails = `-- name: ListVendorNotificationEmails :many
+SELECT id, notification_email::text AS notification_email FROM vendors
+WHERE id = ANY($1::uuid[]) AND notification_email IS NOT NULL AND btrim(notification_email) <> ''
+ORDER BY id
+`
+
+type ListVendorNotificationEmailsRow struct {
+	ID                uuid.UUID `json:"id"`
+	NotificationEmail string    `json:"notification_email"`
+}
+
+// Vendors among @ids that have a notification address set (checkout: one query, not one per vendor).
+func (q *Queries) ListVendorNotificationEmails(ctx context.Context, ids []uuid.UUID) ([]ListVendorNotificationEmailsRow, error) {
+	rows, err := q.db.Query(ctx, listVendorNotificationEmails, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVendorNotificationEmailsRow{}
+	for rows.Next() {
+		var i ListVendorNotificationEmailsRow
+		if err := rows.Scan(&i.ID, &i.NotificationEmail); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVendorsByOrg = `-- name: ListVendorsByOrg :many
 SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at,
        (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status <> 'archived')::int AS product_count

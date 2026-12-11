@@ -329,7 +329,9 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 		}
 	case errors.Is(err, pgx.ErrNoRows) && create:
 		var hash []byte
-		raw, hash = NewToken()
+		if raw, hash, err = NewToken(); err != nil {
+			return err
+		}
 		if tc.cart, err = q.CreateGuestCart(ctx, hash); err != nil {
 			return fmt.Errorf("create cart: %w", err)
 		}
@@ -370,7 +372,7 @@ func purchasable(v db.GetVariantForCartRow) bool {
 }
 
 func stockMessage(v db.GetVariantForCartRow) string {
-	return fmt.Sprintf("Only %d available in size %s.", v.Stock, v.Size)
+	return StockMessage(v.Stock, v.Title, v.Size)
 }
 
 func quantityProblem(q int) string {

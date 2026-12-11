@@ -39,7 +39,10 @@ func (f *fakeMailer) Send(_ context.Context, m Message) error {
 func placeOrder(t *testing.T, d app.Deps, req checkout.Request, coupon string, slugsSizes ...[2]string) checkout.Order {
 	t.Helper()
 	ctx := context.Background()
-	raw, hash := cart.NewToken()
+	raw, hash, err := cart.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
 	c, err := d.Q.CreateGuestCart(ctx, hash)
 	if err != nil {
 		t.Fatal(err)
@@ -201,8 +204,9 @@ func TestProcessBatchRetriesOnFailure(t *testing.T) {
 	if r.Status != "pending" || r.Attempts != 1 || r.LastError == nil || !strings.Contains(*r.LastError, "connection refused") {
 		t.Errorf("row %+v", r)
 	}
-	if !r.RunAt.After(start.Add(5 * time.Second)) {
-		t.Errorf("run_at %v not pushed into the future", r.RunAt)
+	// First retry waits 5s (attempts=1 → 5s·2^0), not 10s.
+	if wait := r.RunAt.Sub(start); wait < 5*time.Second-time.Millisecond || wait >= 9*time.Second {
+		t.Errorf("first retry scheduled %v after start, want ~5s", wait)
 	}
 }
 
@@ -229,8 +233,8 @@ func TestProcessBatchDeadLetters(t *testing.T) {
 
 func TestBackoff(t *testing.T) {
 	for attempts, want := range map[int32]time.Duration{
-		0: 5 * time.Second, 1: 10 * time.Second, 3: 40 * time.Second, 8: 21*time.Minute + 20*time.Second,
-		9: 30 * time.Minute, 60: 30 * time.Minute,
+		0: 5 * time.Second, 1: 5 * time.Second, 2: 10 * time.Second, 4: 40 * time.Second,
+		9: 21*time.Minute + 20*time.Second, 10: 30 * time.Minute, 60: 30 * time.Minute,
 	} {
 		if got := backoff(attempts); got != want {
 			t.Errorf("backoff(%d) = %v, want %v", attempts, got, want)

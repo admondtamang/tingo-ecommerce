@@ -19,13 +19,13 @@ const TokenHeader = "Cart-Token"
 
 // NewToken returns a random opaque guest token and the hash stored in the DB.
 // Only the hash is persisted, so a database leak does not expose live carts.
-func NewToken() (raw string, hash []byte) {
+func NewToken() (raw string, hash []byte, err error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand never fails on supported platforms
+		return "", nil, fmt.Errorf("cart token: %w", err)
 	}
 	raw = base64.RawURLEncoding.EncodeToString(b)
-	return raw, HashToken(raw)
+	return raw, HashToken(raw), nil
 }
 
 func HashToken(raw string) []byte {

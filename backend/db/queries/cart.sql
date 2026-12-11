@@ -73,3 +73,7 @@ SELECT @target_cart_id::uuid, g.variant_id, g.quantity
 FROM cart_items g
 WHERE g.cart_id = @source_cart_id::uuid
 ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity;
+
+-- name: DeleteIdleGuestCarts :execrows
+-- Guest carts nobody touched since @idle_before. Items go with them (ON DELETE CASCADE).
+DELETE FROM carts WHERE user_id IS NULL AND updated_at < @idle_before;

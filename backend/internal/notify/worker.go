@@ -116,10 +116,12 @@ func (p *Processor) record(ctx context.Context, row db.Outbox, handleErr error) 
 	return p.d.Q.MarkOutboxRetry(ctx, db.MarkOutboxRetryParams{ID: row.ID, RunAt: runAt, LastError: &msg})
 }
 
-// backoff is min(5s·2^attempts, 30m).
+// backoff is the wait before the next try: min(5s·2^(attempts-1), 30m).
+// attempts already counts the try that just failed (ClaimOutbox increments it),
+// so the first retry waits 5s, the second 10s, and so on.
 func backoff(attempts int32) time.Duration {
 	d := baseBackoff
-	for i := int32(0); i < attempts && d < maxBackoff; i++ {
+	for i := int32(1); i < attempts && d < maxBackoff; i++ {
 		d *= 2
 	}
 	return min(d, maxBackoff)
