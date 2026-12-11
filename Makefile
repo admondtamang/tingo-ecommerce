@@ -1,5 +1,5 @@
 # TINGO — common commands. Run `make help`.
-.PHONY: help infra migrate seed api web dev gen check check-backend check-web
+.PHONY: help infra migrate seed api web dev gen check check-backend check-web images
 
 DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/tingo?sslmode=disable
 export DATABASE_URL
@@ -36,3 +36,6 @@ check-backend:
 
 check-web:
 	cd web && npm run lint && npx next typegen && npx tsc --noEmit && npm run build
+
+images: ## Build the production images locally (deploy/compose.yml)
+	cd deploy && docker compose build

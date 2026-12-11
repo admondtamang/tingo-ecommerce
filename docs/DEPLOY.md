@@ -1,0 +1,101 @@
+# Deploying TINGO
+
+One Docker host runs Caddy (HTTPS), the Next.js server, the Go API and the worker.
+Postgres is a managed service. Email goes through any SMTP provider.
+The images are built by CI and pulled from GHCR. Everything is in [`deploy/`](../deploy).
+
+```
+browser ──https──▶ Caddy ──/api/*──▶ api (Go, :8080) ──▶ Postgres (managed)
+                     └────other───▶ web (Next.js, :3000) ──server-side──▶ api
+                                     worker (Go) ──▶ Postgres, SMTP provider
+```
+
+Pages and API share one origin. Two things depend on that: the session cookie
+(`SameSite=Lax`, `Secure`) and the API's Origin check.
+
+## What you need
+- A Linux host with Docker Engine and the Compose plugin; ports 80 and 443 open.
+- A DNS `A`/`AAAA` record for your domain pointing at the host. Caddy gets the certificate on first start.
+- Managed Postgres 16 (any provider), reachable from the host, with TLS and daily backups / point-in-time recovery.
+- An SMTP provider with your sending domain verified (SPF + DKIM). Port 587 with STARTTLS, or 465 with TLS.
+- Read access to the GHCR images (`ghcr.io/admondtamang/tingo-api`, `tingo-web`).
+  They are pushed by CI on every merge to `main`. If they are private, run `docker login ghcr.io` on the host
+  with a token that has `read:packages`, or make the packages public in GitHub.
+
+## First deploy
+```bash
+git clone https://github.com/admondtamang/tingo-ecommerce.git && cd tingo-ecommerce/deploy
+cp .env.example .env && chmod 600 .env   # then fill in every value
+docker compose pull
+docker compose up -d                      # migrate runs first, then api + worker + web + caddy
+docker compose ps                         # all healthy; migrate "exited (0)"
+```
+
+The API checks the settings at startup and refuses to run with anything unsafe. It names every problem:
+`DEV_LOGIN=true`, a non-https `STORE_URL`/`CORS_ORIGIN`, unset `SMTP_TLS`, SMTP credentials without TLS.
+
+### Create the first admin
+A production database has no demo data. Make your account the super admin:
+```bash
+docker compose run --rm api create-admin -email you@example.com -name "Your Name"
+```
+This prints a link that sets the password. It works once and expires in 7 days. Open it, choose a password, and
+you land in `/admin`. Then go to **Platform → Organizations / Vendors** to create the first org and vendor, and invite
+its owner from **Members** (they get an invite email).
+
+Running it for an account that already has a password only grants super admin; the password stays.
+
+## Updating
+CI pushes images tagged with the full commit SHA (and `latest`). Pin a SHA in `.env` to deploy exactly that build:
+```bash
+sed -i 's/^TINGO_TAG=.*/TINGO_TAG=<commit sha>/' .env
+docker compose pull && docker compose up -d
+```
+Migrations run automatically before the new API starts. Migrations are additive by convention. To roll back, set the
+previous SHA and `up -d` again; a migration that removes something needs its own plan.
+
+## Operating
+| Task | Command |
+|---|---|
+| Logs (JSON) | `docker compose logs -f api worker` |
+| Health | `curl https://<domain>/api/healthz` → `{"status":"ok"}` (checks the database) |
+| Restart one service | `docker compose restart api` |
+| Grant another super admin | `docker compose run --rm api create-admin -email …` |
+
+- **Run exactly one worker.** It sends emails (claimed with `FOR UPDATE SKIP LOCKED`, so a second one would be safe,
+  only wasteful) and does the hourly cleanup.
+- The API is stateless (sessions live in Postgres), so you can run more API replicas behind Caddy.
+- Size the connection pool with `pool_max_conns` in `DATABASE_URL`. The default is the larger of 4 and the CPU count.
+- Emails that fail 8 times are marked dead in the `outbox` table. Check it if an email goes missing.
+
+## Settings
+See [`deploy/.env.example`](../deploy/.env.example). In short:
+
+| Variable | Notes |
+|---|---|
+| `APP_ENV=production` | Turns on the startup checks and JSON logs; refuses `seed` and `dev`. Set by the image. |
+| `STORE_URL`, `CORS_ORIGIN` | `https://` origin of the site. Used in email links and the Origin check. |
+| `DATABASE_URL` | `sslmode=require` (or `verify-full`) for a managed database. |
+| `SMTP_TLS` | `starttls` (587), `tls` (465), or `none` for a relay on a private network (no credentials allowed). |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | Both or neither; only sent over TLS. |
+| `DEV_LOGIN` | Must be `false`. The API refuses to start otherwise. |
+
+Keep `deploy/.env` out of git (it is ignored) and readable only by the deploy user.
+
+## Without a managed database
+For staging or a very small install, the stack can run Postgres itself:
+```bash
+# in .env: POSTGRES_PASSWORD=<long random>, and
+# DATABASE_URL=postgres://tingo:<same password>@postgres:5432/tingo?sslmode=disable
+docker compose --profile db up -d
+```
+You then own the backups, for example a nightly `docker compose exec postgres pg_dump -U tingo tingo | gzip > …`
+copied off the host.
+
+## Security notes
+- Caddy sets HSTS, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` and a `Permissions-Policy`, and limits API
+  request bodies to 2 MB.
+- Caddy replaces any client-sent `X-Forwarded-For`, so the per-IP login rate limit can't be bypassed by faking it.
+- Containers run as non-root with read-only filesystems and `no-new-privileges`. The API image is distroless and
+  has no shell.
+- The password-less dev sign-in does not exist in production: the API refuses to start with `DEV_LOGIN=true`.

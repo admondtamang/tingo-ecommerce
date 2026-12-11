@@ -96,3 +96,6 @@ UPDATE password_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NUL
 
 -- name: DeleteStalePasswordTokens :execrows
 DELETE FROM password_tokens WHERE expires_at < now() - interval '7 days';
+
+-- name: SetSuperAdmin :exec
+UPDATE users SET is_super_admin = true WHERE id = $1;

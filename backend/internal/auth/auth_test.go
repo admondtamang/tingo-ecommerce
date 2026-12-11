@@ -260,3 +260,30 @@ func TestCrossSiteRequestsBlocked(t *testing.T) {
 	// Same-origin (the store) passes.
 	testutil.Expect(t, c.Do(http.MethodPost, "/auth/logout", nil, "Origin", "http://localhost:3000"), http.StatusNoContent)
 }
+
+func TestBootstrapSuperAdmin(t *testing.T) {
+	d, e := setup(t)
+	ctx := context.Background()
+
+	if _, err := auth.BootstrapSuperAdmin(ctx, d.Pool, d.Q, "not-an-email", "", time.Now()); err == nil {
+		t.Fatal("invalid email accepted")
+	}
+
+	// New account: super admin with a one-time invite link to set a password.
+	res, err := auth.BootstrapSuperAdmin(ctx, d.Pool, d.Q, " ops@example.com ", "Ops", time.Now())
+	if err != nil || res.Token == "" || res.Email != "ops@example.com" {
+		t.Fatalf("bootstrap: %+v, %v", res, err)
+	}
+	c := testutil.NewClient(t, e)
+	testutil.Expect(t, c.Do(http.MethodPost, "/auth/password/reset", map[string]string{"token": res.Token, "password": "a-strong-ops-password"}), http.StatusOK)
+	testutil.Expect(t, c.Do(http.MethodGet, "/admin/platform/orgs", nil), http.StatusOK)
+
+	// Existing account with a password: granted, password untouched, no link.
+	res, err = auth.BootstrapSuperAdmin(ctx, d.Pool, d.Q, "shopper@tingo.store", "", time.Now())
+	if err != nil || res.Token != "" {
+		t.Fatalf("existing account: %+v, %v", res, err)
+	}
+	c2 := testutil.NewClient(t, e)
+	testutil.Expect(t, c2.Do(http.MethodPost, "/auth/login", map[string]string{"email": "shopper@tingo.store", "password": demoPass}), http.StatusOK)
+	testutil.Expect(t, c2.Do(http.MethodGet, "/admin/platform/orgs", nil), http.StatusOK)
+}

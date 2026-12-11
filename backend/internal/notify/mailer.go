@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"mime"
 	"mime/multipart"
@@ -34,20 +35,39 @@ type Mailer interface {
 	Send(ctx context.Context, m Message) error
 }
 
-// SMTPMailer sends through a plain SMTP relay without authentication
-// (Mailpit in development). STARTTLS is used when the server offers it.
+// SMTPMailer sends through an SMTP server: Mailpit in development, a provider
+// (SES, Postmark, SendGrid, …) in production.
+//
+// TLS follows config.SMTPTLS*: with "starttls" or "tls" the connection is
+// encrypted or the send fails (no silent downgrade); with "" STARTTLS is used
+// when offered. Credentials, when set, are only ever sent over TLS.
 type SMTPMailer struct {
-	Addr    string
-	From    string // RFC 5322 address, e.g. "TINGO <orders@tingo.store>"
-	Timeout time.Duration
+	Addr     string
+	From     string // RFC 5322 address, e.g. "TINGO <orders@tingo.store>"
+	TLS      string
+	Username string
+	Password string
+	Timeout  time.Duration
+	// TLSConfig overrides the TLS settings (tests).
+	TLSConfig *tls.Config
 }
 
 func NewSMTPMailer(cfg config.Config) *SMTPMailer {
 	return &SMTPMailer{
-		Addr:    net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(cfg.SMTPPort)),
-		From:    cfg.MailFrom,
-		Timeout: 30 * time.Second,
+		Addr:     net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(cfg.SMTPPort)),
+		From:     cfg.MailFrom,
+		TLS:      cfg.SMTPTLS,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		Timeout:  30 * time.Second,
 	}
+}
+
+func (s *SMTPMailer) tlsConfig(host string) *tls.Config {
+	if s.TLSConfig != nil {
+		return s.TLSConfig
+	}
+	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 }
 
 func (s *SMTPMailer) Send(ctx context.Context, m Message) error {
@@ -66,24 +86,44 @@ func (s *SMTPMailer) Send(ctx context.Context, m Message) error {
 
 	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp", s.Addr)
+	host, _, _ := net.SplitHostPort(s.Addr)
+	var conn net.Conn
+	if s.TLS == config.SMTPTLSImplicit {
+		d := tls.Dialer{Config: s.tlsConfig(host)}
+		conn, err = d.DialContext(ctx, "tcp", s.Addr)
+	} else {
+		var d net.Dialer
+		conn, err = d.DialContext(ctx, "tcp", s.Addr)
+	}
 	if err != nil {
 		return fmt.Errorf("dial smtp: %w", err)
 	}
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
-	host, _, _ := net.SplitHostPort(s.Addr)
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
 		_ = conn.Close()
 		return fmt.Errorf("smtp handshake: %w", err)
 	}
 	defer c.Close()
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
-			return fmt.Errorf("smtp starttls: %w", err)
+	if s.TLS != config.SMTPTLSImplicit && s.TLS != config.SMTPTLSNone {
+		ok, _ := c.Extension("STARTTLS")
+		switch {
+		case ok:
+			if err := c.StartTLS(s.tlsConfig(host)); err != nil {
+				return fmt.Errorf("smtp starttls: %w", err)
+			}
+		case s.TLS == config.SMTPTLSStartTLS:
+			return errors.New("smtp: server does not offer STARTTLS (SMTP_TLS=starttls)")
+		}
+	}
+	if s.Username != "" {
+		if _, encrypted := c.TLSConnectionState(); !encrypted {
+			return errors.New("smtp: refusing to send credentials without TLS")
+		}
+		if err := c.Auth(smtp.PlainAuth("", s.Username, s.Password, host)); err != nil {
+			return fmt.Errorf("smtp auth: %w", err)
 		}
 	}
 	if err := c.Mail(from.Address); err != nil {
