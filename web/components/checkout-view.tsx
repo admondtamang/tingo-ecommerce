@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Banknote, CircleCheck, Contact } from "lucide-react";
-import { checkoutApi, errorMessage } from "@/lib/api";
+import { ApiRequestError, checkoutApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { CheckoutRequest } from "@/lib/types";
 import { useCart } from "./cart-provider";
@@ -65,8 +65,18 @@ export function CheckoutView() {
       await reload();
       router.push(`/orders/${order.number}`);
     } catch (err) {
+      if (err instanceof ApiRequestError && err.fields) {
+        const server: Partial<Record<keyof Fields, string>> = {};
+        for (const [key, msg] of Object.entries(err.fields)) {
+          const k = key === "email" || key === "phone" ? "contact" : key;
+          if (k in fields) server[k as keyof Fields] = msg;
+        }
+        setErrors(server);
+      }
       setFailure(errorMessage(err));
       setSubmitting(false);
+      // Stock or coupon may have changed: show the server's current cart.
+      await reload();
     }
   }
 

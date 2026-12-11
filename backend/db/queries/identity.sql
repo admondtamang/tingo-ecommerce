@@ -36,3 +36,16 @@ SELECT * FROM org_memberships WHERE org_id = $1 AND user_id = $2;
 
 -- name: GetOrganization :one
 SELECT * FROM organizations WHERE id = $1;
+
+-- name: GetUserByEmail :one
+SELECT * FROM users WHERE email = $1;
+
+-- name: ListDevLoginUsers :many
+-- Dev-only login picker: everyone who can reach the admin (super admins and org members).
+SELECT u.id, u.email, u.name, u.is_super_admin,
+       COALESCE((SELECT string_agg(o.name, ', ' ORDER BY o.name)
+                 FROM org_memberships m JOIN organizations o ON o.id = m.org_id
+                 WHERE m.user_id = u.id), '')::text AS org_names
+FROM users u
+WHERE u.is_super_admin OR EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = u.id)
+ORDER BY u.is_super_admin DESC, u.email;

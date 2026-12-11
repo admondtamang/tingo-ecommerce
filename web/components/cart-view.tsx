@@ -12,7 +12,13 @@ import { TotalsList } from "./order-summary";
 import { Notice, cls } from "./ui";
 
 export function CartView() {
-  const { cart, run, pending, error } = useCart();
+  const { cart, run: runOp, pending } = useCart();
+  const [error, setError] = useState<string | null>(null);
+  const run = async (op: Parameters<typeof runOp>[0]) => {
+    const err = await runOp(op);
+    setError(err);
+    return err;
+  };
   const [code, setCode] = useState("");
   const [note, setNote] = useState<string | null>(null);
 
@@ -127,7 +133,7 @@ export function CartView() {
               className="flex flex-col"
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (code.trim() && (await run(() => cartApi.applyCoupon(code)))) setCode("");
+                if (code.trim() && (await run(() => cartApi.applyCoupon(code))) === null) setCode("");
               }}
             >
               <label htmlFor="promo" className={cls.label}>

@@ -14,9 +14,12 @@ Read `docs/PLAN.md` first: it is the checklist of what is done and what is next.
 - The server is the single source of truth for the cart: every cart endpoint returns the full recalculated cart.
   Only the cart calculator computes totals.
 - Stock and coupon usage change only through conditional UPDATEs inside the checkout transaction
-  (`... WHERE stock >= qty`, `... WHERE used_count < max_uses`).
+  (`... WHERE stock >= qty`, `... WHERE used_count < max_uses`). The one exception: cancelling a vendor order
+  restocks its items, inside a transaction that first locks the vendor order row (so it restocks once).
 - Emails go through the `outbox` table, written in the same transaction as the order. Send only to addresses that are set.
-- Admin queries are always scoped to the caller's vendor/org.
+- Admin queries are always scoped to the caller's vendor/org. Admin routes live under `/admin/orgs/:org/...`;
+  `requireOrg` checks access, and an org the caller cannot see answers 404.
+- Admin sign-in is password-less and dev-only (`DEV_LOGIN=true`, on in `tingo dev`). Never enable it in production.
 
 ## Commands
 - Web: `cd web && npm run lint && npx tsc --noEmit && npm run build`
