@@ -1,0 +1,23 @@
+# TINGO — instructions for AI sessions
+
+Read `docs/PLAN.md` first: it is the checklist of what is done and what is next.
+
+## Architecture
+- `web/` Next.js 16 storefront. Pages/components only call `web/lib/api.ts`.
+  `web/lib/types.ts` is the **API contract**: the Go API must return exactly these shapes (snake_case JSON).
+  Next 16 differs from older versions — check `web/node_modules/next/dist/docs/` before using an API.
+- `backend/` Go + Echo + sqlc + Postgres. Schema in `backend/db/migrations`, SQL in `backend/db/queries`,
+  generated code in `backend/internal/db` (never edit by hand; run `sqlc generate`).
+
+## Rules
+- Money is integer cents (`bigint` / `number`). Never floats.
+- The server is the single source of truth for the cart: every cart endpoint returns the full recalculated cart.
+  Only the cart calculator computes totals.
+- Stock and coupon usage change only through conditional UPDATEs inside the checkout transaction
+  (`... WHERE stock >= qty`, `... WHERE used_count < max_uses`).
+- Emails go through the `outbox` table, written in the same transaction as the order. Send only to addresses that are set.
+- Admin queries are always scoped to the caller's vendor/org.
+
+## Commands
+- Web: `cd web && npm run lint && npx tsc --noEmit && npm run build`
+- Backend: `cd backend && sqlc generate && go vet ./... && go test ./...`

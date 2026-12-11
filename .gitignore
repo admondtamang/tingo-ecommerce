@@ -1,0 +1,16 @@
+# deps / builds
+node_modules/
+web/.next/
+web/out/
+*.tsbuildinfo
+backend/bin/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
