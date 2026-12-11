@@ -407,6 +407,15 @@ func (q *Queries) RevokePasswordTokens(ctx context.Context, userID uuid.UUID) er
 	return err
 }
 
+const setSuperAdmin = `-- name: SetSuperAdmin :exec
+UPDATE users SET is_super_admin = true WHERE id = $1
+`
+
+func (q *Queries) SetSuperAdmin(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setSuperAdmin, id)
+	return err
+}
+
 const setUserPassword = `-- name: SetUserPassword :exec
 UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1
 `

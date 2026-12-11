@@ -1,0 +1,99 @@
+# TINGO production stack for one Docker host.
+#   cp .env.example .env   # fill it in
+#   docker compose pull    # or: docker compose build
+#   docker compose up -d
+# See docs/DEPLOY.md.
+name: tingo
+
+x-backend: &backend
+  image: ${TINGO_API_IMAGE:-ghcr.io/admondtamang/tingo-api}:${TINGO_TAG:-latest}
+  build: ../backend
+  env_file: .env
+  restart: unless-stopped
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  depends_on:
+    postgres:
+      condition: service_healthy
+      required: false # only with --profile db
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  # Applies migrations once, before the API and worker start.
+  migrate:
+    <<: *backend
+    command: ["migrate"]
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  api:
+    <<: *backend
+    command: ["api"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Sends outbox emails; hourly cleanup. Run exactly one.
+  worker:
+    <<: *backend
+    command: ["worker"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${TINGO_WEB_IMAGE:-ghcr.io/admondtamang/tingo-web}:${TINGO_TAG:-latest}
+    build: ../web
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/app/.next/cache", "/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      API_URL: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Optional bundled Postgres (docker compose --profile db up -d) for staging or
+  # a small single-box install. Prefer managed Postgres with backups in production.
+  postgres:
+    image: postgres:16
+    profiles: ["db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tingo
+      POSTGRES_USER: tingo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tingo -d tingo"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:

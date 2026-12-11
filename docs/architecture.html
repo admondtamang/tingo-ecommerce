@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TINGO architecture</title>
+<meta name="claude:search" content="Architecture diagrams for a multi-vendor apparel store that takes Cash on Delivery. It shows the request path from browser to database, how one cart becomes one order split into per-vendor orders, the data model linking organizations, vendors, products, variants, carts and orders, and which role sees what. A system diagram, order flow and entity-relationship chart in one technical reference page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: technical reference for the team, dense and exact
+   IDEA a central bank bulletin plate: ruled figures, one teal ink for the path that matters
+   PICTURE system map first; then the order split; then the data model
+   COLOUR white, ink #14161a, deep teal #0b5d63 for orders/vendor split, rule grey
+   TYPE Libre Caslon Text titles + Inter for everything technical
+   LAYOUT title and conclusion across the top, figures full width, phone scrolls figures sideways */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6eaeb);--mute:light-dark(#5b6168,#9aa4a8);--rule:light-dark(#d9dcdf,#2a3437);--box:light-dark(#f5f6f7,#141e21);--teal:light-dark(#0b5d63,#4fb3ba);--tealbg:light-dark(#e3f0f0,#12302f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;letter-spacing:-.02em;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,50px);max-width:20ch}
+h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:8px}
+.lede{font-size:17px;max-width:68ch;margin:14px 0 0;color:var(--ink)}
+.head{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px;align-items:end;border-bottom:2px solid var(--ink);padding-bottom:24px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--rule)}
+.facts div{padding:10px 0;border-bottom:1px solid var(--rule)}
+.facts b{display:block;font-size:22px;font-weight:600;color:var(--teal);white-space:nowrap}
+.facts span{font-size:13px;color:var(--mute)}
+.nav{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:18px;font-size:14px}
+.nav a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--rule);padding-bottom:2px}
+.nav a:hover,.nav a:focus-visible{border-color:var(--teal);color:var(--teal);outline:none}
+section{border-bottom:1px solid var(--rule)}
+.intro{max-width:70ch;margin:0 0 18px;color:var(--ink)}
+figure{margin:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.scroll svg{display:block;width:100%;min-width:860px;height:auto}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+svg text{font-family:Inter,system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-size:15px;font-weight:600}
+svg .s{font-size:12.5px;fill:var(--mute)}
+svg .l{font-size:12px;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .lt{font-size:12px;font-weight:600;fill:var(--teal);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .bx{fill:var(--box);stroke:var(--rule);stroke-width:1.2}
+svg .zone{fill:none;stroke:var(--ink);stroke-width:1.2}
+svg .ac{fill:var(--tealbg);stroke:var(--teal);stroke-width:1.6}
+svg .ln{stroke:var(--ink);stroke-width:1.3;fill:none}
+svg .lta{stroke:var(--teal);stroke-width:2.2;fill:none}
+svg .dash{stroke-dasharray:5 4}
+svg .ah{fill:var(--ink)}
+svg .aht{fill:var(--teal)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:22px}
+.two h3{font-size:16px;margin:0 0 6px}
+.two p{margin:0;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:8px 10px 8px 0;font-size:14px}
+td{border-bottom:1px solid var(--rule);padding:10px 10px 10px 0;vertical-align:top}
+td:first-child{font-weight:600;white-space:nowrap}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;overflow-wrap:anywhere}
+.foot{font-size:13px;color:var(--mute)}
+@media(max-width:860px){.head{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-weight:400}.scroll svg{min-width:760px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+<marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="aht"/></marker>
+</defs></svg>
+
+<header class="band">
+<div class="wrap">
+<div class="head">
+<div>
+<h1>One cart, many vendors: every order splits by vendor</h1>
+<p class="lede">TINGO is one storefront selling products from many vendors, Cash on Delivery only. A shopper fills one cart across vendors; checkout turns it into one order with a <b>vendor order per vendor</b>. Each vendor sees and ships only its own part, through an admin scoped to its organization.</p>
+</div>
+<div class="facts">
+<div><b>1 → 1 → n</b><span>cart → order → vendor orders</span></div>
+<div><b>1 transaction</b><span>stock, coupon, order, emails</span></div>
+<div><b>Org-scoped</b><span>vendors never see each other</span></div>
+<div><b>COD only</b><span>paid when collected</span></div>
+</div>
+</div>
+<nav class="nav" aria-label="Sections"><a href="#system">System</a><a href="#orders">Order split</a><a href="#data">Data model</a><a href="#roles">Who sees what</a></nav>
+</div>
+</header>
+
+<section class="band" id="system">
+<div class="wrap">
+<h2>Three kinds of user, one site, one API</h2>
+<p class="intro">Shoppers, vendor teams and the platform admin all use the same site. Caddy serves it over HTTPS and sends <code>/api/*</code> straight to the Go API, so pages and API share one origin (the session cookie depends on it).</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1180 460" role="img" aria-label="Shoppers, vendor teams and the super admin reach Caddy over HTTPS. Caddy sends pages to the Next.js web server and API calls to the Go API. The API reads and writes Postgres; a worker sends queued emails through SMTP.">
+<!-- actors -->
+<rect class="bx" x="20" y="40" width="170" height="66" rx="8"/><text class="t" x="36" y="68">Shopper</text><text class="s" x="36" y="88">guest or account</text>
+<rect class="ac" x="20" y="192" width="170" height="66" rx="8"/><text class="t" x="36" y="220">Vendor team</text><text class="s" x="36" y="240">org owner · staff</text>
+<rect class="bx" x="20" y="344" width="170" height="66" rx="8"/><text class="t" x="36" y="372">Super admin</text><text class="s" x="36" y="392">runs the platform</text>
+<!-- caddy -->
+<rect class="zone" x="250" y="40" width="120" height="370" rx="8"/><text class="t" x="266" y="68">Caddy</text><text class="s" x="266" y="88">HTTPS</text><text class="s" x="266" y="106">security headers</text>
+<line class="ln" x1="190" y1="73" x2="248" y2="73" marker-end="url(#a)"/>
+<line class="lta" x1="190" y1="225" x2="248" y2="225" marker-end="url(#at)"/>
+<line class="ln" x1="190" y1="377" x2="248" y2="377" marker-end="url(#a)"/>
+<!-- web -->
+<rect class="zone" x="430" y="40" width="250" height="236" rx="8"/><text class="t" x="446" y="68">Next.js web</text>
+<rect class="bx" x="446" y="84" width="218" height="78" rx="6"/><text class="t" x="460" y="108">Storefront</text><text class="s" x="460" y="128">home · product · cart</text><text class="s" x="460" y="146">checkout · account</text>
+<rect class="ac" x="446" y="176" width="218" height="84" rx="6"/><text class="t" x="460" y="200">Admin</text><text class="s" x="460" y="220">orders · products · members</text><text class="s" x="460" y="238">/admin/platform (super admin)</text>
+<line class="ln" x1="370" y1="123" x2="444" y2="123" marker-end="url(#a)"/><text class="l" x="407" y="115" text-anchor="middle">pages</text>
+<line class="lta" x1="370" y1="218" x2="444" y2="218" marker-end="url(#at)"/><text class="lt" x="407" y="210" text-anchor="middle">pages</text>
+<!-- api route bypassing web -->
+<polyline class="ln" points="370,340 738,340" marker-end="url(#a)"/><text class="l" x="555" y="332" text-anchor="middle">/api/* JSON (browser calls)</text>
+<!-- api -->
+<rect class="zone" x="740" y="40" width="230" height="370" rx="8"/><text class="t" x="756" y="68">Go API</text><text class="s" x="840" y="68">one binary</text>
+<rect class="bx" x="756" y="82" width="198" height="40" rx="6"/><text class="s" x="770" y="107"><tspan font-weight="600" fill="currentColor">auth</tspan> · sessions, passwords</text>
+<rect class="bx" x="756" y="130" width="198" height="40" rx="6"/><text class="s" x="770" y="155"><tspan font-weight="600">catalog</tspan> · products, categories</text>
+<rect class="bx" x="756" y="178" width="198" height="40" rx="6"/><text class="s" x="770" y="203"><tspan font-weight="600">cart</tspan> · server-side totals</text>
+<rect class="ac" x="756" y="226" width="198" height="40" rx="6"/><text class="s" x="770" y="251"><tspan font-weight="600">checkout</tspan> · split by vendor</text>
+<rect class="ac" x="756" y="274" width="198" height="40" rx="6"/><text class="s" x="770" y="299"><tspan font-weight="600">admin</tspan> · /admin/orgs/:org</text>
+<rect class="bx" x="756" y="322" width="198" height="40" rx="6"/><text class="s" x="770" y="347"><tspan font-weight="600">platform</tspan> · super admin only</text>
+<line class="ln" x1="680" y1="150" x2="738" y2="150" marker-end="url(#a)"/><text class="l" x="709" y="142" text-anchor="middle">SSR</text>
+<!-- postgres -->
+<rect class="zone" x="1030" y="40" width="130" height="190" rx="8"/><text class="t" x="1046" y="68">Postgres</text><text class="s" x="1046" y="92">catalog</text><text class="s" x="1046" y="112">carts</text><text class="s" x="1046" y="132">orders</text><text class="s" x="1046" y="152">sessions</text><text class="s" x="1046" y="172">outbox</text>
+<line class="ln" x1="970" y1="120" x2="1028" y2="120" marker-end="url(#a)"/><text class="l" x="999" y="112" text-anchor="middle">SQL</text>
+<!-- worker + smtp -->
+<rect class="bx" x="1030" y="270" width="130" height="62" rx="8"/><text class="t" x="1046" y="296">Worker</text><text class="s" x="1046" y="316">emails, cleanup</text>
+<line class="ln" x1="1095" y1="268" x2="1095" y2="232" marker-end="url(#a)"/><text class="l" x="1102" y="254">claims outbox</text>
+<rect class="bx" x="1030" y="370" width="130" height="62" rx="8"/><text class="t" x="1046" y="396">SMTP</text><text class="s" x="1046" y="416">to buyer, vendor</text>
+<line class="ln" x1="1095" y1="332" x2="1095" y2="368" marker-end="url(#a)"/>
+</svg>
+</div>
+<figcaption>Teal marks the vendor path. Every admin route lives under <code>/admin/orgs/:org</code>; an organization the caller doesn't belong to answers 404. Emails are written to an outbox in the same transaction as the order, then sent by the worker.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="orders">
+<div class="wrap">
+<h2>Checkout turns one cart into one order per vendor</h2>
+<p class="intro">Example with the demo catalog: three products from three vendors and the <code>WELCOME10</code> coupon. The discount is shared across vendors in proportion to their subtotal, so each vendor order carries its own total and commission.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1180 470" role="img" aria-label="A cart with items from KnitLab Studio, Base Loom Co. and Northline Apparel goes through one checkout transaction and becomes order TG-1042, split into three vendor orders. Each vendor order moves from pending to out for delivery to collected, or is cancelled and restocked.">
+<!-- cart -->
+<rect class="zone" x="20" y="30" width="280" height="270" rx="8"/><text class="t" x="36" y="58">Cart</text><text class="s" x="84" y="58">one per shopper, on the server</text>
+<g font-size="13">
+<text x="36" y="92">Everyday Pullover Hoodie ×1</text><text class="s" x="36" y="110">KnitLab Studio</text><text x="284" y="92" text-anchor="end">$74.00</text>
+<text x="36" y="140">Heavyweight Boxy Tee ×2</text><text class="s" x="36" y="158">Base Loom Co.</text><text x="284" y="140" text-anchor="end">$76.00</text>
+<text x="36" y="188">Structured Overshirt ×1</text><text class="s" x="36" y="206">Northline Apparel</text><text x="284" y="188" text-anchor="end">$88.00</text>
+<line class="ln" x1="36" y1="222" x2="284" y2="222"/>
+<text x="36" y="244">Coupon WELCOME10</text><text x="284" y="244" text-anchor="end">−$23.80</text>
+<text x="36" y="272" font-weight="600">Total, cash on delivery</text><text x="284" y="272" text-anchor="end" font-weight="600">$214.20</text>
+</g>
+<!-- checkout -->
+<line class="lta" x1="300" y1="165" x2="358" y2="165" marker-end="url(#at)"/>
+<rect class="ac" x="360" y="60" width="250" height="210" rx="8"/><text class="t" x="376" y="88">Checkout</text><text class="s" x="452" y="88">one transaction</text>
+<g font-size="12.5"><text x="376" y="118">1. Take stock per size</text><text class="s" x="390" y="136">only if stock ≥ quantity</text>
+<text x="376" y="162">2. Count the coupon use</text><text class="s" x="390" y="180">only if under its limit</text>
+<text x="376" y="206">3. Write order, vendor orders</text><text class="s" x="390" y="224">and order items</text>
+<text x="376" y="250">4. Queue emails in the outbox</text></g>
+<line class="lta" x1="610" y1="165" x2="668" y2="165" marker-end="url(#at)"/>
+<!-- order -->
+<rect class="zone" x="670" y="105" width="150" height="120" rx="8"/><text class="t" x="686" y="133">Order</text><text x="686" y="158" font-size="13" font-weight="600">TG-1042</text><text class="s" x="686" y="180">customer, address</text><text class="s" x="686" y="200">total $214.20</text>
+<!-- vendor orders -->
+<path class="lta" d="M820 150 C850 150 850 62 890 62" marker-end="url(#at)"/>
+<line class="lta" x1="820" y1="165" x2="888" y2="165" marker-end="url(#at)"/>
+<path class="lta" d="M820 180 C850 180 850 268 890 268" marker-end="url(#at)"/>
+<g font-size="12.5">
+<rect class="ac" x="892" y="26" width="268" height="74" rx="6"/><text class="t" x="906" y="50">KnitLab Studio</text><text class="s" x="906" y="70">1 item · $74.00 − $7.40</text><text x="906" y="88">pending</text><text class="s" x="1146" y="88" text-anchor="end">to ops@knitlab.co</text>
+<rect class="ac" x="892" y="128" width="268" height="74" rx="6"/><text class="t" x="906" y="152">Base Loom Co.</text><text class="s" x="906" y="172">2 items · $76.00 − $7.60</text><text x="906" y="190">pending</text><text class="s" x="1146" y="190" text-anchor="end">no email set</text>
+<rect class="ac" x="892" y="230" width="268" height="74" rx="6"/><text class="t" x="906" y="254">Northline Apparel</text><text class="s" x="906" y="274">1 item · $88.00 − $8.80</text><text x="906" y="292">pending</text><text class="s" x="1146" y="292" text-anchor="end">to orders@northline.io</text>
+</g>
+<!-- lifecycle -->
+<text class="t" x="20" y="358">Each vendor order moves on its own</text><text class="s" x="290" y="358">changed by that vendor's team in the admin</text>
+<g font-size="13">
+<rect class="bx" x="20" y="378" width="190" height="48" rx="24"/><text x="115" y="407" text-anchor="middle" font-weight="600">pending</text>
+<line class="ln" x1="210" y1="402" x2="296" y2="402" marker-end="url(#a)"/><text class="l" x="253" y="394" text-anchor="middle">dispatch</text>
+<rect class="bx" x="298" y="378" width="210" height="48" rx="24"/><text x="403" y="407" text-anchor="middle" font-weight="600">out for delivery</text>
+<line class="ln" x1="508" y1="402" x2="594" y2="402" marker-end="url(#a)"/><text class="l" x="551" y="394" text-anchor="middle">cash taken</text>
+<rect class="ac" x="596" y="378" width="190" height="48" rx="24"/><text x="691" y="407" text-anchor="middle" font-weight="600">collected</text>
+<rect class="bx dash" x="900" y="378" width="260" height="48" rx="24"/><text x="1030" y="400" text-anchor="middle" font-weight="600">cancelled</text><text class="s" x="1030" y="418" text-anchor="middle">items restocked, exactly once</text>
+<path class="ln dash" d="M115 426 C115 456 1030 456 1030 428" marker-end="url(#a)"/><path class="ln dash" d="M403 426 C403 446 960 446 980 428"/>
+<text class="l" x="560" y="452" text-anchor="middle">cancel from either open state</text>
+</g>
+</svg>
+</div>
+<figcaption>Sample numbers from the demo data. Stock is taken at checkout, so two shoppers can't buy the last unit; a vendor email is only sent where the vendor has an address set. Shipping is free for now.</figcaption>
+</figure>
+<div class="two">
+<div><h3>Why split per vendor</h3><p>Vendors ship separately, at their own pace. A separate vendor order gives each one its own status, its share of the discount and its commission, without touching the others.</p></div>
+<div><h3>What the shopper sees</h3><p>One order number and one confirmation, with each vendor's part listed and its status shown. Signed-in shoppers find it under their account; guests use the link in their email.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="data">
+<div class="wrap">
+<h2>Vendors belong to organizations; orders point back to vendors</h2>
+<p class="intro">Access follows the top row: a user is a member of an organization, the organization owns vendors, vendors own products. Admin queries always filter by the caller's organization.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1180 470" role="img" aria-label="Data model: users join organizations through memberships; organizations own vendors; vendors sell products, which have size variants and categories. Carts hold variants. An order has one vendor order per vendor, each with order items that snapshot the variant.">
+<g id="er"></g>
+</svg>
+</div>
+<figcaption>Prices in orders are copied at checkout, so later price edits don't change past orders. A cart belongs to an account, or to a guest through a random token (only its hash is stored).</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="roles">
+<div class="wrap">
+<h2>Who sees what</h2>
+<p class="intro">One login for everyone (email and password). The role decides where it leads.</p>
+<table class="stack">
+<thead><tr><th>Role</th><th>Signs in at</th><th>Sees</th><th>Can change</th></tr></thead>
+<tbody id="roleRows"></tbody>
+</table>
+<p class="foot">Demo accounts in the seed data: <code>shopper@tingo.store</code> (customer), <code>owner@knitlab.co</code> (owner of the organization with KnitLab Studio and Northline Apparel), <code>admin@tingo.store</code> (super admin).</p>
+</div>
+</section>
+
+<script>
+{
+  const W = 200, H = 100, xs = [20, 260, 500, 740, 980], ys = [30, 185, 340];
+  const ent = [
+    ["user", 0, 0, "User", ["email, password hash", "super admin flag"]],
+    ["mem", 1, 0, "Membership", ["role: owner or staff"]],
+    ["org", 2, 0, "Organization", ["the vendor's company", "access boundary"], 1],
+    ["ven", 3, 0, "Vendor", ["commission, dispatch time", "notification email"], 1],
+    ["cat", 4, 1, "Category", ["two levels", "e.g. Tops › Hoodies"]],
+    ["pro", 3, 1, "Product", ["price, status", "draft · active · archived"]],
+    ["var", 2, 1, "Variant", ["size, SKU", "stock ≥ 0"]],
+    ["ci", 1, 1, "Cart item", ["quantity"]],
+    ["cart", 0, 1, "Cart", ["coupon, contact", "account or guest token"]],
+    ["ord", 0, 2, "Order", ["TG-number, address", "totals, cash on delivery"], 1],
+    ["vo", 1, 2, "Vendor order", ["one per vendor, status", "discount share, commission"], 1],
+    ["oi", 2, 2, "Order item", ["title, size, price", "copied at checkout"]],
+    ["out", 3, 2, "Outbox", ["emails to send", "same transaction"]],
+    ["cou", 4, 2, "Coupon", ["percent or fixed", "uses ≤ max uses"]]
+  ];
+  const at = Object.fromEntries(ent.map(e => [e[0], { x: xs[e[1]], y: ys[e[2]] }]));
+  const edges = [
+    ["user", "mem", "1 : n"], ["mem", "org", "n : 1"], ["org", "ven", "1 : n", 1],
+    ["ven", "pro", "sells 1 : n", 1], ["cat", "pro", "n : n"], ["pro", "var", "1 : n"],
+    ["ci", "var", "n : 1"], ["cart", "ci", "1 : n"], ["user", "cart", "0..1 cart"],
+    ["cart", "ord", "checkout", 0, 1], ["ord", "vo", "1 : n", 1], ["vo", "oi", "1 : n"],
+    ["oi", "var", "snapshot", 0, 1]
+  ];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let svg = "";
+  for (const [a, b, label, teal, dash] of edges) {
+    const A = at[a], B = at[b];
+    let x1, y1, x2, y2, lx, ly, anchor = "middle";
+    if (A.y === B.y) {
+      const right = B.x > A.x;
+      x1 = right ? A.x + W : A.x; x2 = right ? B.x - 2 : B.x + W + 2; y1 = y2 = A.y + H / 2;
+      lx = (x1 + x2) / 2; ly = y1 - 8;
+    } else {
+      const down = B.y > A.y;
+      x1 = x2 = A.x + W / 2; y1 = down ? A.y + H : A.y; y2 = down ? B.y - 2 : B.y + H + 2;
+      lx = x1 + 8; ly = (y1 + y2) / 2 + 4; anchor = "start";
+    }
+    svg += `<line class="${teal ? "lta" : "ln"}${dash ? " dash" : ""}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#${teal ? "at" : "a"})"/>`;
+    svg += `<text class="${teal ? "lt" : "l"}" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(label)}</text>`;
+  }
+  for (const [, c, r, name, lines, teal] of ent) {
+    const x = xs[c], y = ys[r];
+    svg += `<rect class="${teal ? "ac" : "bx"}" x="${x}" y="${y}" width="${W}" height="${H}" rx="8"/>`;
+    svg += `<text class="t" x="${x + 14}" y="${y + 28}">${esc(name)}</text>`;
+    lines.forEach((l, i) => { svg += `<text class="s" x="${x + 14}" y="${y + 52 + i * 19}">${esc(l)}</text>`; });
+  }
+  document.getElementById("er").innerHTML = svg;
+
+  const roles = [
+    ["Guest shopper", "—", "Catalog, own cart, own order through the email link", "Cart; places a Cash on Delivery order"],
+    ["Customer", "/account", "Same, plus order history and the same cart on every device", "Name, password; guest cart merges in at sign-in"],
+    ["Vendor staff", "/admin", "Orders and products of their organization's vendors only", "Order status, products, sizes, stock"],
+    ["Vendor owner", "/admin", "Same as staff, plus the member list", "Invites, roles and removals (an org always keeps at least one owner)"],
+    ["Super admin", "/admin/platform", "Every organization", "Organizations, vendors, coupons, categories"]
+  ];
+  document.getElementById("roleRows").innerHTML = roles.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# TINGO reverse proxy: HTTPS (automatic certificates), security headers,
+# /api/* straight to the Go API, everything else to the Next.js server.
+# One origin for pages and API: the session cookie and the API's Origin check
+# both rely on it.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+
+	# The API sees the client IP in X-Forwarded-For (Caddy replaces any value
+	# the client sent), which login rate limits depend on.
+	handle_path /api/* {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy {$API_UPSTREAM:api:8080}
+	}
+
+	handle {
+		reverse_proxy {$WEB_UPSTREAM:web:3000}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

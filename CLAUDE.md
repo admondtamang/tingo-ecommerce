@@ -24,7 +24,10 @@ Read `docs/PLAN.md` first: it is the checklist of what is done and what is next.
   token's SHA-256 stored). Use `auth.RequireUser` / `auth.CurrentUser`; never trust user ids from the request body.
 - Unsafe requests must come from `STORE_URL`/`CORS_ORIGIN` (Origin check in `server.sameOrigin`); keep it when adding routes.
 - Password/invite links are created by the worker at send time; never put a token in the outbox.
-- The password-less dev sign-in exists only with `DEV_LOGIN=true` (on in `tingo dev`). Never enable it in production.
+- The password-less dev sign-in exists only with `DEV_LOGIN=true` (on in `tingo dev`). Never enable it in production;
+  with `APP_ENV=production` the API refuses to start (see `config.Validate`). New settings that could be unsafe in
+  production get a check there.
+- Deployment lives in `deploy/` (Compose + Caddy) and `docs/DEPLOY.md`. Pages and `/api` must stay on one origin.
 
 ## Commands
 - Web: `cd web && npm run lint && npx tsc --noEmit && npm run build`

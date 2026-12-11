@@ -2,37 +2,115 @@
 package config
 
 import (
+	"errors"
+	"fmt"
+	"net/mail"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
+)
+
+// SMTP transport security (SMTP_TLS).
+const (
+	SMTPTLSAuto     = ""         // STARTTLS when offered (development default; Mailpit offers none)
+	SMTPTLSStartTLS = "starttls" // STARTTLS required (port 587)
+	SMTPTLSImplicit = "tls"      // TLS from the first byte (port 465)
+	SMTPTLSNone     = "none"     // plain text; only for a relay on a private network, never with credentials
 )
 
 type Config struct {
+	// Env is APP_ENV: "production" turns on the startup checks in Validate
+	// and JSON logs. Anything else is development.
+	Env string
+
 	DatabaseURL string // DATABASE_URL
 	HTTPAddr    string // HTTP_ADDR
-	StoreURL    string // STORE_URL: public storefront base URL, used in emails
+	StoreURL    string // STORE_URL: public storefront base URL, used in emails and for the Secure cookie flag
 	CORSOrigins []string
 
-	SMTPHost string // SMTP_HOST
-	SMTPPort int    // SMTP_PORT
-	MailFrom string // MAIL_FROM
+	SMTPHost     string // SMTP_HOST
+	SMTPPort     int    // SMTP_PORT
+	SMTPUsername string // SMTP_USERNAME (optional)
+	SMTPPassword string // SMTP_PASSWORD (optional)
+	SMTPTLS      string // SMTP_TLS: "", starttls, tls or none
+	MailFrom     string // MAIL_FROM
 
 	// DevLogin enables password-less admin sign-in by email (DEV_LOGIN=true).
-	// For local testing only; `tingo dev` turns it on.
+	// For local testing only; `tingo dev` turns it on. Refused in production.
 	DevLogin bool
+
+	databaseURLSet bool
 }
 
 func Load() Config {
+	_, dbSet := os.LookupEnv("DATABASE_URL")
 	return Config{
-		DatabaseURL: env("DATABASE_URL", "postgres://postgres@localhost:5432/tingo?sslmode=disable"),
-		HTTPAddr:    env("HTTP_ADDR", ":8080"),
-		StoreURL:    env("STORE_URL", "http://localhost:3000"),
-		CORSOrigins: []string{env("CORS_ORIGIN", "http://localhost:3000")},
-		SMTPHost:    env("SMTP_HOST", "127.0.0.1"),
-		SMTPPort:    envInt("SMTP_PORT", 1025),
-		MailFrom:    env("MAIL_FROM", "TINGO <orders@tingo.store>"),
+		Env:          strings.ToLower(env("APP_ENV", "development")),
+		DatabaseURL:  env("DATABASE_URL", "postgres://postgres@localhost:5432/tingo?sslmode=disable"),
+		HTTPAddr:     env("HTTP_ADDR", ":8080"),
+		StoreURL:     strings.TrimRight(env("STORE_URL", "http://localhost:3000"), "/"),
+		CORSOrigins:  list(env("CORS_ORIGIN", "http://localhost:3000")),
+		SMTPHost:     env("SMTP_HOST", "127.0.0.1"),
+		SMTPPort:     envInt("SMTP_PORT", 1025),
+		SMTPUsername: os.Getenv("SMTP_USERNAME"),
+		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
+		SMTPTLS:      strings.ToLower(os.Getenv("SMTP_TLS")),
+		MailFrom:     env("MAIL_FROM", "TINGO <orders@tingo.store>"),
 
-		DevLogin: env("DEV_LOGIN", "") == "true",
+		DevLogin:       env("DEV_LOGIN", "") == "true",
+		databaseURLSet: dbSet && os.Getenv("DATABASE_URL") != "",
 	}
+}
+
+// Production reports whether APP_ENV=production.
+func (c Config) Production() bool { return c.Env == "production" }
+
+// Validate checks the settings every environment needs, and in production
+// refuses anything unsafe. It lists every problem at once.
+func (c Config) Validate() error {
+	var errs []error
+	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+
+	switch c.SMTPTLS {
+	case SMTPTLSAuto, SMTPTLSStartTLS, SMTPTLSImplicit, SMTPTLSNone:
+	default:
+		bad("SMTP_TLS must be starttls, tls or none (got %q)", c.SMTPTLS)
+	}
+	if (c.SMTPUsername == "") != (c.SMTPPassword == "") {
+		bad("set both SMTP_USERNAME and SMTP_PASSWORD, or neither")
+	}
+	if c.SMTPPassword != "" && (c.SMTPTLS == SMTPTLSNone || c.SMTPTLS == SMTPTLSAuto) {
+		bad("SMTP credentials need SMTP_TLS=starttls or tls, so they are never sent in plain text")
+	}
+	if _, err := mail.ParseAddress(c.MailFrom); err != nil {
+		bad("MAIL_FROM is not a valid address: %v", err)
+	}
+	store, err := url.Parse(c.StoreURL)
+	if err != nil || store.Host == "" || (store.Scheme != "http" && store.Scheme != "https") {
+		bad("STORE_URL must be an absolute http(s) URL (got %q)", c.StoreURL)
+	}
+
+	if c.Production() {
+		if c.DevLogin {
+			bad("DEV_LOGIN=true is not allowed in production")
+		}
+		if !c.databaseURLSet {
+			bad("DATABASE_URL must be set in production")
+		}
+		if store != nil && store.Scheme != "https" {
+			bad("STORE_URL must use https in production, so the session cookie is Secure")
+		}
+		for _, o := range c.CORSOrigins {
+			if !strings.HasPrefix(o, "https://") {
+				bad("CORS_ORIGIN entries must use https in production (got %q)", o)
+			}
+		}
+		if c.SMTPTLS == SMTPTLSAuto {
+			bad("set SMTP_TLS in production (starttls, tls, or none for a private relay)")
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func env(key, def string) string {
@@ -47,4 +125,15 @@ func envInt(key string, def int) int {
 		return v
 	}
 	return def
+}
+
+// list splits a comma-separated value, dropping blanks and trailing slashes.
+func list(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimRight(strings.TrimSpace(p), "/"); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

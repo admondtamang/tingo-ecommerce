@@ -31,9 +31,18 @@ cd web && npm install && API_URL=http://localhost:8080 npm run dev
 | `dev` | migrate + API + worker in one process, dev sign-in on |
 | `api` | HTTP API only (dev sign-in off unless `DEV_LOGIN=true`) |
 | `worker` | delivers outbox emails; hourly cleanup of idle guest carts, expired sessions and old password links |
-| `migrate` / `seed` | apply migrations / reset the DB to demo data |
+| `migrate` / `seed` | apply migrations / reset the DB to demo data (`seed` refuses with `APP_ENV=production`) |
+| `create-admin -email …` | make an account a super admin; prints a one-time link to set its password |
+| `healthcheck` | exit 0 when the local API answers `/healthz` (container health check) |
 
 Configuration: [`.env.example`](.env.example).
+
+## Architecture
+Diagrams of the system, the per-vendor order split and the data model: [`docs/architecture.html`](docs/architecture.html) (open it in a browser).
+
+## Deploy
+Docker images (built and pushed to GHCR by CI) + Caddy for HTTPS, managed Postgres, any SMTP provider:
+[`docs/DEPLOY.md`](docs/DEPLOY.md), stack in [`deploy/`](deploy).
 
 ## Checks
 `make check` runs what CI runs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):

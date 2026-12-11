@@ -5,11 +5,12 @@ Priority: customer storefront + checkout first; admin kept minimal. Built-in aut
 
 **Status (Dec 2026):** Milestones A and B are done, merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)),
 and checked item by item against the original requirements (see [Acceptance](#acceptance-check)).
-C1 (CI + hardening) and C2–C5 (auth, customer accounts, catalog editing, platform admin) are done on branches awaiting review.
-Next candidate: C6 (deployment) — see [Next](#next-pick-one).
+C1 (CI + hardening), C2–C5 (auth, customer accounts, catalog editing, platform admin) and C6 (deployment setup) are done
+on branches awaiting review. Going live needs a host, managed Postgres, SMTP and a domain — see [Waiting on a decision](#waiting-on-a-decision).
 
 ## Waiting on a decision
-- [ ] **Pick the next milestone.** Recommendation: C6 (deployment) — real auth is in place now.
+- [ ] **Go live:** choose the host, managed Postgres, SMTP provider and domain; then follow [DEPLOY.md](DEPLOY.md).
+- [ ] **Pick the next milestone** (analytics, online payments, shipping rates).
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
@@ -75,9 +76,19 @@ Next candidate: C6 (deployment) — see [Next](#next-pick-one).
 - [x] Coupons: create, edit (max uses can't drop below uses), delete — a used coupon is deactivated instead
 - [x] Categories: two-level tree, create, edit, delete only when it has no products or children
 
+### C6 — Deployment ([runbook](DEPLOY.md))
+- [x] Images: API = one static Go binary on distroless (non-root, built-in `healthcheck`); web = Next.js `standalone` on Node 22 alpine
+- [x] `deploy/compose.yml`: Caddy (automatic HTTPS, security headers, `/api/*` straight to the API), one-shot `migrate` before `api`/`worker`, `web`; read-only containers, `no-new-privileges`; optional bundled Postgres (`--profile db`)
+- [x] `APP_ENV=production`: startup checks (no `DEV_LOGIN`, https `STORE_URL`/`CORS_ORIGIN`, `DATABASE_URL` set, SMTP TLS mode, credentials only over TLS), JSON logs, `seed`/`dev` refused
+- [x] SMTP for real providers: auth, `starttls` (required, no downgrade) or implicit `tls`
+- [x] `tingo create-admin`: first super admin in an empty production database, via a one-time set-password link
+- [x] HTTP server timeouts; `CORS_ORIGIN` takes a comma-separated list
+- [x] CI builds both images on every PR and pushes them to GHCR (`<sha>`, `latest`) on `main`
+- [x] Verified locally in production mode behind Caddy: HTTPS, `Secure` cookie, headers, checkout + worker email, create-admin flow, dev sign-in 404, rate limit not bypassable with a forged `X-Forwarded-For`
+
 ### Quality gates (all green at merge)
 - CI runs on every PR and push to `main`
-- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 52 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired sessions, lockout, rate limit, cart merge, concurrent last-owner removal
+- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 56 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired sessions, lockout, rate limit, cart merge, concurrent last-owner removal, production config checks, SMTP TLS/auth modes
 - Web: `npm run lint`, `tsc --noEmit`, `npm run build`
 - Playwright end-to-end flows against the real stack (desktop + mobile, no horizontal overflow)
 
@@ -102,8 +113,9 @@ Original requirements vs. what shipped (verified Dec 2026).
 | Customer accounts, order history, guest cart merge | C3 | ✅ |
 | Vendor product editing, members | C4 | ✅ |
 | Platform admin: orgs, vendors, coupons, categories | C5 | ✅ |
+| Deployable: containers, HTTPS, production config checks, real SMTP | C6 | ✅ (not yet deployed) |
 
-Not done yet: analytics, deployment (see Next).
+Not done yet: an actual production deploy (needs accounts), analytics (see Next).
 
 ## Known gaps / tech debt
 The C1 list is fixed (see [C1](#c1--ci--hardening)). Open:
@@ -119,7 +131,7 @@ Each needs approval before work starts.
 | ~~C3 — Customer accounts~~ | Done | |
 | ~~C4 — Vendor catalog editing~~ | Done | |
 | ~~C5 — Platform admin~~ | Done | |
-| **C6 — Deployment** | Containers for API + web, managed Postgres, real SMTP, env/secrets, domain | `DEV_LOGIN` must stay off; HTTPS `STORE_URL` so the session cookie is `Secure`. |
+| ~~C6 — Deployment~~ | Done (setup); going live needs a host and accounts | See [DEPLOY.md](DEPLOY.md). |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments, shipping rates (shipping is free today).
 
