@@ -37,6 +37,9 @@ cd web && npm install && API_URL=http://localhost:8080 npm run dev
 
 Configuration: [`.env.example`](.env.example).
 
+## Architecture
+Diagrams of the system, the per-vendor order split and the data model: [`docs/architecture.html`](docs/architecture.html) (open it in a browser).
+
 ## Deploy
 Docker images (built and pushed to GHCR by CI) + Caddy for HTTPS, managed Postgres, any SMTP provider:
 [`docs/DEPLOY.md`](docs/DEPLOY.md), stack in [`deploy/`](deploy).
