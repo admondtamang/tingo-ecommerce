@@ -167,11 +167,11 @@ Each needs approval before work starts.
 | ~~C6 — Deployment~~ | Done (setup); going live needs a host and accounts | See [DEPLOY.md](DEPLOY.md). |
 | **F — Lists: paging, sort, filters, search** | Admin part built (F1–F5, F8); perf fixes (F9) and storefront (F6–F7) next | [Plan](plans/F-lists-search.md) — fixes admin orders stuck at the newest 50, the silent 500-product cap and the 200-row audit cap |
 | **G — Checkout: contact and billing** | Built | Separate email and phone (one required); billing details separate from shipping, "same as shipping" by default; stored in `orders.billing_address` (migration 00007) and shown on the order page and admin order detail |
-| **I — Addresses, UPS rates, COD fee, free shipping** | Plan awaiting approval | [Plan](plans/I-shipping.md) |
+| **I — Addresses, UPS rates, COD fee, free shipping** | Plan awaiting approval (cart-based) | [Plan](plans/I-shipping.md) |
 | **H — Cache for the public API** | Next after I | Outline at the end of the I plan |
 | **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 subdomains, phase 3 S3/MinIO uploads | [Spec](plans/D-vendor-pages-masquerade.md) |
 
-Later still: analytics (queries drafted in `ops.sql`), online payments, shipping rates (shipping is free today).
+Later still: analytics (queries drafted in `ops.sql`), online payments.
 
 ## How to run (local)
 ```bash

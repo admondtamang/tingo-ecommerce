@@ -1,134 +1,246 @@
 # I — Addresses, UPS rates, cash-on-delivery fee, free shipping
 
-Status: **draft, awaiting approval.** Phase H (cache for the public API) comes after this; see the end.
+Status: **draft, awaiting approval.**
+Touches: [data-model](../system/data-model.md), [api](../system/api.md), [cart-checkout](../system/cart-checkout.md),
+[orders-emails](../system/orders-emails.md), [web](../system/web.md).
 
-## Decisions (from the Q&A)
+## Goal
+The customer picks **UPS** or **Cash on delivery** in the cart/checkout and sees the real shipping cost before ordering.
+UPS prices come live from UPS using each product's weight and size. Vendors set a fixed cash-on-delivery fee. Addresses
+become structured, with autocomplete. **The cart is where all of this lives**: `GET /store/cart` returns the address,
+the chosen method, every option with its price, and the totals; checkout just turns that cart into an order.
 
+## Decisions
 | # | Topic | Decision |
 |---|---|---|
-| 1 | UPS rates | **Live UPS Rating API.** Credentials go in the server `.env`. Without them, UPS is hidden from customers. |
-| 3 | Addresses | Full structured address (country, state, dependent locality, lat/lng, place id…) in its own `addresses` table for customers, vendors and other places. Autocomplete from an open-source geocoder. One shared address component. |
-| 4 | Dimensions | Product level (not per size). |
-| 5 | Units | Stored as grams and millimetres; the unit the vendor picked is remembered for display. Weight: **oz (default)** or kg. Size: **mm (default)** or cm. |
-| 6 | Missing dimensions | UPS still shown. Those products use the **standard package** (platform setting) and checkout shows: "Some products have no size or weight, so standard rates were used." |
-| 7 | Free shipping | A free-shipping product adds nothing to the UPS package. It does **not** waive the vendor's cash-on-delivery fee. |
-| 8 | Vendor methods | Each vendor has "Ships with UPS" on/off (default off = cash on delivery only). If **any** vendor in the cart is COD-only, UPS is not offered. |
-| 9 | Multi-vendor | One method per order. COD: sum of each vendor's fee. UPS: one rate request per vendor (each ships from its own address), summed. Each vendor's share is stored on its vendor order. |
-| 10 | COD fee | Vendor sets a fixed fee per order; default $0, never negative. COD can't be turned off. |
-| 11 | Coupons | Discount products only, never shipping. |
-| 12 | Email | Confirmation email shows method, shipping cost per vendor and billing address. |
+| 1 | UPS rates | Live UPS Rating API. Credentials in the server `.env`. Without them, UPS is hidden. |
+| 3 | Addresses | Structured (country, state, dependent locality, lat/lng, place id…) in an `addresses` table for customers, vendors and other places. Open-source autocomplete. One shared address component. |
+| 4 | Dimensions | Product level. |
+| 5 | Units | Stored as grams / millimetres; display unit remembered. Weight **oz (default)** or kg; size **mm (default)** or cm. Optional section. |
+| 6 | Missing dimensions | UPS still offered; those products use the **standard package** and the cart carries a warning: "Some products have no size or weight, so standard rates were used." |
+| 7 | Free shipping | Per product. Adds nothing to the UPS package; does **not** waive the vendor's COD fee. |
+| 8 | Vendor methods | Vendor setting "Ships with UPS" (default off). Any COD-only vendor in the cart → no UPS option. |
+| 9 | Multi-vendor | One method per order. COD = sum of vendor fees. UPS = one rate per vendor (own ship-from), summed. Each vendor's share stored on its vendor order. |
+| 10 | COD fee | Fixed per vendor per order, default $0, ≥ 0. |
+| 11 | Coupons | Products only, never shipping. |
+| 12 | Email | Confirmation shows method, shipping per vendor and billing address. |
+| — | Cart is the source | Address, billing, contact, method and rates are on the cart and in the cart response. Checkout reads them from the cart. |
 
-**Assumption:** payment stays cash for every order (no online payment). "UPS" means UPS delivers; "Cash on delivery" means the vendor delivers and collects. Tell me if UPS orders must be paid differently.
+## Design
 
-## I1 — Addresses
+### Where the data lives
 
-Migration 00008:
-
-```sql
-CREATE TABLE addresses (
-    id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id            uuid REFERENCES users (id) ON DELETE CASCADE,
-    vendor_id          uuid REFERENCES vendors (id) ON DELETE CASCADE,
-    label              text NOT NULL DEFAULT '',          -- "Home", "Warehouse"
-    name               text NOT NULL DEFAULT '',
-    phone              text NOT NULL DEFAULT '',
-    line1              text NOT NULL,
-    line2              text NOT NULL DEFAULT '',
-    dependent_locality text NOT NULL DEFAULT '',          -- ward, tole, neighbourhood
-    city               text NOT NULL,
-    state              text NOT NULL DEFAULT '',
-    state_code         text NOT NULL DEFAULT '',          -- "CA", "P3"
-    postal_code        text NOT NULL DEFAULT '',
-    country_code       char(2) NOT NULL,                  -- ISO 3166-1 alpha-2
-    lat                double precision,
-    lng                double precision,
-    place_id           text NOT NULL DEFAULT '',          -- provider id, e.g. "osm:W123"
-    provider           text NOT NULL DEFAULT '',          -- "photon" | "manual"
-    formatted          text NOT NULL DEFAULT '',
-    is_default         boolean NOT NULL DEFAULT false,
-    created_at         timestamptz NOT NULL DEFAULT now(),
-    updated_at         timestamptz NOT NULL DEFAULT now(),
-    CHECK (num_nonnulls(user_id, vendor_id) <= 1),        -- neither = platform/other place
-    CHECK ((lat IS NULL) = (lng IS NULL))
-);
-CREATE INDEX addresses_user_idx   ON addresses (user_id)   WHERE user_id IS NOT NULL;
-CREATE INDEX addresses_vendor_idx ON addresses (vendor_id) WHERE vendor_id IS NOT NULL;
-CREATE UNIQUE INDEX addresses_one_default_user ON addresses (user_id) WHERE is_default;
-ALTER TABLE vendors ADD COLUMN ship_from_address_id uuid REFERENCES addresses (id) ON DELETE SET NULL;
+```mermaid
+erDiagram
+    users ||--o{ addresses : "address book"
+    vendors ||--o{ addresses : "ship-from etc."
+    vendors |o--o| addresses : "ship_from_address_id"
+    carts ||--o{ cart_items : holds
+    carts {
+        jsonb customer "contact, shipping + billing address (structured)"
+        text shipping_method "cod | ups | null"
+        jsonb shipping_rates "cached UPS rates + fingerprint + expires_at"
+    }
+    products {
+        int weight_g "nullable"
+        int length_mm "nullable"
+        int width_mm "nullable"
+        int height_mm "nullable"
+        text weight_unit "oz | kg"
+        text dim_unit "mm | cm"
+        bool free_shipping
+    }
+    vendors {
+        bigint cod_fee_cents
+        bool ups_enabled
+    }
+    orders {
+        text shipping_method "cod | ups"
+        jsonb shipping_address "snapshot, structured"
+    }
+    vendor_orders {
+        bigint shipping_cents
+        jsonb shipping_detail "service, package, warnings"
+    }
 ```
 
-- Two nullable FKs instead of `owner_type/owner_id`, so the database enforces ownership and cascades.
-- **Orders keep a JSON snapshot** of the address (extended with the new fields). An order must not change when someone edits their address book. Old orders keep the fields they had.
-- Logged-in customers get an address book (account page) and a "Save to my addresses" box at checkout (default on). Guests are not stored in `addresses`.
-- Vendors set a ship-from address on the store page. UPS is unavailable for a vendor without one.
+### Cart response (new `shipping` block)
 
-**Autocomplete:** [Photon](https://github.com/komoot/photon) (OpenStreetMap data, Apache-2.0). Its search result already has every field, so one call fills the form.
-- The API proxies it: `GET /store/geo/autocomplete?q=&country=&lang=` → list of normalized addresses. The proxy hides the provider, lets us swap it, rate-limits per IP (30/min), and caches answers for 24 h.
-- `GEOCODER_URL` defaults to `https://photon.komoot.io` (fair-use public instance). For production, self-host Photon (one Docker container) and point the URL at it.
-- Nominatim's public server forbids autocomplete, so it is not used.
-- If the geocoder fails or finds nothing, the user types the address by hand. Every field stays editable after autofill.
+```jsonc
+{
+  "version": 12,
+  "items": [...], "vendors": [...], "coupon": null, "errors": [],
+  "customer": {
+    "email": "a@b.co", "phone": "", "name": "Asha",
+    "address": { "line1": "…", "line2": "", "dependent_locality": "", "city": "…", "state": "…", "state_code": "CA",
+                 "postal_code": "94103", "country_code": "US", "lat": 37.77, "lng": -122.41,
+                 "place_id": "osm:W123", "provider": "photon", "formatted": "…" },
+    "billing": null,               // null = same as shipping
+    "save_address": true,
+    "note": ""
+  },
+  "shipping": {
+    "method": "ups",               // chosen, or the default (see below)
+    "options": [
+      { "method": "cod", "available": true,  "total": 800,
+        "vendors": [{ "vendor_id": "…", "cents": 300 }, { "vendor_id": "…", "cents": 500 }] },
+      { "method": "ups", "available": true,  "total": 2140, "service": "UPS Ground",
+        "vendors": [{ "vendor_id": "…", "cents": 1290 }, { "vendor_id": "…", "cents": 850 }],
+        "warnings": [{ "code": "standard_package", "product_id": "…", "title": "Wool Beanie" }] }
+    ]
+  },
+  "totals": { "subtotal": 12000, "discount": 0, "shipping": 2140, "total": 14140, "currency": "USD" }
+}
+```
 
-**`<AddressFields>` component** (web): ARIA combobox, 300 ms debounce, min 3 characters, keyboard support. Picking a result fills line1, dependent locality, city, state, postal code, country, lat/lng and place id. Used in checkout (shipping and billing), the account address book and the vendor store page.
+- `vendors[]` (existing) also gets `shipping` (that vendor's share for the chosen method).
+- Unavailable options keep `available: false` + `reason`: `not_configured` (no UPS credentials — option omitted entirely),
+  `vendor_cod_only`, `no_ship_from` (a vendor has no ship-from address), `address_needed`, `ups_error`, `cod_unavailable`
+  (existing COD flags, see open question).
+- Default method: `cod` until the customer picks; if the chosen one becomes unavailable, the cart falls back to `cod` and
+  adds an info problem `shipping_method_changed`.
 
-**Validation (API):** country must be a valid ISO code; line1, city required; postal code required for UPS destinations; lat in −90..90, lng in −180..180; length limits on every field.
+### Endpoints
+| Route | Change |
+|---|---|
+| `PATCH /store/cart/customer` | Accepts the structured `address`, `billing` (or null), `save_address`. Changing the address invalidates the UPS rates. |
+| `PUT /store/cart/shipping` `{method}` | **New.** Choose `cod` or `ups`; 409 with the cart if not available. |
+| `GET /store/cart` and every cart route | Return the `shipping` block and totals including shipping. |
+| `POST /store/checkout` `{expected_total}` | Contact, addresses and method now come **from the cart**. `expected_total` = the total the customer saw; if the server's total differs → 409 `total_changed` with the fresh cart. |
+| `GET /store/geo/autocomplete?q=&country=&lang=` | **New.** Address suggestions (normalized), via the geocoder proxy. |
+| `GET/POST/PATCH/DELETE /store/account/addresses[/:id]` | **New.** Customer address book (signed in). |
+| `PUT /admin/vendors/:v/profile` | Adds `cod_fee_cents`, `ups_enabled`, `ship_from` address. |
+| `PUT /admin/vendors/:v/products/:id` | Adds weight, dimensions, units, `free_shipping`. |
+| `GET/PUT /admin/platform/settings/shipping` | **New.** Standard package (super admin). |
 
-## I2 — Product shipping fields
+### How the cart gets UPS rates
 
-Migration 00009 on `products`:
+`Calculate()` stays pure and stays the only place totals are computed. The handler fetches rates (I/O) **before**
+calling it and passes them in.
 
-| Column | Type | Note |
-|---|---|---|
-| `weight_g` | integer NULL, > 0 | |
-| `length_mm`, `width_mm`, `height_mm` | integer NULL, > 0 | all three or none (CHECK) |
-| `weight_unit` | text `'oz'`/`'kg'`, default `'oz'` | display only |
-| `dim_unit` | text `'mm'`/`'cm'`, default `'mm'` | display only |
-| `free_shipping` | boolean default false | |
+```mermaid
+sequenceDiagram
+    participant W as Web
+    participant H as cart handler
+    participant R as shipping.Rater
+    participant U as UPS Rating API
+    participant C as cart.Calculate
+    W->>H: any cart call
+    H->>H: load cart, lines (+ weight/dims/free), vendors (fee, ups_enabled, ship-from)
+    H->>R: Rates(cart lines, address)
+    R->>R: fingerprint = sha256(items+qty+dims, address, ship-froms, standard package)
+    alt cached on carts.shipping_rates, same fingerprint, not expired (15 min)
+        R-->>H: cached rates
+    else
+        par one request per UPS vendor
+            R->>U: Rate (package per vendor)
+        end
+        U-->>R: prices (or error / timeout 5 s)
+        R->>H: rates; handler stores them on the cart
+    end
+    H->>C: Input{lines, coupon, customer, method, rates, vendor fees}
+    C-->>H: Cart with shipping block + totals
+    H-->>W: full cart
+```
 
-Edit-product form gets an optional **Shipping** section: weight + unit, L×W×H + unit, and "Free shipping". Conversion lives in one tested helper (Go and TS): 1 oz = 28.349523125 g.
+- UPS is only called when the address is complete, UPS is configured, and every vendor ships with UPS and has a ship-from.
+- A vendor whose items are all free shipping → $0, no call.
+- One package per vendor: weight = Σ item weight × qty (free-shipping items skipped; missing weight → standard package
+  weight); box = longest length × longest width × stacked heights. `shortcut:` estimate until vendors define boxes.
+- Units sent: LBS/IN for US origins, KGS/CM elsewhere. Service 03 (UPS Ground) only for now.
 
-## I3 — Vendor settings
+### Which options are offered
 
-`vendors`: `cod_fee_cents bigint NOT NULL DEFAULT 0 CHECK (>= 0)`, `ups_enabled boolean NOT NULL DEFAULT false`, plus `ship_from_address_id` from I1. Edited on the store page.
+```mermaid
+flowchart TD
+    S[Cart] --> A{Address complete?}
+    A -- no --> X1[COD: fee shown<br/>UPS: address_needed]
+    A -- yes --> C{UPS credentials set?}
+    C -- no --> X2[COD only; UPS omitted]
+    C -- yes --> V{Every vendor:<br/>ups_enabled and ship-from?}
+    V -- no --> X3[COD; UPS unavailable:<br/>vendor_cod_only / no_ship_from]
+    V -- yes --> Q[Get rates]
+    Q -- error --> X4[COD; UPS unavailable: ups_error]
+    Q -- ok --> X5[COD and UPS<br/>+ standard_package warnings]
+```
 
-Platform setting (super admin): **standard package** used for products without size/weight. Default 16 oz, 300×250×100 mm.
+### Checkout
 
-## I4 — UPS client (`internal/shipping/ups`)
+```mermaid
+sequenceDiagram
+    participant W as Web
+    participant S as checkout.Place
+    participant DB as Postgres
+    W->>S: POST /store/checkout {expected_total}
+    S->>S: refresh UPS rates if stale (outside the transaction)
+    S->>DB: BEGIN; lock cart; Load + Calculate (with those rates)
+    S->>S: validate contact + address from cart (422 fields as today)
+    alt chosen method unavailable / total != expected_total
+        S-->>W: 409 shipping_unavailable / total_changed + fresh cart
+    end
+    S->>DB: stock + coupon UPDATEs (unchanged)
+    S->>DB: INSERT orders (shipping_method, address snapshots, shipping_cents)
+    S->>DB: INSERT vendor_orders (shipping_cents, shipping_detail)
+    S->>DB: save address to address book if signed in and save_address
+    S->>DB: outbox; DELETE cart; COMMIT
+```
 
-- OAuth client credentials (`UPS_CLIENT_ID`, `UPS_CLIENT_SECRET`, `UPS_ACCOUNT_NUMBER`, `UPS_ENV=test|production`). Token cached until shortly before expiry. If any is missing, UPS is off.
-- Rating API, `RequestOption=Rate`, service **03 UPS Ground** only for now (more services later if wanted).
-- Units sent as LBS/IN for US origins and KGS/CM elsewhere, converted from grams/mm.
-- **One package per vendor:** weight = sum of item weight × quantity (free-shipping items skipped); box = longest length, longest width, heights stacked. `shortcut:` comment noting this is an estimate until we have real box sizes.
-- A vendor whose items are all free shipping costs $0 with no UPS call.
-- 5 s timeout; a failure or non-USD currency makes UPS "unavailable right now" while COD still works. The UPS response is logged on failure, never the credentials.
+`orders.shipping_cents` = Σ vendor `shipping_cents`. `vendor_orders.total_cents` = subtotal − discount + shipping;
+commission stays on products only (subtotal − discount).
 
-## I5 — Quote and checkout
+### Addresses and autocomplete
+- `addresses` table (columns as in the ER diagram plus label, name, phone, line1/2, dependent_locality, city, state,
+  state_code, postal_code, country_code char(2), lat/lng, place_id, provider, formatted, is_default). Two nullable FKs
+  (`user_id`, `vendor_id`, at most one set; neither = platform/other place) so the database enforces ownership.
+- Orders keep JSON snapshots; editing an address never changes a placed order.
+- Geocoder: [Photon](https://github.com/komoot/photon) (OpenStreetMap, Apache-2.0), proxied by the API: provider
+  swappable, rate limit 30/min per IP, 24 h cache. `GEOCODER_URL` (default public instance; self-host for production).
+  Manual entry always works.
+- `<AddressFields>`: ARIA combobox, 300 ms debounce, ≥ 3 chars; picking fills every field; all stay editable. Used in
+  checkout (shipping, billing), account address book, vendor store page.
 
-- `POST /store/cart/shipping-quote {address}` → both methods:
-  `{ cod: {total, vendors:[{vendor_id, cents}]}, ups: {available, reason?, total, vendors:[…], warnings:[{product_id,title}]}, quote_id }`.
-- The quote is saved in `shipping_quotes` (cart id, cart version, address hash, lines, expires in 15 min), so it works across API instances and the price the customer saw is the price charged.
-- Checkout request adds `shipping_method: "cod" | "ups"` and `quote_id`. The server recomputes if the quote expired or the cart/address changed; if the price changed it returns **409** with the new quote and the UI asks the customer to confirm.
-- Storage (migration 00010): `orders.shipping_method` (`'cod'|'ups'`, existing rows `'cod'`), `vendor_orders.shipping_cents` (default 0) and `vendor_orders.shipping_detail jsonb` (service, package, UPS rate). `orders.shipping_cents` = sum of vendor shares. Commission stays on products only.
+### Web
+- Cart page: shipping estimate once an address is known.
+- Checkout: Contact → Shipping address (`<AddressFields>`, "Save to my addresses") → Billing → **Delivery** (radio per
+  option with total, per-vendor breakdown when several vendors, warnings) → Place order (sends `expected_total`).
+  Every field change saves to the cart (debounced), so reloads keep everything.
+- Product form: optional **Shipping** section (weight + unit, L×W×H + unit, Free shipping).
+- Store page: COD fee, Ships with UPS, ship-from address.
+- Order page, admin order detail, emails: method, shipping per vendor, billing.
 
-**Checkout UI:** after the shipping address is filled, a "Delivery" section shows radio options:
-- **Cash on delivery** — total, with a per-vendor breakdown when there are several vendors.
-- **UPS Ground** — total + per-vendor breakdown + the standard-rates warning if any product lacked size/weight. Hidden when UPS is off, a vendor is COD-only, or a vendor has no ship-from address; shown disabled with a reason when UPS fails.
+## Open questions
+1. **Payment for UPS orders.** `orders.payment_method` only allows `'cod'` today. Assumption: every order is still paid
+   in cash (UPS collects on delivery); the new field is the *shipping* method. Confirm, or UPS needs online payment
+   (separate, larger phase).
+2. **Existing COD switches.** Vendors already have `cod_enabled` and products `cod_eligible`; today a "no" blocks
+   checkout. Proposal: they now only remove the COD *option*; if neither option is left the cart blocks as today.
 
-## I6 — Display and email
+## Not in scope
+Other UPS services, real box definitions, label printing/tracking, online payment, international duties.
 
-Order page, admin order detail and confirmation email show method, shipping per vendor and billing address.
+## Tests
+- Unit: unit conversion, package building, option availability, totals with 1 and 2 vendors, free-shipping items,
+  standard-package warnings, fallback when a method disappears.
+- UPS client against an `httptest` fake (token refresh, rate parse, errors, timeout). Live UPS only with credentials.
+- Geocoder proxy against a fake Photon.
+- Cart + checkout with real Postgres: rates cached by fingerprint, address change refetches, `total_changed`,
+  COD-only vendor hides UPS, coupon never touches shipping, concurrency tests unchanged.
+- Playwright desktop + phone: address autocomplete (stubbed), delivery choice, product Shipping section, store page.
 
-## I7 — Tests
+## Steps
+I1 addresses + geocoder + `<AddressFields>` → I2 product shipping fields → I3 vendor settings + standard package →
+I4 UPS client → I5 cart shipping block + checkout from cart → I6 order page, admin, emails → I7 docs + Playwright.
 
-- Unit: unit conversion, package building, totals with 1 and 2 vendors, free-shipping items, missing dimensions → warning.
-- UPS client against an `httptest` fake (token refresh, rate parse, errors, timeout). Live UPS is tested only once you provide credentials.
-- Geocoder proxy against a fake Photon (this sandbox can't reach photon.komoot.io).
-- Checkout: quote → order, expired quote, price changed → 409, COD-only vendor hides UPS, coupon doesn't touch shipping.
-- Playwright desktop + phone: address autocomplete (stubbed), product shipping section, checkout method switch.
+## Docs to update when done
+- [ ] system/data-model.md (new tables/columns, ER diagram)
+- [ ] system/api.md (new routes)
+- [ ] system/cart-checkout.md (shipping block, rate flow, checkout from cart, new error codes)
+- [ ] system/orders-emails.md (email contents)
+- [ ] system/web.md (checkout, product form, store page, address component)
+- [ ] PLAN.md row → Done
 
-## Order of work
-
-I1 → I2 → I3 → I4 → I5 → I6, one PR when done (or one per step if you prefer smaller PRs).
-
-## Phase H (after I) — cache for the public API
-
-Cache `/store/*` reads (products, product, categories, vendors, vendor page). Every write that changes those (product, variant, stock, category, vendor, store page, order placing that changes stock) bumps a version, and the cache key includes it, so changes show immediately. In-process LRU for one API instance; Redis if you run more than one. `Cache-Control`/`ETag` on responses. Plan H gets its own doc before work starts.
+## Next phase: H — cache for the public API
+Cache `/store/*` reads (products, product, categories, vendors, vendor page). Writes that change them (product, variant,
+stock, category, vendor, store page, checkout stock changes) bump a version that is part of the cache key, so changes
+show immediately. In-process LRU for one API instance; Redis for several. `ETag`/`Cache-Control` on responses. Gets its
+own plan before work starts.

@@ -1,6 +1,13 @@
 # TINGO — instructions for AI sessions
 
-Read `docs/PLAN.md` first: it is the checklist of what is done and what is next.
+**`docs/` is the source of truth.** Start at `docs/README.md`.
+1. Before any feature: read the `docs/system/*.md` pages it touches, then write `docs/plans/<X>.md` from
+   `docs/plans/_template.md` (decisions, Mermaid diagrams, schema, API, UI, tests). No code until it is approved.
+2. When the feature is built: update every `docs/system/*.md` it changed (and its "Verified against" line), mark the
+   plan done, update `docs/PLAN.md`. Code and docs ship in the same PR; without the docs the work is not done.
+3. If code and docs disagree, fix one of them in the same PR.
+
+`docs/PLAN.md` is the checklist of what is done and what is next.
 
 ## Architecture
 - `web/` Next.js 16 storefront. Pages/components only call `web/lib/api.ts`.
