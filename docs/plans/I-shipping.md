@@ -1,6 +1,9 @@
 # I — Addresses, UPS rates, cash-on-delivery fee, free shipping
 
-Status: **approved, in progress.** I1 done (addresses, autocomplete, address book). Next: I2.
+Status: **done** (I1–I7). Built as planned, with these differences: `PATCH /store/cart/customer` checks only what is
+wrong (not what is missing) so drafts save while typing; checkout field keys are `address.*` / `billing.*`;
+`vendor_orders.shipping_detail` holds method and service (no package yet); the fallback method is not stored, so a
+choice returns when its option does; vendor settings route is `PUT /admin/vendors/:v/shipping` (not `/profile`).
 Touches: [data-model](../system/data-model.md), [api](../system/api.md), [cart-checkout](../system/cart-checkout.md),
 [orders-emails](../system/orders-emails.md), [web](../system/web.md).
 
@@ -231,12 +234,12 @@ I1 addresses + geocoder + `<AddressFields>` → I2 product shipping fields → I
 I4 UPS client → I5 cart shipping block + checkout from cart → I6 order page, admin, emails → I7 docs + Playwright.
 
 ## Docs to update when done
-- [ ] system/data-model.md (new tables/columns, ER diagram)
-- [ ] system/api.md (new routes)
-- [ ] system/cart-checkout.md (shipping block, rate flow, checkout from cart, new error codes)
-- [ ] system/orders-emails.md (email contents)
-- [ ] system/web.md (checkout, product form, store page, address component)
-- [ ] PLAN.md row → Done
+- [x] system/data-model.md (new tables/columns, ER diagram)
+- [x] system/api.md (new routes)
+- [x] system/cart-checkout.md (shipping block, rate flow, checkout from cart, new error codes)
+- [x] system/orders-emails.md (email contents)
+- [x] system/web.md (checkout, product form, store page, address component)
+- [x] PLAN.md row → Done
 
 ## Next phase: H — cache for the public API
 Cache `/store/*` reads (products, product, categories, vendors, vendor page). Writes that change them (product, variant,

@@ -15,9 +15,9 @@ flowchart TD
         alogin["/admin/login"]
         vorders["/admin/orders, /orders/[id]"]
         vproducts["/admin/products, /new, /[id]"]
-        store_page["/admin/store-page"]
+        store_page["/admin/store-page (+ shipping)"]
         members["/admin/members"]
-        platform["/admin/platform: orders, products, orgs, vendors,<br/>coupons, categories, users, audit,<br/>v/[vendor]/orders|products|members"]
+        platform["/admin/platform: orders, products, orgs, vendors,<br/>coupons, categories, users, audit, shipping,<br/>v/[vendor]/orders|products|members"]
     end
 ```
 
@@ -31,12 +31,14 @@ flowchart TD
 ## Key components
 | Component | Role |
 |---|---|
-| `checkout-view.tsx` | Contact (email/phone, one required), shipping address, billing ("same as shipping" default), place order, maps server field errors |
+| `checkout-view.tsx` | Contact, shipping address (`AddressFields`, save to my addresses), billing (same by default), Delivery (cart's options, per-vendor prices, warnings), payment note. Every change is saved to the cart (600 ms debounce) so prices follow the address and reloads keep everything; places the order with `expected_total`; maps server field errors (`address.*`, `billing.*`) |
 | `cart-view.tsx`, `order-summary.tsx` | Cart lines and totals from the server cart |
-| `order-view.tsx` | Order page: vendor packages, shipping and billing |
+| `order-view.tsx` | Order page: full address lines, shipping method, vendor packages with their shipping, billing |
+| `admin/store-page-view.tsx` | Store page + Shipping (COD fee, Ships with UPS, ship-from address) |
+| `admin/shipping-settings-view.tsx` | `/admin/platform/shipping`: standard package (oz, cm) |
 | `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
 | `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
 | `admin/list/*` | `DataTable`, `Pagination`, `SearchInput`, `FilterSelect`, `useListParams` |
-| `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock) |
+| `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping) |
 
-Verified against: `i-shipping` @ I1
+Verified against: `i-shipping` @ I6

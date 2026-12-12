@@ -23,6 +23,7 @@ flowchart LR
     worker --> pg
     worker -- SMTP --> smtp[(Mail provider /<br/>Mailpit locally)]
     api -- "address search" --> photon[(Photon geocoder<br/>GEOCODER_URL)]
+    api -- "rates (when configured)" --> ups[(UPS Rating API<br/>UPS_CLIENT_ID …)]
 ```
 
 - Pages and `/api` share one origin (cookies, Origin check). The browser never calls the Go API on another host.
@@ -35,6 +36,7 @@ flowchart LR
 flowchart TD
     server --> catalog & cart & checkout & auth & admin & address
     checkout --> cart
+    cart --> shipping --> address
     admin --> auth
     notify --> checkout
     catalog & cart & checkout & auth & admin & address & notify & janitor --> db
@@ -49,6 +51,7 @@ flowchart TD
 | `cart` | Server-side cart, `Calculate()` (the only place totals are computed), guest tokens, cart merge on sign-in |
 | `checkout` | `POST /store/checkout` transaction, order reads, customer order history |
 | `address` | Structured addresses, customer address book, geocoder proxy (Photon) |
+| `shipping` | Package per vendor (`BuildPackage`), UPS Rating client (OAuth, `Rater`); nil when UPS is not configured |
 | `auth` | Register, login, sessions, password reset, rate limits |
 | `admin` | Vendor screens, platform screens, masquerade, audit |
 | `notify` | Outbox worker and email templates |
@@ -66,4 +69,4 @@ See [web.md](web.md). `web/lib/types.ts` is the API contract; `web/lib/api.ts` i
 - Stock and coupon use change only through conditional UPDATEs in the checkout transaction (and restock on cancel).
 - Emails only through the `outbox` table, written in the same transaction as the change that causes them.
 
-Verified against: `i-shipping` @ I1
+Verified against: `i-shipping` @ I6

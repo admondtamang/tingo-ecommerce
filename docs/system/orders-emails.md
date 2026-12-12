@@ -47,8 +47,9 @@ sequenceDiagram
 | `email.vendor_new_order` | Each vendor with a `notification_email` | Checkout |
 | `email.password_link` | User | Forgot password, admin reset, member invite. The link token is created by the worker at send time, never stored in the outbox |
 
-Templates: `backend/internal/notify/templates.go` (HTML + text). The confirmation shows items, totals, the shipping
-address (not billing yet).
+Templates: `backend/internal/notify/templates.go` (HTML + text). The confirmation shows items, totals, the
+shipping method and cost, the shipping address, billing when it differs, and each package's shipping. The vendor email
+shows that vendor's shipping share and method.
 
 ## Background jobs (`tingo worker`)
 | Job | Every | Does |
@@ -56,4 +57,4 @@ address (not billing yet).
 | Outbox processor | 1 s | Sends emails as above |
 | Janitor | 1 h | Deletes guest carts idle 30 days, expired sessions, old password links |
 
-Verified against: `main` @ 72155b4
+Verified against: `i-shipping` @ I6

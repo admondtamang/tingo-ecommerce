@@ -65,6 +65,12 @@ sequenceDiagram
 | `POST /store/account/addresses/:id/default` | Make default; answers the list |
 
 Writes lock the user row, so concurrent changes can't create two defaults or pass the cap. Another user's address
-answers 404. Shown on `/account` (Addresses section).
+answers 404. Shown on `/account` (Addresses section). Checkout adds the shipping address when the customer ticks "Save to
+my addresses" (`address.SaveForUser`; skipped when already saved or the book is full).
 
-Verified against: `i-shipping` @ I1
+## Other users of the shape
+- Cart `customer.address` / `customer.billing` and order snapshots (`orders.shipping_address`, `billing_address`).
+  Orders placed before plan I only have line1, city and postal code.
+- Vendor ship-from (`vendors.ship_from_address_id`, row with `vendor_id`), the UPS origin.
+
+Verified against: `i-shipping` @ I6
