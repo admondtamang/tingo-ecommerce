@@ -79,6 +79,7 @@ See [`deploy/.env.example`](../deploy/.env.example). In short:
 | `SMTP_TLS` | `starttls` (587), `tls` (465), or `none` for a relay on a private network (no credentials allowed). |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Both or neither; only sent over TLS. |
 | `DEV_LOGIN` | Must be `false`. The API refuses to start otherwise. |
+| `UPS_CLIENT_ID`, `UPS_CLIENT_SECRET`, `UPS_ACCOUNT_NUMBER`, `UPS_ENV` | UPS rates at checkout. All three credentials or none (none = UPS hidden; the API refuses to start with only some). `UPS_ENV=production` for the live UPS API. |
 | `GEOCODER_URL` | Photon instance for address autocomplete. The public `photon.komoot.io` is fair-use only; for real traffic self-host [Photon](https://github.com/komoot/photon) (a Docker container plus a multi-GB OpenStreetMap index) and point this at it. `off` = manual entry only. |
 
 Keep `deploy/.env` out of git (it is ignored) and readable only by the deploy user.

@@ -44,6 +44,8 @@ func TestValidate(t *testing.T) {
 		{"half creds", func(c *Config) { c.SMTPPassword = "" }, "both"},
 		{"bad tls mode", func(c *Config) { c.SMTPTLS = "ssl" }, "SMTP_TLS must be"},
 		{"bad from", func(c *Config) { c.MailFrom = "nope" }, "MAIL_FROM"},
+		{"half ups", func(c *Config) { c.UPSClientID = "id"; c.UPSAccountNumber = "A1" }, "UPS_CLIENT_ID"},
+		{"bad ups env", func(c *Config) { c.UPSEnv = "live" }, "UPS_ENV"},
 	}
 	for _, tc := range cases {
 		c := prod()

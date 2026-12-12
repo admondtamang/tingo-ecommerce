@@ -45,6 +45,14 @@ type Config struct {
 	// The public instance is fair-use; self-host Photon in production.
 	GeocoderURL string
 
+	// UPS Rating API (OAuth client credentials). All three set = UPS offered
+	// at checkout; none set = UPS hidden. UPSEnv "production" uses the live
+	// UPS host, anything else the UPS test host (UPS_ENV).
+	UPSClientID      string // UPS_CLIENT_ID
+	UPSClientSecret  string // UPS_CLIENT_SECRET
+	UPSAccountNumber string // UPS_ACCOUNT_NUMBER
+	UPSEnv           string // UPS_ENV: test (default) | production
+
 	databaseURLSet bool
 }
 
@@ -63,9 +71,13 @@ func Load() Config {
 		SMTPTLS:      strings.ToLower(os.Getenv("SMTP_TLS")),
 		MailFrom:     env("MAIL_FROM", "TINGO <orders@tingo.store>"),
 
-		DevLogin:       env("DEV_LOGIN", "") == "true",
-		GeocoderURL:    unlessOff(env("GEOCODER_URL", "https://photon.komoot.io")),
-		databaseURLSet: dbSet && os.Getenv("DATABASE_URL") != "",
+		DevLogin:         env("DEV_LOGIN", "") == "true",
+		GeocoderURL:      unlessOff(env("GEOCODER_URL", "https://photon.komoot.io")),
+		UPSClientID:      os.Getenv("UPS_CLIENT_ID"),
+		UPSClientSecret:  os.Getenv("UPS_CLIENT_SECRET"),
+		UPSAccountNumber: os.Getenv("UPS_ACCOUNT_NUMBER"),
+		UPSEnv:           strings.ToLower(env("UPS_ENV", "test")),
+		databaseURLSet:   dbSet && os.Getenv("DATABASE_URL") != "",
 	}
 }
 
@@ -92,6 +104,12 @@ func (c Config) Validate() error {
 	if _, err := mail.ParseAddress(c.MailFrom); err != nil {
 		bad("MAIL_FROM is not a valid address: %v", err)
 	}
+	if n := countSet(c.UPSClientID, c.UPSClientSecret, c.UPSAccountNumber); n != 0 && n != 3 {
+		bad("set all of UPS_CLIENT_ID, UPS_CLIENT_SECRET and UPS_ACCOUNT_NUMBER, or none (UPS off)")
+	}
+	if c.UPSEnv != "" && c.UPSEnv != "test" && c.UPSEnv != "production" {
+		bad("UPS_ENV must be test or production (got %q)", c.UPSEnv)
+	}
 	store, err := url.Parse(c.StoreURL)
 	if err != nil || store.Host == "" || (store.Scheme != "http" && store.Scheme != "https") {
 		bad("STORE_URL must be an absolute http(s) URL (got %q)", c.StoreURL)
@@ -117,6 +135,16 @@ func (c Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func countSet(vals ...string) int {
+	n := 0
+	for _, v := range vals {
+		if v != "" {
+			n++
+		}
+	}
+	return n
 }
 
 func unlessOff(v string) string {
