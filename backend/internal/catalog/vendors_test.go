@@ -17,7 +17,7 @@ func TestVendorPages(t *testing.T) {
 
 	var vs []catalog.VendorSummary
 	get(t, e, "/store/vendors", http.StatusOK, &vs)
-	if len(vs) != 3 || vs[0].Slug != "base-loom" || vs[0].ProductCount != 2 || vs[1].Description == "" {
+	if len(vs) != 4 || vs[0].Slug != "base-loom" || vs[0].ProductCount != 2 || vs[1].Description == "" {
 		t.Fatalf("directory = %+v", vs)
 	}
 
@@ -56,7 +56,7 @@ func TestVendorPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	get(t, e, "/store/vendors", http.StatusOK, &vs)
-	if len(vs) != 2 {
+	if len(vs) != 3 {
 		t.Fatalf("directory with an empty vendor = %+v", vs)
 	}
 

@@ -8,7 +8,7 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote, money } from "@/lib/format";
 import type { AdminProduct } from "@/lib/types";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useActAs, useVendor, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, useVendor, useOnUnauthorized } from "./admin-shell";
 import { VendorFilter } from "./vendor-filter";
 
 const productStatus = {
@@ -23,14 +23,14 @@ export function ProductsView() {
   return <ProductsScreen vendorId={vendor.id} />;
 }
 
-/** Super admins: every vendor's products, read-only. Editing one acts as its vendor. */
+/** Super admins: every vendor's products. Editing one works as TINGO admin (audited). */
 export function PlatformProductsView() {
   return <ProductsScreen />;
 }
 
 function ProductsScreen({ vendorId }: { vendorId?: string }) {
   const platform = !vendorId;
-  const actAs = useActAs();
+  const editHref = (p: AdminProduct) => (platform ? `/admin/platform/v/${p.vendor_id}/products/${p.id}` : `/admin/products/${p.id}`);
   const [vendorFilter, setVendorFilter] = useState("");
   const onUnauthorized = useOnUnauthorized();
   const [search, setSearch] = useState("");
@@ -83,7 +83,7 @@ function ProductsScreen({ vendorId }: { vendorId?: string }) {
         </label>
         </div>
         {platform && (
-          <p className="-mt-2 font-body text-body-sm text-on-surface-variant">Read-only. Editing a product acts as its vendor; changes are logged.</p>
+          <p className="-mt-2 font-body text-body-sm text-on-surface-variant">Edit any product directly. Your changes are logged.</p>
         )}
 
         {failure && <Notice>{failure}</Notice>}
@@ -123,13 +123,9 @@ function ProductsScreen({ vendorId }: { vendorId?: string }) {
                   <td className="px-6 py-3">
                     <span className="flex items-center gap-3">
                       <Image src={p.image_url} unoptimized={isRemote(p.image_url)} alt="" width={40} height={40} className="size-10 rounded-lg object-cover bg-surface-container" />
-                      {platform ? (
-                        <span className="font-semibold">{p.title}</span>
-                      ) : (
-                        <Link href={`/admin/products/${p.id}`} className="font-semibold hover:text-primary hover:underline">
-                          {p.title}
-                        </Link>
-                      )}
+                      <Link href={editHref(p)} className="font-semibold hover:text-primary hover:underline">
+                        {p.title}
+                      </Link>
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -150,25 +146,13 @@ function ProductsScreen({ vendorId }: { vendorId?: string }) {
                     {p.total_stock}
                   </td>
                   <td className="px-6 py-3 text-right whitespace-nowrap">
-                    {platform ? (
-                      <button
-                        type="button"
-                        onClick={() => actAs(p.vendor_id, `/admin/products/${p.id}`)}
-                        className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
-                        aria-label={`Edit ${p.title} as ${p.vendor_name} (logged)`}
-                        title={`Edit as ${p.vendor_name} (logged)`}
-                      >
-                        <Pencil className="size-[18px]" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <Link
-                        href={`/admin/products/${p.id}`}
-                        className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
-                        aria-label={`Edit ${p.title}`}
-                      >
-                        <Pencil className="size-[18px]" aria-hidden="true" />
-                      </Link>
-                    )}
+                    <Link
+                      href={editHref(p)}
+                      className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
+                      aria-label={`Edit ${p.title}`}
+                    >
+                      <Pencil className="size-[18px]" aria-hidden="true" />
+                    </Link>
                     {p.status === "active" && (
                       <Link
                       href={`/products/${p.slug}`}

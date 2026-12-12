@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Building2, ExternalLink, LogOut, Package, ReceiptText, ScrollText, Store, Tags, TicketPercent, Users } from "lucide-react";
+import { Building2, ExternalLink, LogOut, Package, ReceiptText, ScrollText, ShieldCheck, Store, Tags, TicketPercent, UserCog, Users } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import type { AdminCurrentVendor, AdminMe } from "@/lib/types";
 import { Notice } from "../ui";
@@ -31,17 +31,74 @@ export function useAdmin() {
   return ctx;
 }
 
-/** The selected vendor. Vendor pages only render when there is one. */
+/**
+ * A vendor opened from the platform screens: a super admin works on it as
+ * themselves (no masquerade), and the API audits every change.
+ */
+const ScopeContext = createContext<AdminCurrentVendor | null>(null);
+
+/** The vendor a vendor screen works in: the platform scope, else the selected one. */
 export function useVendor(): AdminCurrentVendor {
+  const scoped = useContext(ScopeContext);
   const { vendor } = useAdmin();
-  if (!vendor) throw new Error("useVendor needs a selected vendor");
-  return vendor;
+  const v = scoped ?? vendor;
+  if (!v) throw new Error("useVendor needs a selected vendor");
+  return v;
+}
+
+/** Where a vendor screen's links go: the vendor lists, or the platform ones in a scope. */
+export function useVendorLinks() {
+  const scoped = useContext(ScopeContext);
+  if (scoped) {
+    const base = `/admin/platform/v/${scoped.id}`;
+    return {
+      orders: "/admin/platform/orders",
+      products: "/admin/platform/products",
+      order: (id: string) => `${base}/orders/${id}`,
+      product: (id: string) => `${base}/products/${id}`,
+    };
+  }
+  return {
+    orders: "/admin/orders",
+    products: "/admin/products",
+    order: (id: string) => `/admin/orders/${id}`,
+    product: (id: string) => `/admin/products/${id}`,
+  };
 }
 
 /** Owners and super admins manage members; staff can only see them. */
 export function useCanManageMembers() {
-  const { vendor } = useAdmin();
-  return vendor?.role === "owner" || vendor?.role === "super_admin";
+  return useVendor().role === "owner";
+}
+
+/** Platform pages for one vendor (/admin/platform/v/[vendor]/…): loads it and scopes the vendor screens to it. */
+export function PlatformVendorScope({ vendorId, children }: { vendorId: string; children: React.ReactNode }) {
+  const onUnauthorized = useOnUnauthorized();
+  const [vendor, setVendor] = useState<AdminCurrentVendor | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    adminApi
+      .vendor(vendorId)
+      .then((v) => alive && setVendor({ id: v.id, name: v.name, slug: v.slug, active: v.active, org_id: v.org_id, org_name: v.org_name, role: v.role }))
+      .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
+    return () => {
+      alive = false;
+    };
+  }, [vendorId, onUnauthorized]);
+  if (failure) return <div className="p-4 md:p-8"><Notice>{failure}</Notice></div>;
+  if (!vendor) return <div className="m-8 h-80 rounded-xl bg-surface-container animate-pulse" />;
+  return (
+    <ScopeContext.Provider value={vendor}>
+      <p className="flex items-center gap-2 px-4 md:px-8 py-2 border-b border-outline-variant bg-primary/5 font-body text-body-sm text-on-surface-variant">
+        <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <span>
+          <strong className="font-semibold text-on-surface">{vendor.name}</strong> ({vendor.org_name}) · you&apos;re editing as TINGO admin · changes are logged
+        </span>
+      </p>
+      {children}
+    </ScopeContext.Provider>
+  );
 }
 
 /**
@@ -82,6 +139,7 @@ const platformNav = [
   { href: "/admin/platform/products", label: "All products", icon: Package },
   { href: "/admin/platform/orgs", label: "Organizations", icon: Building2 },
   { href: "/admin/platform/vendors", label: "Vendors", icon: Store },
+  { href: "/admin/platform/users", label: "Members", icon: UserCog },
   { href: "/admin/platform/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/admin/platform/categories", label: "Categories", icon: Tags },
   { href: "/admin/platform/audit", label: "Audit log", icon: ScrollText },

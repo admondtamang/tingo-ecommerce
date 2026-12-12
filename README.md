@@ -22,7 +22,7 @@ make api
 cd web && npm install && API_URL=http://localhost:8080 npm run dev
 ```
 - Store: http://localhost:3000 · account: /account · admin: http://localhost:3000/admin
-- Demo accounts, password `tingo-demo-pass` (demo data only): `admin@tingo.store` (super admin), `owner@knitlab.co` (org owner), `shopper@tingo.store` (customer). `tingo dev` also offers a password-less dev sign-in on `/admin/login`.
+- Demo accounts, password `tingo-demo-pass` (demo data only): `admin@tingo.store` (super admin), `owner@knitlab.co` (org owner), `owner@yangla.store` (Yangla Clothing owner), `shopper@tingo.store` (customer). `tingo dev` also offers a password-less dev sign-in on `/admin/login`.
 - Mailpit inbox: http://localhost:8025
 - Demo coupons: `WELCOME10`, `WINTER20` (over $100), `FALL15` (expired)
 

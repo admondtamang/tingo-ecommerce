@@ -7,7 +7,7 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { AdminOrderList, AdminOrderRow, VendorOrderStatus } from "@/lib/types";
 import { Notice } from "../ui";
-import { AdminHeader, StatusBadge, statusLabel, useActAs, useVendor, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, statusLabel, useVendor, useOnUnauthorized } from "./admin-shell";
 import { VendorFilter } from "./vendor-filter";
 
 const tabs: (VendorOrderStatus | "all")[] = ["all", "pending", "out_for_delivery", "collected", "cancelled"];
@@ -18,30 +18,18 @@ export function OrdersView() {
   return <OrdersScreen vendorId={vendor.id} />;
 }
 
-/** Super admins: every vendor's orders, read-only. Opening one acts as its vendor. */
+/** Super admins: every vendor's orders. Opening one edits it as TINGO admin (audited). */
 export function PlatformOrdersView() {
   return <OrdersScreen />;
 }
 
-/** Opens an order: a link on vendor screens, "act as its vendor" on the platform list. */
+/** Opens an order: on the platform list, the vendor-scoped platform page. */
 function OrderLink({ order, platform, className, children }: { order: AdminOrderRow; platform: boolean; className: string; children: React.ReactNode }) {
-  const actAs = useActAs();
-  if (!platform) {
-    return (
-      <Link href={`/admin/orders/${order.id}`} className={className}>
-        {children}
-      </Link>
-    );
-  }
+  const href = platform ? `/admin/platform/v/${order.vendor_id}/orders/${order.id}` : `/admin/orders/${order.id}`;
   return (
-    <button
-      type="button"
-      onClick={() => actAs(order.vendor_id, `/admin/orders/${order.id}`)}
-      title={`Open as ${order.vendor_name} (logged)`}
-      className={`${className} text-left`}
-    >
+    <Link href={href} className={className}>
       {children}
-    </button>
+    </Link>
   );
 }
 
@@ -117,7 +105,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
           </div>
         </div>
         {platform && (
-          <p className="-mt-2 font-body text-body-sm text-on-surface-variant">Read-only. Opening an order acts as its vendor; changes are logged.</p>
+          <p className="-mt-2 font-body text-body-sm text-on-surface-variant">Open an order to update it. Your changes are logged.</p>
         )}
 
         {failure && <Notice>{failure}</Notice>}

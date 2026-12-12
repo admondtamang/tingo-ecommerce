@@ -8,7 +8,7 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote, money } from "@/lib/format";
 import type { AdminOrderDetail, VendorOrderStatus } from "@/lib/types";
 import { Notice, cls } from "../ui";
-import { AdminHeader, StatusBadge, useVendor, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, useVendor, useVendorLinks, useOnUnauthorized } from "./admin-shell";
 
 const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; danger?: boolean }> = {
   out_for_delivery: { label: "Mark out for delivery", icon: Truck },
@@ -20,6 +20,7 @@ const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; da
 export function OrderDetailView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const vendor = useVendor();
+  const links = useVendorLinks();
   const onUnauthorized = useOnUnauthorized();
   const [order, setOrder] = useState<AdminOrderDetail | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -55,7 +56,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
   return (
     <>
       <AdminHeader title={order ? <span className="font-mono">#{order.number}</span> : "Order"}>
-        <Link href="/admin/orders" className={cls.btnSecondary}>
+        <Link href={links.orders} className={cls.btnSecondary}>
           <ArrowLeft className="size-4" aria-hidden="true" />
           All orders
         </Link>

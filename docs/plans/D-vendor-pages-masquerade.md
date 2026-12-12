@@ -28,7 +28,7 @@ Not changing: cart, checkout, order split per vendor, coupons, auth, emails, dep
 | Masquerade duration | Max 2 hours; Exit and sign-out end it at once |
 | Directory | `/vendors` lists vendors |
 | Vendor page products | Active only |
-| Super admin on vendor screens | Only while masquerading as that vendor (so every vendor-side action is logged) |
+| Super admin on vendor screens | Directly as TINGO admin, every change audited (changed after phase 1 at the user's request); "Act as" remains for seeing the vendor's own view |
 
 ## Rules
 - Admin vendor routes: `/admin/vendors/:vendor/...`. `requireVendor` allows a member of the vendor's organization,

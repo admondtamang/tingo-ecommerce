@@ -10,7 +10,7 @@ import (
 )
 
 // Platform-wide orders and products, read-only, optionally for one vendor.
-// Changing anything goes through acting as the vendor, so it is audited.
+// Super admins change them through the vendor routes, which audit every change.
 
 func vendorFilter(c echo.Context) (uuid.NullUUID, error) {
 	v := c.QueryParam("vendor_id")

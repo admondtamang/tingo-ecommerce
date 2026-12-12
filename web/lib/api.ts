@@ -27,6 +27,9 @@ import type {
   AdminProduct,
   AdminProductForm,
   AdminProductInput,
+  AdminUserDetail,
+  AdminUserKind,
+  AdminUserList,
   AdminVendor,
   AdminVendorDetail,
   AdminVendorInput,
@@ -252,10 +255,17 @@ export const adminApi = {
   platform: {
     /** Act as this vendor: owner rights on its screens, every change audited. */
     actAs: (vendor: string) => send<AdminMe>("POST", `${platform}/vendors/${encodeURIComponent(vendor)}/act`),
-    /** Every vendor's orders and products, read-only (open one by acting as its vendor). */
+    /** Every vendor's orders and products. Super admins change them through the vendor routes (audited). */
     orders: (opts: { vendor_id?: string; status?: VendorOrderStatus; q?: string } = {}) =>
       browserFetch<AdminOrderList>(`${platform}/orders${query(opts)}`),
     products: (opts: { vendor_id?: string; q?: string } = {}) => browserFetch<AdminProduct[]>(`${platform}/products${query(opts)}`),
+    users: (opts: { q?: string; kind?: AdminUserKind; page?: number } = {}) =>
+      browserFetch<AdminUserList>(`${platform}/users${query({ ...opts, page: opts.page && opts.page > 1 ? String(opts.page) : undefined })}`),
+    user: (id: string) => browserFetch<AdminUserDetail>(`${platform}/users/${encodeURIComponent(id)}`),
+    updateUser: (id: string, u: { name: string; email: string }) =>
+      send<AdminUserDetail>("PATCH", `${platform}/users/${encodeURIComponent(id)}`, u),
+    /** Emails the user a one-time "set a new password" link. */
+    sendPasswordReset: (id: string) => send<void>("POST", `${platform}/users/${encodeURIComponent(id)}/password-reset`),
     audit: (vendor?: string) => browserFetch<AdminAuditRow[]>(`${platform}/audit${query({ vendor_id: vendor })}`),
     orgs: () => browserFetch<AdminOrganization[]>(`${platform}/orgs`),
     createOrg: (name: string) => send<AdminOrganization>("POST", `${platform}/orgs`, { name }),

@@ -41,15 +41,14 @@ func actPath(id uuid.UUID) string { return "/admin/platform/vendors/" + id.Strin
 
 func TestMasquerade(t *testing.T) {
 	d, e := setup(t, false)
-	knitlab, northline, baseLoom := vendorID(t, d, "knitlab"), vendorID(t, d, "northline"), vendorID(t, d, "base-loom")
+	knitlab, baseLoom := vendorID(t, d, "knitlab"), vendorID(t, d, "base-loom")
 	super := signIn(t, e, "admin@tingo.store")
 	owner := signIn(t, e, "owner@knitlab.co")
 
-	// Not acting: no vendor screens for the super admin.
+	// Not acting: no switcher for the super admin.
 	if m := testutil.Decode[actingMe](t, super.Do(http.MethodGet, "/admin/me", nil)); m.Acting != nil || len(m.Orgs) != 0 {
 		t.Fatalf("me before acting = %+v", m)
 	}
-	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(knitlab)+"/orders", nil), http.StatusNotFound)
 	// Only super admins can act; unknown vendors are 404.
 	testutil.Expect(t, owner.Do(http.MethodPost, actPath(baseLoom), nil), http.StatusNotFound)
 	testutil.Expect(t, super.Do(http.MethodPost, actPath(uuid.New()), nil), http.StatusNotFound)
@@ -66,8 +65,6 @@ func TestMasquerade(t *testing.T) {
 	if v := testutil.Decode[struct{ Role string }](t, super.Do(http.MethodGet, vendorPath(knitlab), nil)); v.Role != "owner" {
 		t.Fatalf("role while acting = %s", v.Role)
 	}
-	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(northline)+"/orders", nil), http.StatusNotFound)
-	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(baseLoom)+"/orders", nil), http.StatusNotFound)
 
 	// Platform screens are closed until exit.
 	r = super.Do(http.MethodGet, "/admin/platform/coupons", nil)
@@ -90,16 +87,17 @@ func TestMasquerade(t *testing.T) {
 	// Switching vendors while acting ends the first masquerade.
 	r = super.Do(http.MethodPost, actPath(baseLoom), nil)
 	testutil.Expect(t, r, http.StatusOK)
-	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(knitlab)+"/orders", nil), http.StatusNotFound)
-	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(baseLoom)+"/orders", nil), http.StatusOK)
+	if m := testutil.Decode[actingMe](t, r); m.Acting == nil || m.Acting.VendorID != baseLoom {
+		t.Fatalf("me after switching = %+v", m)
+	}
 
-	// Exit: vendor screens close, platform opens.
+	// Exit: the switcher empties, platform opens.
 	r = super.Do(http.MethodPost, "/admin/act/exit", nil)
 	testutil.Expect(t, r, http.StatusOK)
 	if m := testutil.Decode[actingMe](t, r); m.Acting != nil || len(m.Orgs) != 0 {
 		t.Fatalf("me after exit = %+v", m)
 	}
-	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(baseLoom)+"/orders", nil), http.StatusNotFound)
+	testutil.Expect(t, super.Do(http.MethodGet, "/admin/platform/coupons", nil), http.StatusOK)
 	testutil.Expect(t, super.Do(http.MethodPost, "/admin/act/exit", nil), http.StatusOK) // no-op
 
 	rows := testutil.Decode[[]auditRow](t, super.Do(http.MethodGet, "/admin/platform/audit", nil))
@@ -147,7 +145,6 @@ func TestMasqueradeLimits(t *testing.T) {
 	if m := testutil.Decode[actingMe](t, super.Do(http.MethodGet, "/admin/me", nil)); m.Acting != nil {
 		t.Fatalf("expired masquerade still on: %+v", m.Acting)
 	}
-	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(knitlab)+"/orders", nil), http.StatusNotFound)
 	var left int
 	_ = d.Pool.QueryRow(ctx, "SELECT count(*) FROM sessions WHERE acting_vendor_id IS NOT NULL").Scan(&left)
 	if left != 0 {

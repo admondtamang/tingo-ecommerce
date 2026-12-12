@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Eye, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
@@ -141,7 +142,6 @@ function EditButton({ label, onClick }: { label: string; onClick: () => void }) 
 export function OrgsView() {
   const list = useList(adminApi.platform.orgs);
   const vendors = useList(adminApi.platform.vendors);
-  const actAs = useActAs();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const save = useSave();
@@ -197,7 +197,7 @@ export function OrgsView() {
             }
           >
             {list.rows.map((o: AdminOrganization) => {
-              // Members live on the vendor screens: act as the org's first vendor.
+              // Members belong to the org; manage them through any of its vendors.
               const firstVendor = vendors.rows?.find((v) => v.org_id === o.id);
               return (
               <tr key={o.id} className="border-t border-outline-variant">
@@ -208,19 +208,17 @@ export function OrgsView() {
                 <td className={`${td} text-right tabular-nums`}>{o.vendor_count}</td>
                 <td className={`${td} text-right tabular-nums`}>{o.member_count}</td>
                 <td className={`${td} text-right`}>
-                  <button
-                    type="button"
-                    className={cls.btnSecondary}
-                    disabled={!firstVendor}
-                    title={firstVendor ? undefined : "Add a vendor first"}
-                    onClick={() => {
-                      if (!firstVendor) return;
-                      actAs(firstVendor.id, "/admin/members").catch((err) => list.setFailure(errorMessage(err)));
-                    }}
-                  >
-                    <Users className="size-[18px]" aria-hidden="true" />
-                    Members
-                  </button>
+                  {firstVendor ? (
+                    <Link href={`/admin/platform/v/${firstVendor.id}/members`} className={cls.btnSecondary}>
+                      <Users className="size-[18px]" aria-hidden="true" />
+                      Members
+                    </Link>
+                  ) : (
+                    <button type="button" className={cls.btnSecondary} disabled title="Add a vendor first">
+                      <Users className="size-[18px]" aria-hidden="true" />
+                      Members
+                    </button>
+                  )}
                 </td>
               </tr>
               );
@@ -770,7 +768,7 @@ function auditAction(r: AdminAuditRow): string {
   return `${r.method} ${r.route.replace("/admin/vendors/:vendor", "") || "/"}`;
 }
 
-/** What super admins did while acting as a vendor (newest 200). */
+/** What super admins changed, and their masquerades (newest 200). */
 export function AuditView() {
   const [vendor, setVendor] = useState("");
   const vendors = useList(adminApi.platform.vendors);
@@ -781,8 +779,8 @@ export function AuditView() {
       <AdminHeader title="Audit log" />
       <div className="p-4 md:p-8 flex flex-col gap-6">
         <p className="font-body text-body-md text-on-surface-variant max-w-2xl">
-          Every time a super admin acts as a vendor: when it starts and ends, and each change made meanwhile, including
-          ones that were refused.
+          Every change a super admin makes, including ones that were refused, and when they start and stop acting as a
+          vendor.
         </p>
         <div className="max-w-xs">
           <SelectField id="audit-vendor" label="Vendor" value={vendor} onChange={setVendor}>
