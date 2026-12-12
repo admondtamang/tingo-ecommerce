@@ -11,6 +11,9 @@
   --color-on-primary-container: #cad3ff;
   --color-secondary: #4d5b94;
   --color-accent: #d97706;
+  /* Super admin acting as a vendor (masquerade banner). */
+  --color-acting: #0f766e;
+  --color-on-acting: #ffffff;
 
   --color-success: #15803d;
   --color-success-container: #dcfce7;

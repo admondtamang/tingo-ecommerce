@@ -205,12 +205,37 @@ export interface AdminCurrentVendor extends AdminVendorRef {
   role: AdminRole;
 }
 
+/** A super admin acting as a vendor (owner rights there) for at most two hours. */
+export interface AdminActing {
+  vendor_id: string;
+  vendor_name: string;
+  org_name: string;
+  started_at: string;
+  expires_at: string;
+}
+
 export interface AdminMe {
   id: string;
   email: string;
   name: string;
   is_super_admin: boolean;
+  /** The vendor switcher. A super admin has none, except the vendor they act as. */
   orgs: AdminOrgRef[];
+  acting: AdminActing | null;
+}
+
+/** One masquerade audit row: start, exit, or a change made while acting. */
+export interface AdminAuditRow {
+  id: number;
+  actor_email: string;
+  acting_vendor_id: string | null;
+  vendor_name: string;
+  action: "act.start" | "act.exit" | "request";
+  method: string;
+  path: string;
+  route: string;
+  status: number;
+  created_at: string;
 }
 
 /** Dev-only sign-in picker entry. */

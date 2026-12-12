@@ -2,7 +2,8 @@
 // /admin/vendors/:vendor and every query there is scoped to that one vendor:
 // its orders and catalog, plus the members of the organization that owns it.
 // Org members reach every vendor of their organizations. Super admins also get
-// /admin/platform: organizations, vendors, coupons and categories.
+// /admin/platform: organizations, vendors, coupons and categories. They reach
+// vendor screens only by acting as a vendor (masquerade.go).
 package admin
 
 import (
@@ -66,8 +67,11 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	g.GET("/dev-login", h.devUsers)
 	g.POST("/dev-login", h.devSignIn)
 
-	adm := g.Group("", auth.RequireUser, h.requireAdmin)
+	adm := g.Group("", auth.RequireUser, h.requireAdmin, h.auditActing)
 	adm.GET("/me", h.me)
+	// Outside the platform group: switching vendors while acting is allowed.
+	adm.POST("/platform/vendors/:id/act", h.startActing)
+	adm.POST("/act/exit", h.exitActing)
 	adm.GET("/categories", h.listCategories)
 
 	v := adm.Group("/vendors/:vendor", h.requireVendor)
@@ -126,7 +130,7 @@ func (h *handler) devSignIn(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	me, err := h.buildMe(ctx, u)
+	me, err := h.buildMe(ctx, u, nil)
 	if err != nil {
 		return err
 	}
@@ -176,19 +180,25 @@ func (h *handler) requireAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
+// requireSuperAdmin guards the platform screens. They are closed while the
+// session acts as a vendor, so platform changes never mix with vendor work.
 func (h *handler) requireSuperAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		if !currentUser(c).IsSuperAdmin {
 			return httpx.NotFound("Not found.")
 		}
+		if _, acting := auth.CurrentActing(c); acting {
+			return httpx.New(http.StatusForbidden, "acting_as_vendor", "Exit the vendor view to use the platform screens.")
+		}
 		return next(c)
 	}
 }
 
-// requireOwner allows org owners and super admins (staff may not manage members).
+// requireOwner allows org owners and super admins acting as the vendor
+// (staff may not manage members).
 func (h *handler) requireOwner(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		if r := c.Get(ctxOrgRole).(string); r != "owner" && r != "super_admin" {
+		if c.Get(ctxOrgRole).(string) != RoleOwner {
 			return forbidden("Only organization owners can manage members.")
 		}
 		return next(c)
@@ -196,8 +206,9 @@ func (h *handler) requireOwner(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 // requireVendor checks the :vendor path param against the caller's access:
-// members of the vendor's organization (owners and staff), and super admins.
-// A vendor the caller cannot see answers 404, the same as one that does not exist.
+// members of the vendor's organization (owners and staff), and a super admin
+// whose session acts as exactly this vendor (owner rights). A vendor the caller
+// cannot see answers 404, the same as one that does not exist.
 func (h *handler) requireVendor(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		notFound := httpx.NotFound("Vendor not found.")
@@ -214,8 +225,12 @@ func (h *handler) requireVendor(next echo.HandlerFunc) echo.HandlerFunc {
 			return err
 		}
 		u := currentUser(c)
-		role := "super_admin"
-		if !u.IsSuperAdmin {
+		role := RoleOwner
+		if a, acting := auth.CurrentActing(c); u.IsSuperAdmin {
+			if !acting || a.VendorID != v.ID {
+				return notFound
+			}
+		} else {
 			m, err := h.q.GetMembership(ctx, db.GetMembershipParams{OrgID: v.OrgID, UserID: u.ID})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return notFound
@@ -243,7 +258,7 @@ type VendorRef struct {
 type OrgRef struct {
 	ID      uuid.UUID   `json:"id"`
 	Name    string      `json:"name"`
-	Role    string      `json:"role"` // super_admin | owner | staff
+	Role    string      `json:"role"` // owner | staff
 	Vendors []VendorRef `json:"vendors"`
 }
 
@@ -252,10 +267,22 @@ type Me struct {
 	Email        string    `json:"email"`
 	Name         string    `json:"name"`
 	IsSuperAdmin bool      `json:"is_super_admin"`
-	Orgs         []OrgRef  `json:"orgs"`
+	// Orgs feeds the vendor switcher. A super admin has none, except the one
+	// vendor they act as.
+	Orgs   []OrgRef   `json:"orgs"`
+	Acting *ActingRef `json:"acting"`
 }
 
-func (h *handler) buildMe(ctx context.Context, u db.User) (Me, error) {
+// ActingRef describes a super admin's masquerade.
+type ActingRef struct {
+	VendorID   uuid.UUID `json:"vendor_id"`
+	VendorName string    `json:"vendor_name"`
+	OrgName    string    `json:"org_name"`
+	StartedAt  time.Time `json:"started_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+func (h *handler) buildMe(ctx context.Context, u db.User, acting *auth.Acting) (Me, error) {
 	me := Me{ID: u.ID, Email: u.Email, Name: u.Name, IsSuperAdmin: u.IsSuperAdmin, Orgs: []OrgRef{}}
 	add := func(orgID uuid.UUID, orgName, role string, v *VendorRef) {
 		if n := len(me.Orgs); n == 0 || me.Orgs[n-1].ID != orgID {
@@ -267,13 +294,20 @@ func (h *handler) buildMe(ctx context.Context, u db.User) (Me, error) {
 		}
 	}
 	if u.IsSuperAdmin {
-		vs, err := h.q.ListAllVendors(ctx)
+		if acting == nil {
+			return me, nil
+		}
+		v, err := h.q.GetVendor(ctx, acting.VendorID)
 		if err != nil {
 			return me, err
 		}
-		for _, v := range vs {
-			add(v.OrgID, v.OrgName, "super_admin", &VendorRef{ID: v.ID, Name: v.Name, Slug: v.Slug, Active: v.Active})
+		org, err := h.q.GetOrganization(ctx, v.OrgID)
+		if err != nil {
+			return me, err
 		}
+		add(org.ID, org.Name, RoleOwner, &VendorRef{ID: v.ID, Name: v.Name, Slug: v.Slug, Active: v.Active})
+		me.Acting = &ActingRef{VendorID: v.ID, VendorName: v.Name, OrgName: org.Name,
+			StartedAt: acting.StartedAt, ExpiresAt: acting.ExpiresAt()}
 		return me, nil
 	}
 	ms, err := h.q.ListMembershipsForUser(ctx, u.ID)
@@ -296,7 +330,11 @@ func (h *handler) buildMe(ctx context.Context, u db.User) (Me, error) {
 }
 
 func (h *handler) me(c echo.Context) error {
-	me, err := h.buildMe(c.Request().Context(), currentUser(c))
+	var acting *auth.Acting
+	if a, ok := auth.CurrentActing(c); ok {
+		acting = &a
+	}
+	me, err := h.buildMe(c.Request().Context(), currentUser(c), acting)
 	if err != nil {
 		return err
 	}
@@ -307,7 +345,7 @@ func (h *handler) me(c echo.Context) error {
 type VendorDetail struct {
 	db.Vendor
 	OrgName string `json:"org_name"`
-	Role    string `json:"role"` // super_admin | owner | staff
+	Role    string `json:"role"` // owner | staff (a super admin acting: owner)
 }
 
 func (h *handler) getVendor(c echo.Context) error {

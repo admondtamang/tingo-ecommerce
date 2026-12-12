@@ -24,12 +24,24 @@ const (
 	// SessionTTL is how long a session lives without use. Each use in the second
 	// half of that window extends it, so active users stay signed in.
 	SessionTTL = 30 * 24 * time.Hour
+	// ActingTTL caps how long a super admin can act as a vendor on one start.
+	ActingTTL = 2 * time.Hour
 )
 
 const (
-	ctxUser  = "auth.user"
-	ctxToken = "auth.token_hash"
+	ctxUser   = "auth.user"
+	ctxToken  = "auth.token_hash"
+	ctxActing = "auth.acting"
 )
+
+// Acting is a super admin's masquerade: the session acts as one vendor.
+type Acting struct {
+	VendorID  uuid.UUID
+	StartedAt time.Time
+}
+
+// ExpiresAt is when the masquerade ends on its own.
+func (a Acting) ExpiresAt() time.Time { return a.StartedAt.Add(ActingTTL) }
 
 // newToken returns a random opaque token and its SHA-256 (the only part stored).
 func newToken() (raw string, hash []byte, err error) {
@@ -126,8 +138,51 @@ func (s *Sessions) Middleware(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		c.Set(ctxUser, row.User)
 		c.Set(ctxToken, hash)
+		if row.ActingVendorID.Valid && row.ActingStartedAt != nil {
+			a := Acting{VendorID: row.ActingVendorID.UUID, StartedAt: *row.ActingStartedAt}
+			// Only a super admin can act, and only until the time limit.
+			if row.User.IsSuperAdmin && s.now().Before(a.ExpiresAt()) {
+				c.Set(ctxActing, a)
+			} else if err := s.q.ClearSessionActing(ctx, hash); err != nil {
+				return fmt.Errorf("end masquerade: %w", err)
+			}
+		}
 		return next(c)
 	}
+}
+
+// StartActing makes the request's session act as vendorID from now on. The
+// caller checks that the user is a super admin and that the vendor exists.
+func (s *Sessions) StartActing(c echo.Context, vendorID uuid.UUID) (Acting, error) {
+	hash := sessionHash(c)
+	if hash == nil {
+		return Acting{}, Unauthorized()
+	}
+	a := Acting{VendorID: vendorID, StartedAt: s.now()}
+	if err := s.q.SetSessionActing(c.Request().Context(), db.SetSessionActingParams{
+		TokenHash: hash, VendorID: uuid.NullUUID{UUID: vendorID, Valid: true}, StartedAt: &a.StartedAt,
+	}); err != nil {
+		return Acting{}, fmt.Errorf("start masquerade: %w", err)
+	}
+	c.Set(ctxActing, a)
+	return a, nil
+}
+
+// StopActing ends the request's masquerade, if any.
+func (s *Sessions) StopActing(c echo.Context) error {
+	if hash := sessionHash(c); hash != nil {
+		if err := s.q.ClearSessionActing(c.Request().Context(), hash); err != nil {
+			return fmt.Errorf("end masquerade: %w", err)
+		}
+	}
+	c.Set(ctxActing, nil)
+	return nil
+}
+
+// CurrentActing returns the vendor this request's session acts as, if any.
+func CurrentActing(c echo.Context) (Acting, bool) {
+	a, ok := c.Get(ctxActing).(Acting)
+	return a, ok
 }
 
 // CurrentUser returns the signed-in user of this request.

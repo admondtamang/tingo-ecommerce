@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Building2, ExternalLink, LogOut, Package, ReceiptText, Store, Tags, TicketPercent, Users } from "lucide-react";
+import { Building2, ExternalLink, LogOut, Package, ReceiptText, ScrollText, Store, Tags, TicketPercent, Users } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import type { AdminCurrentVendor, AdminMe } from "@/lib/types";
 import { Notice } from "../ui";
@@ -44,6 +44,17 @@ export function useCanManageMembers() {
   return vendor?.role === "owner" || vendor?.role === "super_admin";
 }
 
+/**
+ * Super admins: start acting as a vendor, then load the vendor screens fresh
+ * (a full load, so every view reads the new session state).
+ */
+export function useActAs() {
+  return useCallback(async (vendorId: string, then = "/admin/orders") => {
+    await adminApi.platform.actAs(vendorId);
+    window.location.assign(new URL(then, window.location.origin).href);
+  }, []);
+}
+
 /** Call from admin data loaders: sends the user to sign in when the session has ended. */
 export function useOnUnauthorized() {
   const router = useRouter();
@@ -70,7 +81,45 @@ const platformNav = [
   { href: "/admin/platform/vendors", label: "Vendors", icon: Store },
   { href: "/admin/platform/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/admin/platform/categories", label: "Categories", icon: Tags },
+  { href: "/admin/platform/audit", label: "Audit log", icon: ScrollText },
 ];
+
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** Shown on every screen while a super admin acts as a vendor. */
+function ActingBanner({ vendor, org, expiresAt }: { vendor: string; org: string; expiresAt: string }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  async function exit() {
+    setBusy(true);
+    try {
+      await adminApi.exitActing();
+      window.location.assign(new URL("/admin/platform/vendors", window.location.origin).href);
+    } catch (err) {
+      setFailure(errorMessage(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <div role="status" className="sticky top-0 z-20 bg-acting text-on-acting">
+      <div className="flex flex-wrap md:flex-nowrap items-center gap-x-4 gap-y-2 px-4 md:px-6 py-2 md:py-0 md:h-12 font-body text-body-md">
+        <p className="min-w-0 flex-1 md:truncate">
+          Acting as <strong className="font-semibold">{vendor}</strong> <span className="opacity-80">({org})</span>
+          <span className="opacity-80"> · changes are logged · ends {timeFmt.format(new Date(expiresAt))}</span>
+        </p>
+        {failure && <p className="font-semibold">{failure}</p>}
+        <button
+          type="button"
+          onClick={exit}
+          disabled={busy}
+          className="inline-flex items-center h-9 px-4 rounded-lg bg-on-acting text-acting font-body text-label-lg font-semibold disabled:opacity-60"
+        >
+          {busy ? "Exiting…" : "Exit vendor view"}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function AdminLogo() {
   return (
@@ -158,6 +207,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
   const vendors = vendorsOf(me);
   const vendor = vendors.find((v) => v.id === vendorId) ?? null;
+  const acting = me.acting;
+  const onPlatform = pathname.startsWith("/admin/platform");
+  // A super admin works on the platform screens, and on vendor screens only
+  // while acting (then the platform screens are closed until they exit).
+  const redirectTo = me.is_super_admin
+    ? acting && onPlatform
+      ? "/admin/orders"
+      : !acting && !onPlatform
+        ? "/admin/platform/vendors"
+        : null
+    : null;
+  if (redirectTo) {
+    return <Redirect to={redirectTo} />;
+  }
   if (!vendor && !me.is_super_admin) {
     return (
       <main className="flex-1 grid place-items-center p-8">
@@ -167,7 +230,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </main>
     );
   }
-  const onPlatform = pathname.startsWith("/admin/platform");
   const navLink = ({ href, label, icon: Icon }: (typeof vendorNav)[number]) => {
     const active = pathname.startsWith(href);
     return (
@@ -187,8 +249,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AdminContext.Provider value={{ me, vendor, selectVendor: chooseVendor }}>
+      {acting && <ActingBanner vendor={acting.vendor_name} org={acting.org_name} expiresAt={acting.expires_at} />}
       <div className="flex-1 flex flex-col md:flex-row min-h-screen">
-        <aside className="md:w-60 md:shrink-0 md:h-screen md:sticky md:top-0 border-b md:border-b-0 md:border-r border-outline-variant bg-surface-container-lowest flex flex-col">
+        <aside className={`md:w-60 md:shrink-0 md:sticky ${acting ? "md:top-12 md:h-[calc(100vh-3rem)]" : "md:top-0 md:h-screen"} border-b md:border-b-0 md:border-r border-outline-variant bg-surface-container-lowest flex flex-col`}>
           <div className="px-6 py-5">
             <AdminLogo />
           </div>
@@ -227,7 +290,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           )}
           <nav className="px-4 flex md:flex-col gap-1 overflow-x-auto no-scrollbar" aria-label="Admin">
             {vendor && vendorNav.map(navLink)}
-            {me.is_super_admin && (
+            {me.is_super_admin && !acting && (
               <>
                 <p className="hidden md:block px-3 pt-4 pb-1 font-body text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">
                   Platform
@@ -257,23 +320,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
         <main className="flex-1 min-w-0 bg-surface">
-          {vendor || onPlatform ? (
-            children
-          ) : (
-            <div className="p-8">
-              <Notice tone="info">
-                No vendor exists yet.{" "}
-                <Link href="/admin/platform/vendors" className="underline font-semibold">
-                  Add one
-                </Link>
-                .
-              </Notice>
-            </div>
-          )}
+          {children}
         </main>
       </div>
     </AdminContext.Provider>
   );
+}
+
+function Redirect({ to }: { to: string }) {
+  const router = useRouter();
+  useEffect(() => router.replace(to), [router, to]);
+  return <main className="flex-1 grid place-items-center p-8 text-on-surface-variant font-body">Loading…</main>;
 }
 
 export function AdminHeader({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {

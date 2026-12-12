@@ -21,6 +21,9 @@ Read `docs/PLAN.md` first: it is the checklist of what is done and what is next.
 - Admin queries are always scoped to one vendor. Vendor screens live under `/admin/vendors/:vendor/...`;
   `requireVendor` checks access (members of the vendor's org), and a vendor the caller cannot see answers 404.
   Queries there filter by `vendor_id`, never by org alone; products are always created for the vendor in the path.
+- Super admins reach vendor screens only by acting as that vendor (masquerade: state on the server session, max 2 h,
+  `auth.CurrentActing`). While acting, `/admin/platform/*` answers 403 and every non-GET admin request is written to
+  `admin_audit` by `auditActing`; keep new admin routes inside the `adm` group so they stay audited.
 - Auth is built in (`backend/internal/auth`): argon2id passwords, sessions in Postgres (cookie `tingo_session`, only the
   token's SHA-256 stored). Use `auth.RequireUser` / `auth.CurrentUser`; never trust user ids from the request body.
 - Unsafe requests must come from `STORE_URL`/`CORS_ORIGIN` (Origin check in `server.sameOrigin`); keep it when adding routes.

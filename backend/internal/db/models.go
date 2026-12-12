@@ -11,6 +11,19 @@ import (
 	"github.com/google/uuid"
 )
 
+type AdminAudit struct {
+	ID             int64         `json:"id"`
+	ActorID        uuid.NullUUID `json:"actor_id"`
+	ActorEmail     string        `json:"actor_email"`
+	ActingVendorID uuid.NullUUID `json:"acting_vendor_id"`
+	Action         string        `json:"action"`
+	Method         string        `json:"method"`
+	Path           string        `json:"path"`
+	Route          string        `json:"route"`
+	Status         int32         `json:"status"`
+	CreatedAt      time.Time     `json:"created_at"`
+}
+
 type Cart struct {
 	ID        uuid.UUID       `json:"id"`
 	UserID    uuid.NullUUID   `json:"user_id"`
@@ -155,10 +168,12 @@ type ProductVariant struct {
 }
 
 type Session struct {
-	TokenHash []byte    `json:"token_hash"`
-	UserID    uuid.UUID `json:"user_id"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
+	TokenHash       []byte        `json:"token_hash"`
+	UserID          uuid.UUID     `json:"user_id"`
+	CreatedAt       time.Time     `json:"created_at"`
+	ExpiresAt       time.Time     `json:"expires_at"`
+	ActingVendorID  uuid.NullUUID `json:"acting_vendor_id"`
+	ActingStartedAt *time.Time    `json:"acting_started_at"`
 }
 
 type User struct {
