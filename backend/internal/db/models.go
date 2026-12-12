@@ -209,6 +209,15 @@ type Session struct {
 	ActingStartedAt *time.Time    `json:"acting_started_at"`
 }
 
+type ShippingSetting struct {
+	ID               bool      `json:"id"`
+	StandardWeightG  int32     `json:"standard_weight_g"`
+	StandardLengthMm int32     `json:"standard_length_mm"`
+	StandardWidthMm  int32     `json:"standard_width_mm"`
+	StandardHeightMm int32     `json:"standard_height_mm"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
 type User struct {
 	ID           uuid.UUID  `json:"id"`
 	Email        string     `json:"email"`
@@ -236,6 +245,8 @@ type Vendor struct {
 	LogoUrl           string        `json:"logo_url"`
 	BannerUrl         string        `json:"banner_url"`
 	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
+	CodFeeCents       int64         `json:"cod_fee_cents"`
+	UpsEnabled        bool          `json:"ups_enabled"`
 }
 
 type VendorOrder struct {

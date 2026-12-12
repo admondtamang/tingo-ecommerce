@@ -47,6 +47,54 @@ func (q *Queries) DeleteUserAddress(ctx context.Context, arg DeleteUserAddressPa
 	return is_default, err
 }
 
+const deleteVendorAddress = `-- name: DeleteVendorAddress :exec
+DELETE FROM addresses WHERE id = $1 AND vendor_id = $2
+`
+
+type DeleteVendorAddressParams struct {
+	ID       uuid.UUID     `json:"id"`
+	VendorID uuid.NullUUID `json:"vendor_id"`
+}
+
+func (q *Queries) DeleteVendorAddress(ctx context.Context, arg DeleteVendorAddressParams) error {
+	_, err := q.db.Exec(ctx, deleteVendorAddress, arg.ID, arg.VendorID)
+	return err
+}
+
+const getAddress = `-- name: GetAddress :one
+SELECT id, user_id, vendor_id, label, name, phone, line1, line2, dependent_locality, city, state, state_code, postal_code, country_code, lat, lng, place_id, provider, formatted, is_default, created_at, updated_at FROM addresses WHERE id = $1
+`
+
+func (q *Queries) GetAddress(ctx context.Context, id uuid.UUID) (Address, error) {
+	row := q.db.QueryRow(ctx, getAddress, id)
+	var i Address
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.VendorID,
+		&i.Label,
+		&i.Name,
+		&i.Phone,
+		&i.Line1,
+		&i.Line2,
+		&i.DependentLocality,
+		&i.City,
+		&i.State,
+		&i.StateCode,
+		&i.PostalCode,
+		&i.CountryCode,
+		&i.Lat,
+		&i.Lng,
+		&i.PlaceID,
+		&i.Provider,
+		&i.Formatted,
+		&i.IsDefault,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getUserAddress = `-- name: GetUserAddress :one
 SELECT id, user_id, vendor_id, label, name, phone, line1, line2, dependent_locality, city, state, state_code, postal_code, country_code, lat, lng, place_id, provider, formatted, is_default, created_at, updated_at FROM addresses WHERE id = $1 AND user_id = $2
 `
@@ -165,6 +213,53 @@ func (q *Queries) InsertAddress(ctx context.Context, arg InsertAddressParams) (A
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listAddressesByIDs = `-- name: ListAddressesByIDs :many
+SELECT id, user_id, vendor_id, label, name, phone, line1, line2, dependent_locality, city, state, state_code, postal_code, country_code, lat, lng, place_id, provider, formatted, is_default, created_at, updated_at FROM addresses WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListAddressesByIDs(ctx context.Context, ids []uuid.UUID) ([]Address, error) {
+	rows, err := q.db.Query(ctx, listAddressesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Address{}
+	for rows.Next() {
+		var i Address
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.VendorID,
+			&i.Label,
+			&i.Name,
+			&i.Phone,
+			&i.Line1,
+			&i.Line2,
+			&i.DependentLocality,
+			&i.City,
+			&i.State,
+			&i.StateCode,
+			&i.PostalCode,
+			&i.CountryCode,
+			&i.Lat,
+			&i.Lng,
+			&i.PlaceID,
+			&i.Provider,
+			&i.Formatted,
+			&i.IsDefault,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUserAddresses = `-- name: ListUserAddresses :many
@@ -292,6 +387,79 @@ func (q *Queries) UpdateUserAddress(ctx context.Context, arg UpdateUserAddressPa
 		arg.Formatted,
 		arg.ID,
 		arg.UserID,
+	)
+	var i Address
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.VendorID,
+		&i.Label,
+		&i.Name,
+		&i.Phone,
+		&i.Line1,
+		&i.Line2,
+		&i.DependentLocality,
+		&i.City,
+		&i.State,
+		&i.StateCode,
+		&i.PostalCode,
+		&i.CountryCode,
+		&i.Lat,
+		&i.Lng,
+		&i.PlaceID,
+		&i.Provider,
+		&i.Formatted,
+		&i.IsDefault,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateVendorAddress = `-- name: UpdateVendorAddress :one
+UPDATE addresses
+SET line1 = $1, line2 = $2, dependent_locality = $3, city = $4, state = $5,
+    state_code = $6, postal_code = $7, country_code = $8, lat = $9,
+    lng = $10, place_id = $11, provider = $12, formatted = $13, updated_at = now()
+WHERE id = $14 AND vendor_id = $15
+RETURNING id, user_id, vendor_id, label, name, phone, line1, line2, dependent_locality, city, state, state_code, postal_code, country_code, lat, lng, place_id, provider, formatted, is_default, created_at, updated_at
+`
+
+type UpdateVendorAddressParams struct {
+	Line1             string        `json:"line1"`
+	Line2             string        `json:"line2"`
+	DependentLocality string        `json:"dependent_locality"`
+	City              string        `json:"city"`
+	State             string        `json:"state"`
+	StateCode         string        `json:"state_code"`
+	PostalCode        string        `json:"postal_code"`
+	CountryCode       string        `json:"country_code"`
+	Lat               *float64      `json:"lat"`
+	Lng               *float64      `json:"lng"`
+	PlaceID           string        `json:"place_id"`
+	Provider          string        `json:"provider"`
+	Formatted         string        `json:"formatted"`
+	ID                uuid.UUID     `json:"id"`
+	VendorID          uuid.NullUUID `json:"vendor_id"`
+}
+
+func (q *Queries) UpdateVendorAddress(ctx context.Context, arg UpdateVendorAddressParams) (Address, error) {
+	row := q.db.QueryRow(ctx, updateVendorAddress,
+		arg.Line1,
+		arg.Line2,
+		arg.DependentLocality,
+		arg.City,
+		arg.State,
+		arg.StateCode,
+		arg.PostalCode,
+		arg.CountryCode,
+		arg.Lat,
+		arg.Lng,
+		arg.PlaceID,
+		arg.Provider,
+		arg.Formatted,
+		arg.ID,
+		arg.VendorID,
 	)
 	var i Address
 	err := row.Scan(

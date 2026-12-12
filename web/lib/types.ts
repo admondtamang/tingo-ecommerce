@@ -281,6 +281,25 @@ export interface AdminVendorDetail {
   org_id: string;
   org_name: string;
   role: AdminRole;
+  /** Shipping settings (plan I3). */
+  cod_fee_cents: Cents;
+  ups_enabled: boolean;
+  ship_from: FullAddress | null;
+}
+
+/** PUT /admin/vendors/:vendor/shipping. UPS needs a ship-from address. */
+export interface AdminVendorShippingInput {
+  cod_fee_cents: Cents;
+  ups_enabled: boolean;
+  ship_from: FullAddress | null;
+}
+
+/** Super admin: the package used for products without weight or size (grams, millimetres). */
+export interface StandardPackage {
+  standard_weight_g: number;
+  standard_length_mm: number;
+  standard_width_mm: number;
+  standard_height_mm: number;
 }
 
 /** What org members edit on their vendor page. */

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -77,6 +78,7 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	v := adm.Group("/vendors/:vendor", h.requireVendor)
 	v.GET("", h.getVendor)
 	v.PUT("/profile", h.updateVendorProfile)
+	v.PUT("/shipping", h.updateVendorShipping)
 	v.GET("/orders", h.listOrders)
 	v.GET("/orders/:id", h.getOrder)
 	v.PATCH("/orders/:id", h.updateOrder)
@@ -342,8 +344,9 @@ func (h *handler) me(c echo.Context) error {
 // VendorDetail is the vendor a vendor screen works in, with the caller's role.
 type VendorDetail struct {
 	db.Vendor
-	OrgName string `json:"org_name"`
-	Role    string `json:"role"` // owner | staff (a super admin acting: owner)
+	OrgName  string           `json:"org_name"`
+	Role     string           `json:"role"` // owner | staff (a super admin acting: owner)
+	ShipFrom *address.Address `json:"ship_from"`
 }
 
 func (h *handler) getVendor(c echo.Context) error {
@@ -352,7 +355,16 @@ func (h *handler) getVendor(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, VendorDetail{Vendor: v, OrgName: org.Name, Role: c.Get(ctxOrgRole).(string)})
+	out := VendorDetail{Vendor: v, OrgName: org.Name, Role: c.Get(ctxOrgRole).(string)}
+	if v.ShipFromAddressID.Valid {
+		a, err := h.q.GetAddress(c.Request().Context(), v.ShipFromAddressID.UUID)
+		if err != nil {
+			return fmt.Errorf("ship-from address: %w", err)
+		}
+		sf := address.FromRow(a)
+		out.ShipFrom = &sf
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // ── Orders ───────────────────────────────────────────────────────────

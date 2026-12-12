@@ -128,11 +128,16 @@ func (r *savedRequest) validate() error {
 func toSaved(a db.Address) Saved {
 	return Saved{
 		ID: a.ID, Label: a.Label, Name: a.Name, Phone: a.Phone, IsDefault: a.IsDefault, CreatedAt: a.CreatedAt,
-		Address: Address{
-			Line1: a.Line1, Line2: a.Line2, DependentLocality: a.DependentLocality, City: a.City, State: a.State,
-			StateCode: a.StateCode, PostalCode: a.PostalCode, CountryCode: a.CountryCode, Lat: a.Lat, Lng: a.Lng,
-			PlaceID: a.PlaceID, Provider: a.Provider, Formatted: a.Formatted,
-		},
+		Address: FromRow(a),
+	}
+}
+
+// FromRow is the structured address stored in an addresses row.
+func FromRow(a db.Address) Address {
+	return Address{
+		Line1: a.Line1, Line2: a.Line2, DependentLocality: a.DependentLocality, City: a.City, State: a.State,
+		StateCode: a.StateCode, PostalCode: a.PostalCode, CountryCode: a.CountryCode, Lat: a.Lat, Lng: a.Lng,
+		PlaceID: a.PlaceID, Provider: a.Provider, Formatted: a.Formatted,
 	}
 }
 

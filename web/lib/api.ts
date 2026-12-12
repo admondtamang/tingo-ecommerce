@@ -12,6 +12,8 @@
  * sign-in the server merges the guest cart into it, so we drop the token.
  */
 import type {
+  AdminVendorShippingInput,
+  StandardPackage,
   AddressSuggestions,
   SavedAddress,
   SavedAddressInput,
@@ -265,6 +267,8 @@ export const adminApi = {
     send<AdminOrderDetail>("PATCH", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`, { status }),
   vendor: (vendor: string) => browserFetch<AdminVendorDetail>(vendorPath(vendor)),
   updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
+  updateShipping: (vendor: string, s: AdminVendorShippingInput) =>
+    send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/shipping`, s),
   products: (vendor: string, params: AdminProductParams = {}) =>
     browserFetch<ListResponse<AdminProduct>>(`${vendorPath(vendor)}/products${query(params)}`),
   product: (vendor: string, id: string) => browserFetch<AdminProductForm>(productPath(vendor, id)),
@@ -296,6 +300,8 @@ export const adminApi = {
     /** Emails the user a one-time "set a new password" link. */
     sendPasswordReset: (id: string) => send<void>("POST", `${platform}/users/${encodeURIComponent(id)}/password-reset`),
     audit: (params: AdminAuditParams = {}) => browserFetch<AdminAuditPage>(`${platform}/audit${query(params)}`),
+    standardPackage: () => browserFetch<StandardPackage>(`${platform}/settings/shipping`),
+    updateStandardPackage: (p: StandardPackage) => send<StandardPackage>("PUT", `${platform}/settings/shipping`, p),
     orgs: (params: ListParams = {}) => browserFetch<ListResponse<AdminOrganization>>(`${platform}/orgs${query(params)}`),
     createOrg: (name: string) => send<AdminOrganization>("POST", `${platform}/orgs`, { name }),
     vendors: (params: AdminVendorParams = {}) => browserFetch<ListResponse<AdminVendor>>(`${platform}/vendors${query(params)}`),

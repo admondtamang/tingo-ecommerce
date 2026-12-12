@@ -189,3 +189,21 @@ SELECT user_id FROM org_memberships WHERE org_id = $1 AND role = 'owner' ORDER B
 SELECT id, notification_email::text AS notification_email FROM vendors
 WHERE id = ANY(@ids::uuid[]) AND notification_email IS NOT NULL AND btrim(notification_email) <> ''
 ORDER BY id;
+
+-- name: UpdateVendorShipping :one
+UPDATE vendors SET cod_fee_cents = @cod_fee_cents, ups_enabled = @ups_enabled,
+                   ship_from_address_id = sqlc.narg(ship_from_address_id)
+WHERE id = @id
+RETURNING *;
+
+-- name: GetShippingSettings :one
+SELECT * FROM shipping_settings;
+
+-- name: UpdateShippingSettings :one
+UPDATE shipping_settings
+SET standard_weight_g = @standard_weight_g, standard_length_mm = @standard_length_mm,
+    standard_width_mm = @standard_width_mm, standard_height_mm = @standard_height_mm, updated_at = now()
+RETURNING *;
+
+-- name: LockVendor :one
+SELECT * FROM vendors WHERE id = $1 FOR UPDATE;

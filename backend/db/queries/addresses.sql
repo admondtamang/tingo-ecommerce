@@ -36,3 +36,20 @@ DELETE FROM addresses WHERE id = $1 AND user_id = $2 RETURNING is_default;
 -- name: PromoteOldestUserAddress :exec
 UPDATE addresses SET is_default = true
 WHERE id = (SELECT a.id FROM addresses a WHERE a.user_id = $1 ORDER BY a.created_at, a.id LIMIT 1);
+
+-- name: GetAddress :one
+SELECT * FROM addresses WHERE id = $1;
+
+-- name: UpdateVendorAddress :one
+UPDATE addresses
+SET line1 = @line1, line2 = @line2, dependent_locality = @dependent_locality, city = @city, state = @state,
+    state_code = @state_code, postal_code = @postal_code, country_code = @country_code, lat = sqlc.narg(lat),
+    lng = sqlc.narg(lng), place_id = @place_id, provider = @provider, formatted = @formatted, updated_at = now()
+WHERE id = @id AND vendor_id = @vendor_id
+RETURNING *;
+
+-- name: ListAddressesByIDs :many
+SELECT * FROM addresses WHERE id = ANY(@ids::uuid[]);
+
+-- name: DeleteVendorAddress :exec
+DELETE FROM addresses WHERE id = $1 AND vendor_id = $2;
