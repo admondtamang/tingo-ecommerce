@@ -413,6 +413,76 @@ func (q *Queries) ListCategoriesForProduct(ctx context.Context, productID uuid.U
 	return items, nil
 }
 
+const listPlatformProducts = `-- name: ListPlatformProducts :many
+
+SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
+       v.id AS vendor_id, v.name AS vendor_name,
+       COALESCE((SELECT sum(pv.stock) FROM product_variants pv WHERE pv.product_id = p.id), 0)::int AS total_stock,
+       COALESCE((SELECT array_agg(c.name ORDER BY c.position)
+                 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+                 WHERE pc.product_id = p.id), '{}')::text[] AS category_names
+FROM products p
+JOIN vendors v ON v.id = p.vendor_id
+WHERE ($1::uuid IS NULL OR p.vendor_id = $1)
+  AND ($2::text IS NULL OR p.status = $2)
+  AND ($3::text IS NULL OR p.title ILIKE '%' || $3 || '%')
+ORDER BY p.updated_at DESC
+LIMIT 500
+`
+
+type ListPlatformProductsParams struct {
+	VendorID uuid.NullUUID `json:"vendor_id"`
+	Status   *string       `json:"status"`
+	Q        *string       `json:"q"`
+}
+
+type ListPlatformProductsRow struct {
+	ID            uuid.UUID `json:"id"`
+	Slug          string    `json:"slug"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	PriceCents    int64     `json:"price_cents"`
+	ImageUrl      string    `json:"image_url"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	VendorID      uuid.UUID `json:"vendor_id"`
+	VendorName    string    `json:"vendor_name"`
+	TotalStock    int32     `json:"total_stock"`
+	CategoryNames []string  `json:"category_names"`
+}
+
+// ── Platform: every vendor's products (read-only) ─────────────────
+func (q *Queries) ListPlatformProducts(ctx context.Context, arg ListPlatformProductsParams) ([]ListPlatformProductsRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformProducts, arg.VendorID, arg.Status, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformProductsRow{}
+	for rows.Next() {
+		var i ListPlatformProductsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Status,
+			&i.PriceCents,
+			&i.ImageUrl,
+			&i.UpdatedAt,
+			&i.VendorID,
+			&i.VendorName,
+			&i.TotalStock,
+			&i.CategoryNames,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStoreProducts = `-- name: ListStoreProducts :many
 
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,

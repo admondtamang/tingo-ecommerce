@@ -77,6 +77,8 @@ const vendorNav = [
 ];
 
 const platformNav = [
+  { href: "/admin/platform/orders", label: "All orders", icon: ReceiptText },
+  { href: "/admin/platform/products", label: "All products", icon: Package },
   { href: "/admin/platform/orgs", label: "Organizations", icon: Building2 },
   { href: "/admin/platform/vendors", label: "Vendors", icon: Store },
   { href: "/admin/platform/coupons", label: "Coupons", icon: TicketPercent },
@@ -215,7 +217,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     ? acting && onPlatform
       ? "/admin/orders"
       : !acting && !onPlatform
-        ? "/admin/platform/vendors"
+        ? "/admin/platform/orders"
         : null
     : null;
   if (redirectTo) {

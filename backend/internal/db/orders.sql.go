@@ -61,6 +61,38 @@ func (q *Queries) CountAdminVendorOrdersByStatus(ctx context.Context, vendorID u
 	return items, nil
 }
 
+const countPlatformVendorOrdersByStatus = `-- name: CountPlatformVendorOrdersByStatus :many
+SELECT status, count(*)::int AS n
+FROM vendor_orders
+WHERE $1::uuid IS NULL OR vendor_id = $1
+GROUP BY status
+`
+
+type CountPlatformVendorOrdersByStatusRow struct {
+	Status string `json:"status"`
+	N      int32  `json:"n"`
+}
+
+func (q *Queries) CountPlatformVendorOrdersByStatus(ctx context.Context, vendorID uuid.NullUUID) ([]CountPlatformVendorOrdersByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countPlatformVendorOrdersByStatus, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountPlatformVendorOrdersByStatusRow{}
+	for rows.Next() {
+		var i CountPlatformVendorOrdersByStatusRow
+		if err := rows.Scan(&i.Status, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const decrementStock = `-- name: DecrementStock :execrows
 
 UPDATE product_variants SET stock = stock - $1::int
@@ -448,6 +480,88 @@ func (q *Queries) ListOrderItems(ctx context.Context, orderID uuid.UUID) ([]Orde
 			&i.UnitPriceCents,
 			&i.Quantity,
 			&i.LineTotalCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlatformVendorOrders = `-- name: ListPlatformVendorOrders :many
+
+SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
+       o.number, o.customer_name, o.email, o.phone,
+       v.id AS vendor_id, v.name AS vendor_name,
+       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.vendor_order_id = vo.id)::int AS item_count
+FROM vendor_orders vo
+JOIN orders o ON o.id = vo.order_id
+JOIN vendors v ON v.id = vo.vendor_id
+WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
+  AND ($2::text IS NULL OR vo.status = $2)
+  AND ($3::text IS NULL
+       OR o.number ILIKE '%' || $3 || '%'
+       OR o.customer_name ILIKE '%' || $3 || '%'
+       OR o.email ILIKE '%' || $3 || '%')
+ORDER BY vo.created_at DESC
+LIMIT $5 OFFSET $4
+`
+
+type ListPlatformVendorOrdersParams struct {
+	VendorID uuid.NullUUID `json:"vendor_id"`
+	Status   *string       `json:"status"`
+	Q        *string       `json:"q"`
+	Off      int32         `json:"off"`
+	Lim      int32         `json:"lim"`
+}
+
+type ListPlatformVendorOrdersRow struct {
+	ID           uuid.UUID `json:"id"`
+	Status       string    `json:"status"`
+	TotalCents   int64     `json:"total_cents"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Number       string    `json:"number"`
+	CustomerName string    `json:"customer_name"`
+	Email        *string   `json:"email"`
+	Phone        *string   `json:"phone"`
+	VendorID     uuid.UUID `json:"vendor_id"`
+	VendorName   string    `json:"vendor_name"`
+	ItemCount    int32     `json:"item_count"`
+}
+
+// ── Platform: every vendor's orders (read-only) ───────────────────
+func (q *Queries) ListPlatformVendorOrders(ctx context.Context, arg ListPlatformVendorOrdersParams) ([]ListPlatformVendorOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformVendorOrders,
+		arg.VendorID,
+		arg.Status,
+		arg.Q,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformVendorOrdersRow{}
+	for rows.Next() {
+		var i ListPlatformVendorOrdersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.TotalCents,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Number,
+			&i.CustomerName,
+			&i.Email,
+			&i.Phone,
+			&i.VendorID,
+			&i.VendorName,
+			&i.ItemCount,
 		); err != nil {
 			return nil, err
 		}

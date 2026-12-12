@@ -108,3 +108,28 @@ UPDATE product_variants SET stock = stock + @qty::int WHERE id = @id;
 SELECT variant_id, quantity FROM order_items
 WHERE vendor_order_id = $1 AND variant_id IS NOT NULL
 ORDER BY variant_id;
+
+-- ── Platform: every vendor's orders (read-only) ───────────────────
+
+-- name: ListPlatformVendorOrders :many
+SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
+       o.number, o.customer_name, o.email, o.phone,
+       v.id AS vendor_id, v.name AS vendor_name,
+       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.vendor_order_id = vo.id)::int AS item_count
+FROM vendor_orders vo
+JOIN orders o ON o.id = vo.order_id
+JOIN vendors v ON v.id = vo.vendor_id
+WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id))
+  AND (sqlc.narg(status)::text IS NULL OR vo.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL
+       OR o.number ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.email ILIKE '%' || sqlc.narg(q) || '%')
+ORDER BY vo.created_at DESC
+LIMIT @lim OFFSET @off;
+
+-- name: CountPlatformVendorOrdersByStatus :many
+SELECT status, count(*)::int AS n
+FROM vendor_orders
+WHERE sqlc.narg(vendor_id)::uuid IS NULL OR vendor_id = sqlc.narg(vendor_id)
+GROUP BY status;

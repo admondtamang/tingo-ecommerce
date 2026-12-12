@@ -237,6 +237,10 @@ export const adminApi = {
   platform: {
     /** Act as this vendor: owner rights on its screens, every change audited. */
     actAs: (vendor: string) => send<AdminMe>("POST", `${platform}/vendors/${encodeURIComponent(vendor)}/act`),
+    /** Every vendor's orders and products, read-only (open one by acting as its vendor). */
+    orders: (opts: { vendor_id?: string; status?: VendorOrderStatus; q?: string } = {}) =>
+      browserFetch<AdminOrderList>(`${platform}/orders${query(opts)}`),
+    products: (opts: { vendor_id?: string; q?: string } = {}) => browserFetch<AdminProduct[]>(`${platform}/products${query(opts)}`),
     audit: (vendor?: string) => browserFetch<AdminAuditRow[]>(`${platform}/audit${query({ vendor_id: vendor })}`),
     orgs: () => browserFetch<AdminOrganization[]>(`${platform}/orgs`),
     createOrg: (name: string) => send<AdminOrganization>("POST", `${platform}/orgs`, { name }),

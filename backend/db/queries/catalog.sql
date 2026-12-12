@@ -107,3 +107,20 @@ ON CONFLICT DO NOTHING;
 
 -- name: DeleteVariantsExcept :exec
 DELETE FROM product_variants WHERE product_id = @product_id AND NOT (size = ANY(@keep_sizes::text[]));
+
+-- ── Platform: every vendor's products (read-only) ─────────────────
+
+-- name: ListPlatformProducts :many
+SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
+       v.id AS vendor_id, v.name AS vendor_name,
+       COALESCE((SELECT sum(pv.stock) FROM product_variants pv WHERE pv.product_id = p.id), 0)::int AS total_stock,
+       COALESCE((SELECT array_agg(c.name ORDER BY c.position)
+                 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+                 WHERE pc.product_id = p.id), '{}')::text[] AS category_names
+FROM products p
+JOIN vendors v ON v.id = p.vendor_id
+WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR p.vendor_id = sqlc.narg(vendor_id))
+  AND (sqlc.narg(status)::text IS NULL OR p.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL OR p.title ILIKE '%' || sqlc.narg(q) || '%')
+ORDER BY p.updated_at DESC
+LIMIT 500;

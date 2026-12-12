@@ -372,22 +372,53 @@ func optional(s string) *string {
 	return &s
 }
 
-func (h *handler) listOrders(c echo.Context) error {
-	ctx := c.Request().Context()
-	vendorID := currentVendor(c).ID
+// listQuery is the filter of an order list: status, search and page.
+type listQuery struct {
+	status *string
+	q      *string
+	lim    int32
+	off    int32
+}
+
+func parseOrderQuery(c echo.Context) (listQuery, error) {
 	status := optional(c.QueryParam("status"))
 	if status != nil && *status != StatusPending && *status != StatusOutForDelivery &&
 		*status != StatusCollected && *status != StatusCancelled {
-		return httpx.Validation(map[string]string{"status": "Unknown status."})
+		return listQuery{}, httpx.Validation(map[string]string{"status": "Unknown status."})
 	}
 	page, _ := strconv.Atoi(c.QueryParam("page"))
 	if page < 1 {
 		page = 1
 	}
 	const perPage = 50
+	return listQuery{status: status, q: optional(c.QueryParam("q")), lim: perPage, off: int32((page - 1) * perPage)}, nil
+}
+
+// statusCounts turns per-status rows into the counts map, with every status
+// present and "all" as the total.
+func statusCounts(rows []statusCount) map[string]int32 {
+	out := map[string]int32{"all": 0, StatusPending: 0, StatusOutForDelivery: 0, StatusCollected: 0, StatusCancelled: 0}
+	for _, r := range rows {
+		out[r.Status] = r.N
+		out["all"] += r.N
+	}
+	return out
+}
+
+type statusCount struct {
+	Status string
+	N      int32
+}
+
+func (h *handler) listOrders(c echo.Context) error {
+	ctx := c.Request().Context()
+	vendorID := currentVendor(c).ID
+	lq, err := parseOrderQuery(c)
+	if err != nil {
+		return err
+	}
 	rows, err := h.q.ListAdminVendorOrders(ctx, db.ListAdminVendorOrdersParams{
-		VendorID: vendorID, Status: status, Q: optional(c.QueryParam("q")),
-		Lim: perPage, Off: int32((page - 1) * perPage),
+		VendorID: vendorID, Status: lq.status, Q: lq.q, Lim: lq.lim, Off: lq.off,
 	})
 	if err != nil {
 		return err
@@ -396,14 +427,11 @@ func (h *handler) listOrders(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	out := OrderList{Orders: rows, Counts: map[string]int32{
-		"all": 0, StatusPending: 0, StatusOutForDelivery: 0, StatusCollected: 0, StatusCancelled: 0,
-	}}
-	for _, r := range counts {
-		out.Counts[r.Status] = r.N
-		out.Counts["all"] += r.N
+	sc := make([]statusCount, len(counts))
+	for i, r := range counts {
+		sc[i] = statusCount{r.Status, r.N}
 	}
-	return c.JSON(http.StatusOK, out)
+	return c.JSON(http.StatusOK, OrderList{Orders: rows, Counts: statusCounts(sc)})
 }
 
 type OrderDetail struct {

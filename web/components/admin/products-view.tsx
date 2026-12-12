@@ -8,7 +8,8 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote, money } from "@/lib/format";
 import type { AdminProduct } from "@/lib/types";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useVendor, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, useActAs, useVendor, useOnUnauthorized } from "./admin-shell";
+import { VendorFilter } from "./vendor-filter";
 
 const productStatus = {
   active: "bg-success-container text-on-success-container",
@@ -16,8 +17,21 @@ const productStatus = {
   archived: "bg-surface-container text-on-surface-variant",
 } as const;
 
+/** One vendor's catalog. */
 export function ProductsView() {
   const vendor = useVendor();
+  return <ProductsScreen vendorId={vendor.id} />;
+}
+
+/** Super admins: every vendor's products, read-only. Editing one acts as its vendor. */
+export function PlatformProductsView() {
+  return <ProductsScreen />;
+}
+
+function ProductsScreen({ vendorId }: { vendorId?: string }) {
+  const platform = !vendorId;
+  const actAs = useActAs();
+  const [vendorFilter, setVendorFilter] = useState("");
   const onUnauthorized = useOnUnauthorized();
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
@@ -31,8 +45,7 @@ export function ProductsView() {
 
   useEffect(() => {
     let alive = true;
-    adminApi
-      .products(vendor.id, { q: q || undefined })
+    (vendorId ? adminApi.products(vendorId, { q: q || undefined }) : adminApi.platform.products({ q: q || undefined, vendor_id: vendorFilter || undefined }))
       .then((r) => {
         if (!alive) return;
         setRows(r);
@@ -42,17 +55,21 @@ export function ProductsView() {
     return () => {
       alive = false;
     };
-  }, [vendor.id, q, onUnauthorized]);
+  }, [vendorId, vendorFilter, q, onUnauthorized]);
 
   return (
     <>
-      <AdminHeader title="Products">
-        <Link href="/admin/products/new" className={cls.btnPrimary.replace("h-12", "h-10")}>
-          <Plus className="size-[18px]" aria-hidden="true" />
-          New product
-        </Link>
+      <AdminHeader title={platform ? "All products" : "Products"}>
+        {!platform && (
+          <Link href="/admin/products/new" className={cls.btnPrimary.replace("h-12", "h-10")}>
+            <Plus className="size-[18px]" aria-hidden="true" />
+            New product
+          </Link>
+        )}
       </AdminHeader>
       <div className="p-4 md:p-8 flex flex-col gap-5">
+        <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+        {platform && <VendorFilter value={vendorFilter} onChange={setVendorFilter} />}
         <label className="relative sm:w-80">
           <span className="sr-only">Search products</span>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-on-surface-variant" aria-hidden="true" />
@@ -64,6 +81,10 @@ export function ProductsView() {
             className="w-full h-10 rounded-lg border border-outline-variant bg-surface-container-lowest pl-9 pr-3 font-body text-body-md focus:outline-none focus:border-primary"
           />
         </label>
+        </div>
+        {platform && (
+          <p className="-mt-2 font-body text-body-sm text-on-surface-variant">Read-only. Editing a product acts as its vendor; changes are logged.</p>
+        )}
 
         {failure && <Notice>{failure}</Notice>}
 
@@ -102,9 +123,13 @@ export function ProductsView() {
                   <td className="px-6 py-3">
                     <span className="flex items-center gap-3">
                       <Image src={p.image_url} unoptimized={isRemote(p.image_url)} alt="" width={40} height={40} className="size-10 rounded-lg object-cover bg-surface-container" />
-                      <Link href={`/admin/products/${p.id}`} className="font-semibold hover:text-primary hover:underline">
-                        {p.title}
-                      </Link>
+                      {platform ? (
+                        <span className="font-semibold">{p.title}</span>
+                      ) : (
+                        <Link href={`/admin/products/${p.id}`} className="font-semibold hover:text-primary hover:underline">
+                          {p.title}
+                        </Link>
+                      )}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -125,15 +150,27 @@ export function ProductsView() {
                     {p.total_stock}
                   </td>
                   <td className="px-6 py-3 text-right whitespace-nowrap">
-                    <Link
-                      href={`/admin/products/${p.id}`}
-                      className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
-                      aria-label={`Edit ${p.title}`}
-                    >
-                      <Pencil className="size-[18px]" aria-hidden="true" />
-                    </Link>
+                    {platform ? (
+                      <button
+                        type="button"
+                        onClick={() => actAs(p.vendor_id, `/admin/products/${p.id}`)}
+                        className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
+                        aria-label={`Edit ${p.title} as ${p.vendor_name} (logged)`}
+                        title={`Edit as ${p.vendor_name} (logged)`}
+                      >
+                        <Pencil className="size-[18px]" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <Link
+                        href={`/admin/products/${p.id}`}
+                        className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
+                        aria-label={`Edit ${p.title}`}
+                      >
+                        <Pencil className="size-[18px]" aria-hidden="true" />
+                      </Link>
+                    )}
                     {p.status === "active" && (
-                    <Link
+                      <Link
                       href={`/products/${p.slug}`}
                       className="inline-flex size-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low"
                       aria-label={`View ${p.title} in the store`}
