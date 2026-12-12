@@ -193,7 +193,7 @@ func (q *Queries) GetProductForVendor(ctx context.Context, arg GetProductForVend
 }
 
 const getStoreProductBySlug = `-- name: GetStoreProductBySlug :one
-SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at, v.name AS vendor_name
+SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at, v.name AS vendor_name, v.slug AS vendor_slug
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.slug = $1 AND p.status = 'active' AND v.active
@@ -216,6 +216,7 @@ type GetStoreProductBySlugRow struct {
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
 	VendorName     string          `json:"vendor_name"`
+	VendorSlug     string          `json:"vendor_slug"`
 }
 
 func (q *Queries) GetStoreProductBySlug(ctx context.Context, slug string) (GetStoreProductBySlugRow, error) {
@@ -238,6 +239,45 @@ func (q *Queries) GetStoreProductBySlug(ctx context.Context, slug string) (GetSt
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.VendorName,
+		&i.VendorSlug,
+	)
+	return i, err
+}
+
+const getStoreVendorBySlug = `-- name: GetStoreVendorBySlug :one
+SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url, v.banner_url, v.dispatch_sla, v.cod_enabled,
+       (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status = 'active')::int AS product_count
+FROM vendors v
+WHERE v.slug = $1 AND v.active
+`
+
+type GetStoreVendorBySlugRow struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	Location     string    `json:"location"`
+	Description  string    `json:"description"`
+	LogoUrl      string    `json:"logo_url"`
+	BannerUrl    string    `json:"banner_url"`
+	DispatchSla  string    `json:"dispatch_sla"`
+	CodEnabled   bool      `json:"cod_enabled"`
+	ProductCount int32     `json:"product_count"`
+}
+
+func (q *Queries) GetStoreVendorBySlug(ctx context.Context, slug string) (GetStoreVendorBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getStoreVendorBySlug, slug)
+	var i GetStoreVendorBySlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Location,
+		&i.Description,
+		&i.LogoUrl,
+		&i.BannerUrl,
+		&i.DispatchSla,
+		&i.CodEnabled,
+		&i.ProductCount,
 	)
 	return i, err
 }
@@ -486,19 +526,25 @@ func (q *Queries) ListPlatformProducts(ctx context.Context, arg ListPlatformProd
 const listStoreProducts = `-- name: ListStoreProducts :many
 
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,
-       v.id AS vendor_id, v.name AS vendor_name
+       v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.status = 'active' AND v.active
-  AND ($1::text IS NULL OR EXISTS (
+  AND ($1::text IS NULL OR v.slug = $1)
+  AND ($2::text IS NULL OR EXISTS (
         SELECT 1
         FROM product_categories pc
         JOIN categories c ON c.id = pc.category_id
         LEFT JOIN categories parent ON parent.id = c.parent_id
         WHERE pc.product_id = p.id
-          AND (c.slug = $1 OR parent.slug = $1)))
+          AND (c.slug = $2 OR parent.slug = $2)))
 ORDER BY p.created_at, p.title
 `
+
+type ListStoreProductsParams struct {
+	VendorSlug   *string `json:"vendor_slug"`
+	CategorySlug *string `json:"category_slug"`
+}
 
 type ListStoreProductsRow struct {
 	ID             uuid.UUID `json:"id"`
@@ -511,12 +557,14 @@ type ListStoreProductsRow struct {
 	CompareAtCents *int64    `json:"compare_at_cents"`
 	VendorID       uuid.UUID `json:"vendor_id"`
 	VendorName     string    `json:"vendor_name"`
+	VendorSlug     string    `json:"vendor_slug"`
 }
 
 // ── Storefront ─────────────────────────────────────────────────────
-// Active products of active vendors; a category filter also matches its children.
-func (q *Queries) ListStoreProducts(ctx context.Context, categorySlug *string) ([]ListStoreProductsRow, error) {
-	rows, err := q.db.Query(ctx, listStoreProducts, categorySlug)
+// Active products of active vendors; a category filter also matches its
+// children. Optionally one vendor's (vendor page).
+func (q *Queries) ListStoreProducts(ctx context.Context, arg ListStoreProductsParams) ([]ListStoreProductsRow, error) {
+	rows, err := q.db.Query(ctx, listStoreProducts, arg.VendorSlug, arg.CategorySlug)
 	if err != nil {
 		return nil, err
 	}
@@ -535,6 +583,56 @@ func (q *Queries) ListStoreProducts(ctx context.Context, categorySlug *string) (
 			&i.CompareAtCents,
 			&i.VendorID,
 			&i.VendorName,
+			&i.VendorSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoreVendors = `-- name: ListStoreVendors :many
+SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url,
+       count(p.id)::int AS product_count
+FROM vendors v
+JOIN products p ON p.vendor_id = v.id AND p.status = 'active'
+WHERE v.active
+GROUP BY v.id
+ORDER BY v.name
+`
+
+type ListStoreVendorsRow struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	Location     string    `json:"location"`
+	Description  string    `json:"description"`
+	LogoUrl      string    `json:"logo_url"`
+	ProductCount int32     `json:"product_count"`
+}
+
+// The vendor directory: active vendors with at least one active product.
+func (q *Queries) ListStoreVendors(ctx context.Context) ([]ListStoreVendorsRow, error) {
+	rows, err := q.db.Query(ctx, listStoreVendors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoreVendorsRow{}
+	for rows.Next() {
+		var i ListStoreVendorsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Location,
+			&i.Description,
+			&i.LogoUrl,
+			&i.ProductCount,
 		); err != nil {
 			return nil, err
 		}

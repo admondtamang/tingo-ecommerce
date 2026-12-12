@@ -73,6 +73,7 @@ export function useOnUnauthorized() {
 const vendorNav = [
   { href: "/admin/orders", label: "Orders", icon: ReceiptText },
   { href: "/admin/products", label: "Products", icon: Package },
+  { href: "/admin/store-page", label: "Store page", icon: Store },
   { href: "/admin/members", label: "Members", icon: Users },
 ];
 

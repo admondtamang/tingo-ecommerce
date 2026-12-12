@@ -199,6 +199,9 @@ type Vendor struct {
 	DispatchSla       string    `json:"dispatch_sla"`
 	Active            bool      `json:"active"`
 	CreatedAt         time.Time `json:"created_at"`
+	Description       string    `json:"description"`
+	LogoUrl           string    `json:"logo_url"`
+	BannerUrl         string    `json:"banner_url"`
 }
 
 type VendorOrder struct {

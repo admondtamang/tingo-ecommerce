@@ -19,8 +19,13 @@ export function SiteHeader({ variant = "store" }: { variant?: Variant }) {
           </>
         ) : (
           <>
-            <div className="col-span-2">
+            <div className="col-span-2 flex items-center gap-4 md:gap-6">
               <Logo />
+              {variant === "store" && (
+                <Link href="/vendors" className="font-body text-label-lg font-semibold text-on-surface-variant hover:text-on-surface">
+                  Vendors
+                </Link>
+              )}
             </div>
             <div className="justify-self-end flex items-center gap-1 sm:gap-2">
               {variant === "store" && (

@@ -32,6 +32,15 @@ FROM (VALUES
 ) AS v(org, name, slug, location, email, bps, sla)
 JOIN organizations o ON o.slug = v.org;
 
+-- Vendor pages. Base Loom has no banner on purpose: shows the fallback.
+UPDATE vendors v SET description = d.description, banner_url = d.banner
+FROM (VALUES
+    ('knitlab',   'Small-batch knitwear and fleece from Portland. Organic cotton, heavyweight fabrics, made to be worn every day.', '/products/crewneck_oat.jpg'),
+    ('northline', 'Workwear-inspired shirts and trousers cut from durable twill, designed in Seattle for the rain and everything after.', '/products/overshirt_slate.jpg'),
+    ('base-loom', 'Everyday basics from Austin: boxy tees and washed caps in honest cotton.', '')
+) AS d(slug, description, banner)
+WHERE v.slug = d.slug;
+
 INSERT INTO categories (name, slug, position) VALUES
     ('Tops', 'tops', 1),
     ('Hoodies', 'hoodies', 2),

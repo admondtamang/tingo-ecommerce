@@ -7,15 +7,33 @@ import type { Category, ProductSummary } from "@/lib/types";
 import { isRemote, money } from "@/lib/format";
 import { cls } from "./ui";
 
-/** Home grid with client-side category filter (catalog is small). */
-export function Storefront({ products, categories }: { products: ProductSummary[]; categories: Category[] }) {
+type Sort = "new" | "price-asc" | "price-desc";
+
+const sorters: Record<Sort, ((a: ProductSummary, b: ProductSummary) => number) | null> = {
+  new: null, // the API's order: newest first
+  "price-asc": (a, b) => a.price - b.price,
+  "price-desc": (a, b) => b.price - a.price,
+};
+
+/**
+ * Product grid with client-side category filter and sort (catalogs are small).
+ * On a vendor page (vendorPage) cards leave out the vendor name and only
+ * categories that vendor sells are offered.
+ */
+export function Storefront({ products, categories, vendorPage = false }: { products: ProductSummary[]; categories: Category[]; vendorPage?: boolean }) {
   const [active, setActive] = useState<string>("all");
-  const visible = active === "all" ? products : products.filter((p) => p.category_slugs.includes(active));
-  const filters = [{ slug: "all", name: "All" }, ...categories.filter((c) => !c.parent_slug)];
+  const [sort, setSort] = useState<Sort>("new");
+  const filtered = active === "all" ? products : products.filter((p) => p.category_slugs.includes(active));
+  const sorter = sorters[sort];
+  const visible = sorter ? [...filtered].sort(sorter) : filtered;
+  const sold = new Set(products.flatMap((p) => p.category_slugs));
+  const tops = categories.filter((c) => !c.parent_slug && (!vendorPage || sold.has(c.slug)));
+  const filters = [{ slug: "all", name: "All" }, ...tops];
 
   return (
     <div className="flex flex-col gap-5 md:gap-6">
-      <nav aria-label="Product categories" className="-mx-4 px-4 md:mx-0 md:px-0 flex gap-2 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-3">
+      <nav aria-label="Product categories" className="-mx-4 px-4 md:mx-0 md:px-0 flex gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
         {filters.map((c) => {
           const on = c.slug === active;
           return (
@@ -36,20 +54,38 @@ export function Storefront({ products, categories }: { products: ProductSummary[
           );
         })}
       </nav>
+        <label className="shrink-0 flex items-center gap-2 font-body text-label-md text-on-surface-variant">
+          <span className="hidden sm:inline">Sort</span>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}
+            aria-label="Sort products"
+            className="h-9 rounded-full border border-outline-variant bg-surface-container-lowest px-3 font-body text-label-md font-semibold text-on-surface"
+          >
+            <option value="new">Newest</option>
+            <option value="price-asc">Price: low to high</option>
+            <option value="price-desc">Price: high to low</option>
+          </select>
+        </label>
+      </div>
 
       <ul className="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-6">
         {visible.map((p, i) => (
           <li key={p.id}>
-            <ProductCard product={p} priority={i < 3} />
+            <ProductCard product={p} priority={i < 3} showVendor={!vendorPage} />
           </li>
         ))}
       </ul>
-      {visible.length === 0 && <p className="font-body text-body-md text-on-surface-variant">No products in this category yet.</p>}
+      {visible.length === 0 && (
+        <p className="font-body text-body-md text-on-surface-variant">
+          {products.length === 0 ? "No products here yet." : "No products in this category yet."}
+        </p>
+      )}
     </div>
   );
 }
 
-function ProductCard({ product: p, priority }: { product: ProductSummary; priority: boolean }) {
+function ProductCard({ product: p, priority, showVendor }: { product: ProductSummary; priority: boolean; showVendor: boolean }) {
   return (
     <Link
       href={`/products/${p.slug}`}
@@ -76,6 +112,7 @@ function ProductCard({ product: p, priority }: { product: ProductSummary; priori
             )}
           </span>
         </div>
+        {showVendor && <p className="font-body text-label-sm text-on-surface-variant line-clamp-1">{p.vendor.name}</p>}
         <p className="hidden md:block font-body text-body-sm text-on-surface-variant">{p.summary}</p>
       </div>
     </Link>

@@ -76,6 +76,7 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 
 	v := adm.Group("/vendors/:vendor", h.requireVendor)
 	v.GET("", h.getVendor)
+	v.PUT("/profile", h.updateVendorProfile)
 	v.GET("/orders", h.listOrders)
 	v.GET("/orders/:id", h.getOrder)
 	v.PATCH("/orders/:id", h.updateOrder)

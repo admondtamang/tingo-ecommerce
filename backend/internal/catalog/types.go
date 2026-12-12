@@ -7,6 +7,27 @@ import "github.com/google/uuid"
 type VendorRef struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+	Slug string    `json:"slug"`
+}
+
+// VendorSummary is one entry of the vendor directory.
+type VendorSummary struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	Location     string    `json:"location"`
+	Description  string    `json:"description"`
+	LogoURL      string    `json:"logo_url"`
+	ProductCount int32     `json:"product_count"`
+}
+
+// VendorProfile is the head of a vendor page; its products come from
+// /store/products?vendor=:slug.
+type VendorProfile struct {
+	VendorSummary
+	BannerURL   string `json:"banner_url"`
+	DispatchSLA string `json:"dispatch_sla"`
+	CODEnabled  bool   `json:"cod_enabled"`
 }
 
 type Category struct {

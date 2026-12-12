@@ -28,7 +28,9 @@ import type {
   AdminProductForm,
   AdminProductInput,
   AdminVendor,
+  AdminVendorDetail,
   AdminVendorInput,
+  AdminVendorProfileInput,
   ApiError,
   Cart,
   CartCustomer,
@@ -40,7 +42,16 @@ import type {
   ProductDetail,
   ProductSummary,
   VendorOrderStatus,
+  VendorProfile,
+  VendorSummary,
 } from "./types";
+
+function query(params: Record<string, string | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
 
 const SERVER_BASE = process.env.API_URL ?? "http://localhost:8080";
 const BROWSER_BASE = "/api";
@@ -78,8 +89,17 @@ async function serverGet<T>(path: string): Promise<T | null> {
   return (await res.json()) as T;
 }
 
-export async function listProducts(): Promise<ProductSummary[]> {
-  return (await serverGet<ProductSummary[]>("/store/products")) ?? [];
+/** Active products; with vendor, only that vendor's (vendor page). */
+export async function listProducts(opts: { vendor?: string } = {}): Promise<ProductSummary[]> {
+  return (await serverGet<ProductSummary[]>(`/store/products${query(opts)}`)) ?? [];
+}
+
+export async function listVendors(): Promise<VendorSummary[]> {
+  return (await serverGet<VendorSummary[]>("/store/vendors")) ?? [];
+}
+
+export async function getVendor(slug: string): Promise<VendorProfile | null> {
+  return serverGet<VendorProfile>(`/store/vendors/${encodeURIComponent(slug)}`);
 }
 
 export async function getProduct(slug: string): Promise<ProductDetail | null> {
@@ -194,13 +214,6 @@ export const authApi = {
 /** Vendor screens: every call is scoped to one vendor. */
 const vendorPath = (vendor: string) => `/admin/vendors/${encodeURIComponent(vendor)}`;
 
-function query(params: Record<string, string | undefined>): string {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
-  const s = q.toString();
-  return s ? `?${s}` : "";
-}
-
 const productPath = (vendor: string, id: string) => `${vendorPath(vendor)}/products/${encodeURIComponent(id)}`;
 const memberPath = (vendor: string, user: string) => `${vendorPath(vendor)}/members/${encodeURIComponent(user)}`;
 const platform = "/admin/platform";
@@ -217,6 +230,8 @@ export const adminApi = {
     browserFetch<AdminOrderDetail>(`${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`),
   setOrderStatus: (vendor: string, id: string, status: VendorOrderStatus) =>
     send<AdminOrderDetail>("PATCH", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`, { status }),
+  vendor: (vendor: string) => browserFetch<AdminVendorDetail>(vendorPath(vendor)),
+  updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
   products: (vendor: string, opts: { q?: string; status?: string } = {}) =>
     browserFetch<AdminProduct[]>(`${vendorPath(vendor)}/products${query(opts)}`),
   product: (vendor: string, id: string) => browserFetch<AdminProductForm>(productPath(vendor, id)),

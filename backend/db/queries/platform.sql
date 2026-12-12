@@ -48,10 +48,11 @@ UPDATE vendors SET
 WHERE id = $1
 RETURNING *;
 
--- name: UpdateVendorContact :one
--- Org owners may only change contact details of their own vendors.
-UPDATE vendors SET location = $3, notification_email = $4
-WHERE id = $1 AND org_id = $2
+-- name: UpdateVendorProfile :one
+-- What org members (owners and staff) edit: the vendor page. Platform
+-- settings (commission, COD, active, notification email) stay with super admins.
+UPDATE vendors SET location = $2, description = $3, logo_url = $4, banner_url = $5
+WHERE id = $1
 RETURNING *;
 
 -- name: GetVendor :one

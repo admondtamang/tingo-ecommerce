@@ -1,12 +1,14 @@
 -- ── Storefront ─────────────────────────────────────────────────────
 
 -- name: ListStoreProducts :many
--- Active products of active vendors; a category filter also matches its children.
+-- Active products of active vendors; a category filter also matches its
+-- children. Optionally one vendor's (vendor page).
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,
-       v.id AS vendor_id, v.name AS vendor_name
+       v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.status = 'active' AND v.active
+  AND (sqlc.narg(vendor_slug)::text IS NULL OR v.slug = sqlc.narg(vendor_slug))
   AND (sqlc.narg(category_slug)::text IS NULL OR EXISTS (
         SELECT 1
         FROM product_categories pc
@@ -17,10 +19,26 @@ WHERE p.status = 'active' AND v.active
 ORDER BY p.created_at, p.title;
 
 -- name: GetStoreProductBySlug :one
-SELECT p.*, v.name AS vendor_name
+SELECT p.*, v.name AS vendor_name, v.slug AS vendor_slug
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.slug = $1 AND p.status = 'active' AND v.active;
+
+-- name: ListStoreVendors :many
+-- The vendor directory: active vendors with at least one active product.
+SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url,
+       count(p.id)::int AS product_count
+FROM vendors v
+JOIN products p ON p.vendor_id = v.id AND p.status = 'active'
+WHERE v.active
+GROUP BY v.id
+ORDER BY v.name;
+
+-- name: GetStoreVendorBySlug :one
+SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url, v.banner_url, v.dispatch_sla, v.cod_enabled,
+       (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status = 'active')::int AS product_count
+FROM vendors v
+WHERE v.slug = $1 AND v.active;
 
 -- name: ListVariantsByProduct :many
 SELECT * FROM product_variants WHERE product_id = $1 ORDER BY position, size;

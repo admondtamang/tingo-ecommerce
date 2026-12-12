@@ -11,6 +11,27 @@ export type Cents = number;
 export interface VendorRef {
   id: string;
   name: string;
+  /** Vendor page: /vendors/{slug}. */
+  slug: string;
+}
+
+/** One entry of the vendor directory (/vendors). */
+export interface VendorSummary {
+  id: string;
+  name: string;
+  slug: string;
+  location: string;
+  description: string;
+  logo_url: string;
+  /** Active products. */
+  product_count: number;
+}
+
+/** Head of a vendor page; its products come from listProducts({ vendor }). */
+export interface VendorProfile extends VendorSummary {
+  banner_url: string;
+  dispatch_sla: "24h" | "48h" | "3-5d";
+  cod_enabled: boolean;
 }
 
 export interface Category {
@@ -198,7 +219,29 @@ export interface AdminOrgRef {
   vendors: AdminVendorRef[];
 }
 
-/** The vendor the vendor screens work in (GET /admin/vendors/:vendor, trimmed). */
+/** GET /admin/vendors/:vendor: the vendor a vendor screen works in. */
+export interface AdminVendorDetail {
+  id: string;
+  name: string;
+  slug: string;
+  location: string;
+  description: string;
+  logo_url: string;
+  banner_url: string;
+  active: boolean;
+  org_name: string;
+  role: AdminRole;
+}
+
+/** What org members edit on their vendor page. */
+export interface AdminVendorProfileInput {
+  location: string;
+  description: string;
+  logo_url: string;
+  banner_url: string;
+}
+
+/** The vendor the vendor screens work in (from /admin/me). */
 export interface AdminCurrentVendor extends AdminVendorRef {
   org_id: string;
   org_name: string;

@@ -170,3 +170,41 @@ func TestMasqueradeLimits(t *testing.T) {
 		t.Fatalf("new session acting: %+v", m.Acting)
 	}
 }
+
+func TestVendorProfile(t *testing.T) {
+	d, e := setup(t, false)
+	knitlab, baseLoom := vendorID(t, d, "knitlab"), vendorID(t, d, "base-loom")
+	owner := signIn(t, e, "owner@knitlab.co")
+	path := vendorPath(knitlab) + "/profile"
+
+	r := owner.Do(http.MethodPut, path, map[string]string{
+		"location": "Portland, OR", "description": "Knits.", "logo_url": "javascript:alert(1)", "banner_url": "http://plain.example/x.jpg",
+	})
+	testutil.Expect(t, r, http.StatusUnprocessableEntity)
+	if f := testutil.Fields(t, r); f["logo_url"] == "" || f["banner_url"] == "" {
+		t.Fatalf("fields = %v", f)
+	}
+	r = owner.Do(http.MethodPut, path, map[string]string{
+		"location": " Portland, OR ", "description": "Knits from Portland.", "logo_url": "/products/cap_stone.jpg", "banner_url": "",
+	})
+	testutil.Expect(t, r, http.StatusOK)
+	v := testutil.Decode[struct {
+		Location    string `json:"location"`
+		Description string `json:"description"`
+		LogoURL     string `json:"logo_url"`
+		BannerURL   string `json:"banner_url"`
+		Role        string `json:"role"`
+	}](t, r)
+	if v.Location != "Portland, OR" || v.Description != "Knits from Portland." || v.LogoURL != "/products/cap_stone.jpg" || v.BannerURL != "" || v.Role != "owner" {
+		t.Fatalf("saved = %+v", v)
+	}
+	// The store shows it.
+	page := testutil.Decode[struct {
+		Description string `json:"description"`
+	}](t, testutil.NewClient(t, e).Do(http.MethodGet, "/store/vendors/knitlab", nil))
+	if page.Description != "Knits from Portland." {
+		t.Fatalf("store page = %+v", page)
+	}
+	// Another org's vendor: 404.
+	testutil.Expect(t, owner.Do(http.MethodPut, vendorPath(baseLoom)+"/profile", map[string]string{"description": "x"}), http.StatusNotFound)
+}

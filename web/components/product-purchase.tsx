@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ShoppingBag, Truck } from "lucide-react";
@@ -38,7 +39,10 @@ export function ProductPurchase({ product }: { product: ProductDetail }) {
         <p className="font-body text-body-sm text-on-surface-variant">
           Category: <span className="text-on-surface">{product.categories.map((c) => c.name).join(", ")}</span>
           <span className="mx-1.5">·</span>
-          Sold by <span className="text-on-surface">{product.vendor.name}</span>
+          Sold by{" "}
+          <Link href={`/vendors/${product.vendor.slug}`} className="text-on-surface font-semibold underline underline-offset-2 hover:text-primary">
+            {product.vendor.name}
+          </Link>
         </p>
         <p className="font-mono text-headline-md font-medium tabular-nums">
           {money(product.price)}
