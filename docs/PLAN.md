@@ -5,12 +5,11 @@ Priority: customer storefront + checkout first; admin kept minimal. Built-in aut
 
 **Status (Dec 2026):** Milestones A and B are done, merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)),
 and checked item by item against the original requirements (see [Acceptance](#acceptance-check)).
-C1 (CI + hardening), C2–C5 (auth, customer accounts, catalog editing, platform admin) and C6 (deployment setup) are done
-on branches awaiting review. Going live needs a host, managed Postgres, SMTP and a domain — see [Waiting on a decision](#waiting-on-a-decision).
+C1–C6 are merged to `main` (PRs #3–#6). **In progress: Milestone D** — vendor pages, vendor switcher, super-admin
+masquerade ([spec](plans/D-vendor-pages-masquerade.md)). Going live still needs a host, managed Postgres, SMTP and a domain.
 
 ## Waiting on a decision
 - [ ] **Go live:** choose the host, managed Postgres, SMTP provider and domain; then follow [DEPLOY.md](DEPLOY.md).
-- [ ] **Pick the next milestone** (analytics, online payments, shipping rates).
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
@@ -117,6 +116,14 @@ Original requirements vs. what shipped (verified Dec 2026).
 
 Not done yet: an actual production deploy (needs accounts), analytics (see Next).
 
+## Milestone D — in progress ([spec](plans/D-vendor-pages-masquerade.md))
+- [ ] 1. Admin works inside one vendor (vendor switcher)
+- [ ] 2. Masquerade + audit log
+- [ ] 3. Platform-wide orders and products
+- [ ] 4. Vendor pages (`/vendors/[slug]`)
+- [ ] 5. Docs, full smoke test, PR
+- [ ] Phase 2: vendor subdomains · Phase 3: uploads (S3/MinIO)
+
 ## Known gaps / tech debt
 The C1 list is fixed (see [C1](#c1--ci--hardening)). Open:
 - [ ] Cancelling a vendor order does not give back the coupon use — waiting on the decision above.
@@ -132,6 +139,7 @@ Each needs approval before work starts.
 | ~~C4 — Vendor catalog editing~~ | Done | |
 | ~~C5 — Platform admin~~ | Done | |
 | ~~C6 — Deployment~~ | Done (setup); going live needs a host and accounts | See [DEPLOY.md](DEPLOY.md). |
+| **D — Vendor pages + masquerade** | In progress (phase 1); phase 2 subdomains, phase 3 S3/MinIO uploads | [Spec](plans/D-vendor-pages-masquerade.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments, shipping rates (shipping is free today).
 
