@@ -36,7 +36,7 @@ sequenceDiagram
         alt ok
             WK->>OB: status = done
         else error
-            WK->>OB: attempts++, run_at = now + backoff (5 s doubling, max 30 min); dead after 8
+            WK->>OB: attempts++, run_at = now + backoff (5 s doubling, max 30 min), dead after 8
         end
     end
 ```

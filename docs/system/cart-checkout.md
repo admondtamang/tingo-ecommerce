@@ -13,7 +13,7 @@ sequenceDiagram
     participant DB as Postgres
     participant C as cart.Calculate
     W->>H: POST /store/cart/items {variant_id, quantity}
-    H->>DB: BEGIN; find/create cart; lock; upsert item; version++
+    H->>DB: BEGIN, find/create cart, lock, upsert item, version++
     H->>DB: load lines (variant, product, vendor, stock), coupon
     H->>C: Input{lines, coupon, customer, now}
     C-->>H: Cart{items, vendors, totals, errors}
@@ -49,7 +49,7 @@ sequenceDiagram
     participant DB as Postgres
     W->>S: POST /store/checkout
     S->>S: normalize + validate (422 with field errors)
-    S->>DB: BEGIN; SELECT cart FOR UPDATE
+    S->>DB: BEGIN, SELECT cart FOR UPDATE
     S->>S: cart.Load + Calculate
     alt blocking errors
         S-->>W: 409 cart_invalid + fresh cart
@@ -62,7 +62,7 @@ sequenceDiagram
     S->>DB: UPDATE coupons SET used_count+1 WHERE used_count < max_uses
     S->>DB: INSERT orders, vendor_orders (one per vendor), order_items
     S->>DB: INSERT outbox (customer confirmation, vendor new-order)
-    S->>DB: DELETE cart; COMMIT
+    S->>DB: DELETE cart, COMMIT
     S-->>W: 201 Order (+ access_key for guests)
 ```
 

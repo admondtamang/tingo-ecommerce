@@ -136,7 +136,7 @@ sequenceDiagram
             R->>U: Rate (package per vendor)
         end
         U-->>R: prices (or error / timeout 5 s)
-        R->>H: rates; handler stores them on the cart
+        R->>H: rates, handler stores them on the cart
     end
     H->>C: Input{lines, coupon, customer, method, rates, vendor fees}
     C-->>H: Cart with shipping block + totals
@@ -156,11 +156,11 @@ flowchart TD
     S[Cart] --> A{Address complete?}
     A -- no --> X1[COD: fee shown<br/>UPS: address_needed]
     A -- yes --> C{UPS credentials set?}
-    C -- no --> X2[COD only; UPS omitted]
+    C -- no --> X2[COD only, UPS omitted]
     C -- yes --> V{Every vendor:<br/>ups_enabled and ship-from?}
-    V -- no --> X3[COD; UPS unavailable:<br/>vendor_cod_only / no_ship_from]
+    V -- no --> X3[COD, UPS unavailable:<br/>vendor_cod_only / no_ship_from]
     V -- yes --> Q[Get rates]
-    Q -- error --> X4[COD; UPS unavailable: ups_error]
+    Q -- error --> X4[COD, UPS unavailable: ups_error]
     Q -- ok --> X5[COD and UPS<br/>+ standard_package warnings]
 ```
 
@@ -173,7 +173,7 @@ sequenceDiagram
     participant DB as Postgres
     W->>S: POST /store/checkout {expected_total}
     S->>S: refresh UPS rates if stale (outside the transaction)
-    S->>DB: BEGIN; lock cart; Load + Calculate (with those rates)
+    S->>DB: BEGIN, lock cart, Load + Calculate (with those rates)
     S->>S: validate contact + address from cart (422 fields as today)
     alt chosen method unavailable / total != expected_total
         S-->>W: 409 shipping_unavailable / total_changed + fresh cart
@@ -182,7 +182,7 @@ sequenceDiagram
     S->>DB: INSERT orders (shipping_method, address snapshots, shipping_cents)
     S->>DB: INSERT vendor_orders (shipping_cents, shipping_detail)
     S->>DB: save address to address book if signed in and save_address
-    S->>DB: outbox; DELETE cart; COMMIT
+    S->>DB: outbox, DELETE cart, COMMIT
 ```
 
 `orders.shipping_cents` = Σ vendor `shipping_cents`. `vendor_orders.total_cents` = subtotal − discount + shipping;
