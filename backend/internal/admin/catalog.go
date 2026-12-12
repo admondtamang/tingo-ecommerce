@@ -19,8 +19,8 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-// Catalog editing for org members (owners and staff). Products belong to a
-// vendor of the caller's org. Stock edits are applied as deltas so units sold
+// Catalog editing for org members (owners and staff), one vendor at a time:
+// every product read or written belongs to the vendor in the path. Stock edits are applied as deltas so units sold
 // while the form was open are never overwritten; other fields use optimistic
 // locking on updated_at.
 
@@ -72,7 +72,6 @@ type variantInput struct {
 }
 
 type productInput struct {
-	VendorID       uuid.UUID      `json:"vendor_id"`
 	Title          string         `json:"title"`
 	Summary        string         `json:"summary"`
 	Description    string         `json:"description"`
@@ -115,9 +114,6 @@ func validImageURL(s string) bool {
 // form: variants.<i>.<field> for a size row.
 func (in *productInput) validate() map[string]string {
 	f := map[string]string{}
-	if in.VendorID == uuid.Nil {
-		f["vendor_id"] = "Choose a vendor."
-	}
 	switch {
 	case in.Title == "":
 		f["title"] = "Enter a title."
@@ -193,26 +189,10 @@ func (h *handler) listCategories(c echo.Context) error {
 	return c.JSON(http.StatusOK, rows)
 }
 
-func (h *handler) listVendors(c echo.Context) error {
-	rows, err := h.q.ListVendorsByOrg(c.Request().Context(), c.Get(ctxOrg).(uuid.UUID))
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
-}
-
 func (h *handler) listProducts(c echo.Context) error {
-	var vendor uuid.NullUUID
-	if v := c.QueryParam("vendor_id"); v != "" {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			return httpx.Validation(map[string]string{"vendor_id": "Invalid vendor."})
-		}
-		vendor = uuid.NullUUID{UUID: id, Valid: true}
-	}
 	rows, err := h.q.ListAdminProducts(c.Request().Context(), db.ListAdminProductsParams{
-		OrgID: c.Get(ctxOrg).(uuid.UUID), VendorID: vendor,
-		Status: optional(c.QueryParam("status")), Q: optional(c.QueryParam("q")),
+		VendorID: currentVendor(c).ID,
+		Status:   optional(c.QueryParam("status")), Q: optional(c.QueryParam("q")),
 	})
 	if err != nil {
 		return err
@@ -258,7 +238,7 @@ func (h *handler) getProduct(c echo.Context) error {
 		return err
 	}
 	ctx := c.Request().Context()
-	p, err := h.q.GetProductInOrg(ctx, db.GetProductInOrgParams{ID: id, OrgID: c.Get(ctxOrg).(uuid.UUID)})
+	p, err := h.q.GetProductForVendor(ctx, db.GetProductForVendorParams{ID: id, VendorID: currentVendor(c).ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.NotFound("Product not found.")
 	}
@@ -272,14 +252,8 @@ func (h *handler) getProduct(c echo.Context) error {
 	return c.JSON(http.StatusOK, f)
 }
 
-// checkRefs validates the vendor (must be in the org) and categories.
-func checkRefs(ctx context.Context, q *db.Queries, orgID uuid.UUID, in productInput) error {
-	if _, err := q.GetVendorInOrg(ctx, db.GetVendorInOrgParams{ID: in.VendorID, OrgID: orgID}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpx.Validation(map[string]string{"vendor_id": "Choose one of your vendors."})
-		}
-		return err
-	}
+// checkCategories validates the chosen categories.
+func checkCategories(ctx context.Context, q *db.Queries, in productInput) error {
 	if len(in.CategoryIDs) > 0 {
 		n, err := q.CountCategories(ctx, in.CategoryIDs)
 		if err != nil {
@@ -371,7 +345,7 @@ func (h *handler) createProduct(c echo.Context) error {
 		return httpx.Validation(f)
 	}
 	ctx := c.Request().Context()
-	orgID := c.Get(ctxOrg).(uuid.UUID)
+	vendorID := currentVendor(c).ID
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -379,7 +353,7 @@ func (h *handler) createProduct(c echo.Context) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := h.q.WithTx(tx)
-	if err := checkRefs(ctx, q, orgID, in); err != nil {
+	if err := checkCategories(ctx, q, in); err != nil {
 		return err
 	}
 	slug, err := uniqueSlug(ctx, in.Title, q.ProductSlugTaken)
@@ -387,7 +361,7 @@ func (h *handler) createProduct(c echo.Context) error {
 		return err
 	}
 	p, err := q.CreateProduct(ctx, db.CreateProductParams{
-		VendorID: in.VendorID, Title: in.Title, Slug: slug, Summary: in.Summary, Description: in.Description,
+		VendorID: vendorID, Title: in.Title, Slug: slug, Summary: in.Summary, Description: in.Description,
 		Color: in.Color, ImageUrl: in.ImageURL, Status: in.Status, CodEligible: true,
 		PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents, Attributes: []byte("{}"),
 	})
@@ -437,7 +411,7 @@ func (h *handler) updateProduct(c echo.Context) error {
 		return httpx.Validation(f)
 	}
 	ctx := c.Request().Context()
-	orgID := c.Get(ctxOrg).(uuid.UUID)
+	vendorID := currentVendor(c).ID
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -446,7 +420,7 @@ func (h *handler) updateProduct(c echo.Context) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := h.q.WithTx(tx)
 
-	cur, err := q.LockProductInOrg(ctx, db.LockProductInOrgParams{ID: id, OrgID: orgID})
+	cur, err := q.LockProductForVendor(ctx, db.LockProductForVendorParams{ID: id, VendorID: vendorID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.NotFound("Product not found.")
 	}
@@ -456,12 +430,12 @@ func (h *handler) updateProduct(c echo.Context) error {
 	if !cur.UpdatedAt.Equal(*in.UpdatedAt) {
 		return errProductChanged()
 	}
-	if err := checkRefs(ctx, q, orgID, in); err != nil {
+	if err := checkCategories(ctx, q, in); err != nil {
 		return err
 	}
 	p, err := q.UpdateProduct(ctx, db.UpdateProductParams{
 		ID: id, ExpectedUpdatedAt: cur.UpdatedAt,
-		VendorID: in.VendorID, Title: in.Title, Summary: in.Summary, Description: in.Description,
+		Title: in.Title, Summary: in.Summary, Description: in.Description,
 		Color: in.Color, ImageUrl: in.ImageURL, Status: in.Status,
 		PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents,
 	})
@@ -537,7 +511,7 @@ func (h *handler) archiveProduct(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	n, err := h.q.ArchiveProduct(c.Request().Context(), db.ArchiveProductParams{ID: id, OrgID: c.Get(ctxOrg).(uuid.UUID)})
+	n, err := h.q.ArchiveProduct(c.Request().Context(), db.ArchiveProductParams{ID: id, VendorID: currentVendor(c).ID})
 	if err != nil {
 		return err
 	}

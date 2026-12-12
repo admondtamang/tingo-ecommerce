@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type {
+  AdminAuditRow,
   AdminCategory,
   AdminCategoryInput,
   AdminCoupon,
@@ -16,7 +16,7 @@ import type {
 } from "@/lib/types";
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useAdmin, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, useActAs, useOnUnauthorized } from "./admin-shell";
 
 // ── Shared ───────────────────────────────────────────────────────────
 
@@ -139,9 +139,9 @@ function EditButton({ label, onClick }: { label: string; onClick: () => void }) 
 // ── Organizations ────────────────────────────────────────────────────
 
 export function OrgsView() {
-  const router = useRouter();
-  const { selectOrg } = useAdmin();
   const list = useList(adminApi.platform.orgs);
+  const vendors = useList(adminApi.platform.vendors);
+  const actAs = useActAs();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const save = useSave();
@@ -151,7 +151,7 @@ export function OrgsView() {
     if (await save.run(() => adminApi.platform.createOrg(name.trim()))) {
       setName("");
       setCreating(false);
-      // The org picker reads the session's orgs: a full load picks the new one up.
+      // Reload so every platform list (and the org choices in forms) picks it up.
       window.location.reload();
     }
   }
@@ -196,7 +196,10 @@ export function OrgsView() {
               </tr>
             }
           >
-            {list.rows.map((o: AdminOrganization) => (
+            {list.rows.map((o: AdminOrganization) => {
+              // Members live on the vendor screens: act as the org's first vendor.
+              const firstVendor = vendors.rows?.find((v) => v.org_id === o.id);
+              return (
               <tr key={o.id} className="border-t border-outline-variant">
                 <td className={td}>
                   <span className="font-semibold">{o.name}</span>
@@ -208,9 +211,11 @@ export function OrgsView() {
                   <button
                     type="button"
                     className={cls.btnSecondary}
+                    disabled={!firstVendor}
+                    title={firstVendor ? undefined : "Add a vendor first"}
                     onClick={() => {
-                      selectOrg(o.id);
-                      router.push("/admin/members");
+                      if (!firstVendor) return;
+                      actAs(firstVendor.id, "/admin/members").catch((err) => list.setFailure(errorMessage(err)));
                     }}
                   >
                     <Users className="size-[18px]" aria-hidden="true" />
@@ -218,7 +223,8 @@ export function OrgsView() {
                   </button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </Table>
         )}
       </div>
@@ -242,6 +248,7 @@ const blankVendor = (orgId = ""): AdminVendorInput => ({
 export function VendorsView() {
   const list = useList(adminApi.platform.vendors);
   const orgs = useList(adminApi.platform.orgs);
+  const actAs = useActAs();
   const [editing, setEditing] = useState<{ id?: string; v: AdminVendorInput; commission: string } | null>(null);
   const save = useSave();
 
@@ -361,7 +368,7 @@ export function VendorsView() {
                 <th className={`${th} text-right`}>Commission</th>
                 <th className={th}>Status</th>
                 <th className={th}>
-                  <span className="sr-only">Edit</span>
+                  <span className="sr-only">Actions</span>
                 </th>
               </tr>
             }
@@ -380,7 +387,16 @@ export function VendorsView() {
                 <td className={td}>
                   <Pill on={v.active} yes="Active" no="Inactive" />
                 </td>
-                <td className={`${td} text-right`}>
+                <td className={`${td} text-right whitespace-nowrap`}>
+                  <button
+                    type="button"
+                    className={cls.btnSecondary.replace("px-4 h-10", "px-3 h-9")}
+                    onClick={() => actAs(v.id).catch((err) => list.setFailure(errorMessage(err)))}
+                    title={`Use ${v.name}'s screens as its owner. Changes are logged.`}
+                  >
+                    <Eye className="size-[18px]" aria-hidden="true" />
+                    Act as
+                  </button>
                   <EditButton label={`Edit ${v.name}`} onClick={() => open(v)} />
                 </td>
               </tr>
@@ -734,6 +750,77 @@ export function CategoriesView() {
                   >
                     <Trash2 className="size-[18px]" aria-hidden="true" />
                   </button>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ── Audit log ────────────────────────────────────────────────────────
+
+const auditTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function auditAction(r: AdminAuditRow): string {
+  if (r.action === "act.start") return "Started acting";
+  if (r.action === "act.exit") return "Stopped acting";
+  return `${r.method} ${r.route.replace("/admin/vendors/:vendor", "") || "/"}`;
+}
+
+/** What super admins did while acting as a vendor (newest 200). */
+export function AuditView() {
+  const [vendor, setVendor] = useState("");
+  const vendors = useList(adminApi.platform.vendors);
+  const load = useCallback(() => adminApi.platform.audit(vendor || undefined), [vendor]);
+  const list = useList(load);
+  return (
+    <>
+      <AdminHeader title="Audit log" />
+      <div className="p-4 md:p-8 flex flex-col gap-6">
+        <p className="font-body text-body-md text-on-surface-variant max-w-2xl">
+          Every time a super admin acts as a vendor: when it starts and ends, and each change made meanwhile, including
+          ones that were refused.
+        </p>
+        <div className="max-w-xs">
+          <SelectField id="audit-vendor" label="Vendor" value={vendor} onChange={setVendor}>
+            <option value="">All vendors</option>
+            {vendors.rows?.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+        {list.failure && <Notice>{list.failure}</Notice>}
+        {list.rows === null ? (
+          !list.failure && <Loading />
+        ) : (
+          <Table
+            empty={list.rows.length === 0}
+            head={
+              <tr>
+                <th className={th}>When</th>
+                <th className={th}>Who</th>
+                <th className={th}>Vendor</th>
+                <th className={th}>Action</th>
+                <th className={`${th} text-right`}>Result</th>
+              </tr>
+            }
+          >
+            {list.rows.map((r) => (
+              <tr key={r.id} className="border-t border-outline-variant">
+                <td className={`${td} whitespace-nowrap tabular-nums`}>{auditTime.format(new Date(r.created_at))}</td>
+                <td className={`${td} text-body-sm`}>{r.actor_email}</td>
+                <td className={td}>{r.vendor_name || "—"}</td>
+                <td className={td}>
+                  <span className={r.action === "request" ? "font-mono text-body-sm" : "font-semibold"}>{auditAction(r)}</span>
+                  {r.action === "request" && <span className="block text-body-sm text-on-surface-variant break-all">{r.path}</span>}
+                </td>
+                <td className={`${td} text-right`}>
+                  {r.action === "request" ? <Pill on={r.status < 400} yes={String(r.status)} no={String(r.status)} /> : "—"}
                 </td>
               </tr>
             ))}

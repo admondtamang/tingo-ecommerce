@@ -1,6 +1,7 @@
 # TINGO
 
-Multi-vendor apparel store with Cash on Delivery checkout, plus a minimal org-scoped admin.
+Multi-vendor apparel marketplace with Cash on Delivery checkout, a page per vendor (`/vendors/[slug]`), and an admin where
+organization members switch between their vendors and super admins can act as any vendor (audited).
 
 | Part | Stack |
 |---|---|

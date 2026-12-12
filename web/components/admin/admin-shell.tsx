@@ -3,19 +3,24 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Building2, ExternalLink, LogOut, Package, ReceiptText, Store, Tags, TicketPercent, Users } from "lucide-react";
+import { Building2, ExternalLink, LogOut, Package, ReceiptText, ScrollText, Store, Tags, TicketPercent, Users } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
-import type { AdminMe, AdminOrgRef } from "@/lib/types";
+import type { AdminCurrentVendor, AdminMe } from "@/lib/types";
 import { Notice } from "../ui";
 
-const ORG_KEY = "tingo.adminOrg";
+const VENDOR_KEY = "tingo.adminVendor";
 
 interface AdminContextValue {
   me: AdminMe;
-  /** null only for a super admin when no organization exists yet. */
-  org: AdminOrgRef | null;
-  /** Switch the selected organization (super admins: any). */
-  selectOrg: (id: string) => void;
+  /** The vendor the vendor screens work in; null when the user has none. */
+  vendor: AdminCurrentVendor | null;
+  /** Switch to another of the user's vendors. */
+  selectVendor: (id: string) => void;
+}
+
+/** Every vendor the user can open, flattened from their organizations. */
+function vendorsOf(me: AdminMe): AdminCurrentVendor[] {
+  return me.orgs.flatMap((o) => o.vendors.map((v) => ({ ...v, org_id: o.id, org_name: o.name, role: o.role })));
 }
 
 const AdminContext = createContext<AdminContextValue | null>(null);
@@ -26,17 +31,28 @@ export function useAdmin() {
   return ctx;
 }
 
-/** The selected organization. Org pages only render when there is one. */
-export function useOrg(): AdminOrgRef {
-  const { org } = useAdmin();
-  if (!org) throw new Error("useOrg needs a selected organization");
-  return org;
+/** The selected vendor. Vendor pages only render when there is one. */
+export function useVendor(): AdminCurrentVendor {
+  const { vendor } = useAdmin();
+  if (!vendor) throw new Error("useVendor needs a selected vendor");
+  return vendor;
 }
 
 /** Owners and super admins manage members; staff can only see them. */
 export function useCanManageMembers() {
-  const { org } = useAdmin();
-  return org?.role === "owner" || org?.role === "super_admin";
+  const { vendor } = useAdmin();
+  return vendor?.role === "owner" || vendor?.role === "super_admin";
+}
+
+/**
+ * Super admins: start acting as a vendor, then load the vendor screens fresh
+ * (a full load, so every view reads the new session state).
+ */
+export function useActAs() {
+  return useCallback(async (vendorId: string, then = "/admin/orders") => {
+    await adminApi.platform.actAs(vendorId);
+    window.location.assign(new URL(then, window.location.origin).href);
+  }, []);
 }
 
 /** Call from admin data loaders: sends the user to sign in when the session has ended. */
@@ -54,18 +70,59 @@ export function useOnUnauthorized() {
   );
 }
 
-const orgNav = [
+const vendorNav = [
   { href: "/admin/orders", label: "Orders", icon: ReceiptText },
   { href: "/admin/products", label: "Products", icon: Package },
+  { href: "/admin/store-page", label: "Store page", icon: Store },
   { href: "/admin/members", label: "Members", icon: Users },
 ];
 
 const platformNav = [
+  { href: "/admin/platform/orders", label: "All orders", icon: ReceiptText },
+  { href: "/admin/platform/products", label: "All products", icon: Package },
   { href: "/admin/platform/orgs", label: "Organizations", icon: Building2 },
   { href: "/admin/platform/vendors", label: "Vendors", icon: Store },
   { href: "/admin/platform/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/admin/platform/categories", label: "Categories", icon: Tags },
+  { href: "/admin/platform/audit", label: "Audit log", icon: ScrollText },
 ];
+
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** Shown on every screen while a super admin acts as a vendor. */
+function ActingBanner({ vendor, org, expiresAt }: { vendor: string; org: string; expiresAt: string }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  async function exit() {
+    setBusy(true);
+    try {
+      await adminApi.exitActing();
+      window.location.assign(new URL("/admin/platform/vendors", window.location.origin).href);
+    } catch (err) {
+      setFailure(errorMessage(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <div role="status" className="sticky top-0 z-20 bg-acting text-on-acting">
+      <div className="flex flex-wrap md:flex-nowrap items-center gap-x-4 gap-y-2 px-4 md:px-6 py-2 md:py-0 md:h-12 font-body text-body-md">
+        <p className="min-w-0 flex-1 md:truncate">
+          Acting as <strong className="font-semibold">{vendor}</strong> <span className="opacity-80">({org})</span>
+          <span className="opacity-80"> · changes are logged · ends {timeFmt.format(new Date(expiresAt))}</span>
+        </p>
+        {failure && <p className="font-semibold">{failure}</p>}
+        <button
+          type="button"
+          onClick={exit}
+          disabled={busy}
+          className="inline-flex items-center h-9 px-4 rounded-lg bg-on-acting text-acting font-body text-label-lg font-semibold disabled:opacity-60"
+        >
+          {busy ? "Exiting…" : "Exit vendor view"}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function AdminLogo() {
   return (
@@ -84,7 +141,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const onUnauthorized = useOnUnauthorized();
   const [me, setMe] = useState<AdminMe | null>(null);
-  const [orgId, setOrgId] = useState<string | null>(null);
+  const [vendorId, setVendorId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [noAccess, setNoAccess] = useState(false);
 
@@ -94,9 +151,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       .me()
       .then((m) => {
         if (!alive) return;
-        const saved = localStorage.getItem(ORG_KEY);
+        const saved = localStorage.getItem(VENDOR_KEY);
+        const vs = vendorsOf(m);
         setMe(m);
-        setOrgId(m.orgs.find((o) => o.id === saved)?.id ?? m.orgs[0]?.id ?? null);
+        setVendorId(vs.find((v) => v.id === saved)?.id ?? vs[0]?.id ?? null);
       })
       .catch((err) => {
         if (!alive || onUnauthorized(err)) return;
@@ -114,11 +172,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     window.location.assign(new URL("/admin/login", window.location.origin).href);
   }
 
-  function chooseOrg(id: string) {
-    localStorage.setItem(ORG_KEY, id);
-    setOrgId(id);
-    // A detail page belongs to the previous org: go back to its list.
-    const list = orgNav.find((n) => pathname.startsWith(n.href + "/"));
+  function chooseVendor(id: string) {
+    localStorage.setItem(VENDOR_KEY, id);
+    setVendorId(id);
+    // A detail page belongs to the previous vendor: go back to its list.
+    const list = vendorNav.find((n) => pathname.startsWith(n.href + "/"));
     if (list) router.push(list.href);
   }
 
@@ -147,19 +205,35 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </main>
     );
   }
-  const org = me?.orgs.find((o) => o.id === orgId);
   if (!me) {
     return <main className="flex-1 grid place-items-center p-8 text-on-surface-variant font-body">Loading…</main>;
   }
-  if (!org && !me.is_super_admin) {
+  const vendors = vendorsOf(me);
+  const vendor = vendors.find((v) => v.id === vendorId) ?? null;
+  const acting = me.acting;
+  const onPlatform = pathname.startsWith("/admin/platform");
+  // A super admin works on the platform screens, and on vendor screens only
+  // while acting (then the platform screens are closed until they exit).
+  const redirectTo = me.is_super_admin
+    ? acting && onPlatform
+      ? "/admin/orders"
+      : !acting && !onPlatform
+        ? "/admin/platform/orders"
+        : null
+    : null;
+  if (redirectTo) {
+    return <Redirect to={redirectTo} />;
+  }
+  if (!vendor && !me.is_super_admin) {
     return (
       <main className="flex-1 grid place-items-center p-8">
-        <Notice tone="info">Your account is not part of any organization yet.</Notice>
+        <Notice tone="info">
+          {me.orgs.length ? "Your organization has no vendors yet. Ask TINGO to add one." : "Your account is not part of any organization yet."}
+        </Notice>
       </main>
     );
   }
-  const onPlatform = pathname.startsWith("/admin/platform");
-  const navLink = ({ href, label, icon: Icon }: (typeof orgNav)[number]) => {
+  const navLink = ({ href, label, icon: Icon }: (typeof vendorNav)[number]) => {
     const active = pathname.startsWith(href);
     return (
       <Link
@@ -177,36 +251,49 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AdminContext.Provider value={{ me, org: org ?? null, selectOrg: chooseOrg }}>
+    <AdminContext.Provider value={{ me, vendor, selectVendor: chooseVendor }}>
+      {acting && <ActingBanner vendor={acting.vendor_name} org={acting.org_name} expiresAt={acting.expires_at} />}
       <div className="flex-1 flex flex-col md:flex-row min-h-screen">
-        <aside className="md:w-60 md:shrink-0 md:h-screen md:sticky md:top-0 border-b md:border-b-0 md:border-r border-outline-variant bg-surface-container-lowest flex flex-col">
+        <aside className={`md:w-60 md:shrink-0 md:sticky ${acting ? "md:top-12 md:h-[calc(100vh-3rem)]" : "md:top-0 md:h-screen"} border-b md:border-b-0 md:border-r border-outline-variant bg-surface-container-lowest flex flex-col`}>
           <div className="px-6 py-5">
             <AdminLogo />
           </div>
-          {org && me.orgs.length > 1 ? (
+          {vendor && vendors.length > 1 ? (
             <div className="px-4 pb-3">
-              <label htmlFor="org" className="block mb-1 px-2 font-body text-label-sm text-on-surface-variant">
-                Organization
+              <label htmlFor="vendor" className="block mb-1 px-2 font-body text-label-sm text-on-surface-variant">
+                Vendor
               </label>
               <select
-                id="org"
-                value={org.id}
-                onChange={(e) => chooseOrg(e.target.value)}
+                id="vendor"
+                value={vendor.id}
+                onChange={(e) => chooseVendor(e.target.value)}
                 className="w-full h-10 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 font-body text-body-md"
               >
-                {me.orgs.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
+                {me.orgs
+                  .filter((o) => o.vendors.length > 0)
+                  .map((o) => (
+                    <optgroup key={o.id} label={o.name}>
+                      {o.vendors.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                          {v.active ? "" : " (inactive)"}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
               </select>
             </div>
           ) : (
-            org && <p className="px-6 pb-3 font-body text-body-sm text-on-surface-variant">{org.name}</p>
+            vendor && (
+              <p className="px-6 pb-3 font-body text-body-sm text-on-surface-variant">
+                <span className="block font-semibold text-on-surface">{vendor.name}</span>
+                {vendor.org_name}
+              </p>
+            )
           )}
           <nav className="px-4 flex md:flex-col gap-1 overflow-x-auto no-scrollbar" aria-label="Admin">
-            {org && orgNav.map(navLink)}
-            {me.is_super_admin && (
+            {vendor && vendorNav.map(navLink)}
+            {me.is_super_admin && !acting && (
               <>
                 <p className="hidden md:block px-3 pt-4 pb-1 font-body text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">
                   Platform
@@ -236,23 +323,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
         <main className="flex-1 min-w-0 bg-surface">
-          {org || onPlatform ? (
-            children
-          ) : (
-            <div className="p-8">
-              <Notice tone="info">
-                No organization exists yet.{" "}
-                <Link href="/admin/platform/orgs" className="underline font-semibold">
-                  Create one
-                </Link>
-                .
-              </Notice>
-            </div>
-          )}
+          {children}
         </main>
       </div>
     </AdminContext.Provider>
   );
+}
+
+function Redirect({ to }: { to: string }) {
+  const router = useRouter();
+  useEffect(() => router.replace(to), [router, to]);
+  return <main className="flex-1 grid place-items-center p-8 text-on-surface-variant font-body">Loading…</main>;
 }
 
 export function AdminHeader({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {

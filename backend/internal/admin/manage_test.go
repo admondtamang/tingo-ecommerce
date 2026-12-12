@@ -20,20 +20,6 @@ func signIn(t *testing.T, e *echo.Echo, email string) *testutil.Client {
 	return c
 }
 
-func vendorID(t *testing.T, e *echo.Echo, c *testutil.Client, org uuid.UUID, name string) uuid.UUID {
-	t.Helper()
-	for _, v := range testutil.Decode[[]struct {
-		ID   uuid.UUID `json:"id"`
-		Name string    `json:"name"`
-	}](t, c.Do(http.MethodGet, "/admin/orgs/"+org.String()+"/vendors", nil)) {
-		if v.Name == name {
-			return v.ID
-		}
-	}
-	t.Fatalf("vendor %s not found", name)
-	return uuid.Nil
-}
-
 type productForm struct {
 	ID        uuid.UUID `json:"id"`
 	Slug      string    `json:"slug"`
@@ -50,10 +36,9 @@ type productForm struct {
 
 func TestCatalogEditing(t *testing.T) {
 	d, e := setup(t, false)
-	northwind, baseLoom := orgID(t, d, "northwind"), orgID(t, d, "base-loom")
+	knitlab, northline, baseLoom := vendorID(t, d, "knitlab"), vendorID(t, d, "northline"), vendorID(t, d, "base-loom")
 	owner := signIn(t, e, "owner@knitlab.co")
-	knitlab := vendorID(t, e, owner, northwind, "KnitLab Studio")
-	base := "/admin/orgs/" + northwind.String() + "/products"
+	base := vendorPath(knitlab) + "/products"
 
 	cats := testutil.Decode[[]struct {
 		ID   uuid.UUID `json:"id"`
@@ -68,7 +53,7 @@ func TestCatalogEditing(t *testing.T) {
 
 	// Validation names fields, including per-size rows.
 	r := owner.Do(http.MethodPost, base, map[string]any{
-		"vendor_id": knitlab, "title": "", "status": "active", "price_cents": 0, "image_url": "javascript:alert(1)",
+		"title": "", "status": "active", "price_cents": 0, "image_url": "javascript:alert(1)",
 		"variants": []map[string]any{{"size": "M", "sku": "bad sku", "stock": -1}, {"size": "m", "sku": "OK-1", "stock": 1}},
 	})
 	testutil.Expect(t, r, http.StatusUnprocessableEntity)
@@ -78,21 +63,21 @@ func TestCatalogEditing(t *testing.T) {
 			t.Errorf("missing field error %q in %v", k, f)
 		}
 	}
-	// Another org's vendor is refused.
-	baseLoomVendor := uuid.Nil
-	_ = d.Pool.QueryRow(context.Background(), "SELECT id FROM vendors WHERE org_id = $1", baseLoom).Scan(&baseLoomVendor)
-	r = owner.Do(http.MethodPost, base, map[string]any{
-		"vendor_id": baseLoomVendor, "title": "Sneaky", "status": "draft", "price_cents": 1000,
+	// A product is created for the vendor in the path; a vendor_id in the body is ignored.
+	r = owner.Do(http.MethodPost, vendorPath(northline)+"/products", map[string]any{
+		"vendor_id": baseLoom, "title": "Sneaky", "status": "draft", "price_cents": 1000,
 		"variants": []map[string]any{{"size": "M", "sku": "SNEAKY-M", "stock": 1}},
 	})
-	testutil.Expect(t, r, http.StatusUnprocessableEntity)
-	if testutil.Fields(t, r)["vendor_id"] == "" {
-		t.Fatalf("other org's vendor accepted: %s", r.Body)
+	testutil.Expect(t, r, http.StatusCreated)
+	var sneakyVendor uuid.UUID
+	_ = d.Pool.QueryRow(context.Background(), "SELECT vendor_id FROM products WHERE slug = 'sneaky'").Scan(&sneakyVendor)
+	if sneakyVendor != northline {
+		t.Fatalf("product went to vendor %s, want northline", sneakyVendor)
 	}
 
 	// Create an active product: it is on the store right away.
 	r = owner.Do(http.MethodPost, base, map[string]any{
-		"vendor_id": knitlab, "title": "Merino Rib Beanie", "summary": "Soft rib knit.", "color": "Rust",
+		"title": "Merino Rib Beanie", "summary": "Soft rib knit.", "color": "Rust",
 		"image_url": "/products/cap_stone.jpg", "status": "active", "price_cents": 3200, "compare_at_cents": 4000,
 		"category_ids": []uuid.UUID{tops},
 		"variants":     []map[string]any{{"size": "One size", "sku": "kl-bn-rst-os", "stock": 5}},
@@ -107,7 +92,7 @@ func TestCatalogEditing(t *testing.T) {
 
 	// Same title again gets its own slug; a used SKU is refused on its row.
 	r = owner.Do(http.MethodPost, base, map[string]any{
-		"vendor_id": knitlab, "title": "Merino Rib Beanie", "status": "draft", "price_cents": 3200,
+		"title": "Merino Rib Beanie", "status": "draft", "price_cents": 3200,
 		"variants": []map[string]any{{"size": "S", "sku": "NEW-S", "stock": 1}, {"size": "M", "sku": "KL-BN-RST-OS", "stock": 1}},
 	})
 	testutil.Expect(t, r, http.StatusUnprocessableEntity)
@@ -115,7 +100,7 @@ func TestCatalogEditing(t *testing.T) {
 		t.Fatalf("duplicate SKU: %s", r.Body)
 	}
 	r = owner.Do(http.MethodPost, base, map[string]any{
-		"vendor_id": knitlab, "title": "Merino Rib Beanie", "status": "draft", "price_cents": 3200,
+		"title": "Merino Rib Beanie", "status": "draft", "price_cents": 3200,
 		"variants": []map[string]any{{"size": "S", "sku": "NEW-S", "stock": 1}},
 	})
 	testutil.Expect(t, r, http.StatusCreated)
@@ -130,7 +115,7 @@ func TestCatalogEditing(t *testing.T) {
 	}
 	update := func(updatedAt time.Time, stock, was int32, title string) testutil.Resp {
 		return owner.Do(http.MethodPut, base+"/"+p.ID.String(), map[string]any{
-			"vendor_id": knitlab, "title": title, "image_url": "/products/cap_stone.jpg", "status": "active",
+			"title": title, "image_url": "/products/cap_stone.jpg", "status": "active",
 			"price_cents": 3000, "category_ids": []uuid.UUID{}, "updated_at": updatedAt,
 			"variants": []map[string]any{
 				{"size": "One size", "sku": "KL-BN-RST-OS", "stock": stock, "stock_was": was},
@@ -163,10 +148,17 @@ func TestCatalogEditing(t *testing.T) {
 	testutil.Expect(t, owner.Do(http.MethodDelete, base+"/"+p.ID.String(), nil), http.StatusNoContent)
 	testutil.Expect(t, anon.Do(http.MethodGet, "/store/products/merino-rib-beanie", nil), http.StatusNotFound)
 
-	// Another org cannot read or touch it.
+	// Another vendor's screen cannot read or touch it, even in the same org.
+	other := vendorPath(northline) + "/products/" + p.ID.String()
+	testutil.Expect(t, owner.Do(http.MethodGet, other, nil), http.StatusNotFound)
+	testutil.Expect(t, owner.Do(http.MethodPut, other, map[string]any{
+		"title": "Hijack", "status": "draft", "price_cents": 100, "updated_at": saved.UpdatedAt,
+		"variants": []map[string]any{{"size": "One size", "sku": "KL-BN-RST-OS", "stock": 0}},
+	}), http.StatusNotFound)
+	testutil.Expect(t, owner.Do(http.MethodDelete, other, nil), http.StatusNotFound)
 	super := signIn(t, e, "admin@tingo.store")
-	testutil.Expect(t, super.Do(http.MethodGet, "/admin/orgs/"+baseLoom.String()+"/products/"+p.ID.String(), nil), http.StatusNotFound)
-	testutil.Expect(t, super.Do(http.MethodDelete, "/admin/orgs/"+baseLoom.String()+"/products/"+p.ID.String(), nil), http.StatusNotFound)
+	testutil.Expect(t, super.Do(http.MethodGet, vendorPath(baseLoom)+"/products/"+p.ID.String(), nil), http.StatusNotFound)
+	testutil.Expect(t, super.Do(http.MethodDelete, vendorPath(baseLoom)+"/products/"+p.ID.String(), nil), http.StatusNotFound)
 }
 
 type member struct {
@@ -179,7 +171,7 @@ type member struct {
 func TestMembers(t *testing.T) {
 	d, e := setup(t, false)
 	northwind := orgID(t, d, "northwind")
-	path := "/admin/orgs/" + northwind.String() + "/members"
+	path := vendorPath(vendorID(t, d, "knitlab")) + "/members"
 	owner := signIn(t, e, "owner@knitlab.co")
 
 	r := owner.Do(http.MethodPost, path, map[string]string{"email": "sam@knitlab.co", "name": "Sam", "role": "staff"})
@@ -202,7 +194,7 @@ func TestMembers(t *testing.T) {
 	}
 	staff := testutil.NewClient(t, e)
 	testutil.Expect(t, staff.Do(http.MethodPost, "/auth/password/reset", map[string]string{"token": raw, "password": "staff-password-1"}), http.StatusOK)
-	testutil.Expect(t, staff.Do(http.MethodGet, "/admin/orgs/"+northwind.String()+"/orders", nil), http.StatusOK)
+	testutil.Expect(t, staff.Do(http.MethodGet, vendorPath(vendorID(t, d, "northline"))+"/orders", nil), http.StatusOK)
 	testutil.Expect(t, staff.Do(http.MethodGet, path, nil), http.StatusOK)
 	testutil.Expect(t, staff.Do(http.MethodPost, path, map[string]string{"email": "x@knitlab.co", "role": "owner"}), http.StatusForbidden)
 	testutil.Expect(t, staff.Do(http.MethodGet, "/admin/platform/orgs", nil), http.StatusNotFound)

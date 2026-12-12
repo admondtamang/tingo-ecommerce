@@ -56,7 +56,7 @@ WHERE o.user_id = $1
 ORDER BY o.created_at DESC
 LIMIT 50;
 
--- ── Org admin: vendor orders ───────────────────────────────────────
+-- ── Vendor admin: one vendor's orders ─────────────────────────────
 
 -- name: ListAdminVendorOrders :many
 SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
@@ -66,7 +66,7 @@ SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
-WHERE v.org_id = @org_id
+WHERE vo.vendor_id = @vendor_id
   AND (sqlc.narg(status)::text IS NULL OR vo.status = sqlc.narg(status))
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
@@ -78,15 +78,13 @@ LIMIT @lim OFFSET @off;
 -- name: CountAdminVendorOrdersByStatus :many
 SELECT vo.status, count(*)::int AS n
 FROM vendor_orders vo
-JOIN vendors v ON v.id = vo.vendor_id
-WHERE v.org_id = $1
+WHERE vo.vendor_id = $1
 GROUP BY vo.status;
 
--- name: LockVendorOrderInOrg :one
-SELECT vo.* FROM vendor_orders vo
-JOIN vendors v ON v.id = vo.vendor_id
-WHERE vo.id = @id AND v.org_id = @org_id
-FOR UPDATE OF vo;
+-- name: LockVendorOrderForVendor :one
+SELECT * FROM vendor_orders
+WHERE id = @id AND vendor_id = @vendor_id
+FOR UPDATE;
 
 -- name: GetAdminVendorOrder :one
 SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.note, o.coupon_code,
@@ -94,7 +92,7 @@ SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
-WHERE vo.id = @id AND v.org_id = @org_id;
+WHERE vo.id = @id AND vo.vendor_id = @vendor_id;
 
 -- name: ListVendorOrderItems :many
 SELECT * FROM order_items WHERE vendor_order_id = $1 ORDER BY title, size;
@@ -110,3 +108,28 @@ UPDATE product_variants SET stock = stock + @qty::int WHERE id = @id;
 SELECT variant_id, quantity FROM order_items
 WHERE vendor_order_id = $1 AND variant_id IS NOT NULL
 ORDER BY variant_id;
+
+-- ── Platform: every vendor's orders (read-only) ───────────────────
+
+-- name: ListPlatformVendorOrders :many
+SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
+       o.number, o.customer_name, o.email, o.phone,
+       v.id AS vendor_id, v.name AS vendor_name,
+       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.vendor_order_id = vo.id)::int AS item_count
+FROM vendor_orders vo
+JOIN orders o ON o.id = vo.order_id
+JOIN vendors v ON v.id = vo.vendor_id
+WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id))
+  AND (sqlc.narg(status)::text IS NULL OR vo.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL
+       OR o.number ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.email ILIKE '%' || sqlc.narg(q) || '%')
+ORDER BY vo.created_at DESC
+LIMIT @lim OFFSET @off;
+
+-- name: CountPlatformVendorOrdersByStatus :many
+SELECT status, count(*)::int AS n
+FROM vendor_orders
+WHERE sqlc.narg(vendor_id)::uuid IS NULL OR vendor_id = sqlc.narg(vendor_id)
+GROUP BY status;

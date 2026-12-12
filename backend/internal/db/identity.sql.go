@@ -12,6 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearSessionActing = `-- name: ClearSessionActing :exec
+UPDATE sessions SET acting_vendor_id = NULL, acting_started_at = NULL WHERE token_hash = $1
+`
+
+func (q *Queries) ClearSessionActing(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.Exec(ctx, clearSessionActing, tokenHash)
+	return err
+}
+
 const createPasswordToken = `-- name: CreatePasswordToken :exec
 
 INSERT INTO password_tokens (token_hash, user_id, purpose, expires_at) VALUES ($1, $2, $3, $4)
@@ -208,15 +217,18 @@ func (q *Queries) GetOrganization(ctx context.Context, id uuid.UUID) (Organizati
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
-SELECT u.id, u.email, u.name, u.is_super_admin, u.created_at, u.password_hash, u.failed_logins, u.locked_until, s.expires_at AS session_expires_at
+SELECT u.id, u.email, u.name, u.is_super_admin, u.created_at, u.password_hash, u.failed_logins, u.locked_until, s.expires_at AS session_expires_at,
+       s.acting_vendor_id, s.acting_started_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1 AND s.expires_at > now()
 `
 
 type GetSessionUserRow struct {
-	User             User      `json:"user"`
-	SessionExpiresAt time.Time `json:"session_expires_at"`
+	User             User          `json:"user"`
+	SessionExpiresAt time.Time     `json:"session_expires_at"`
+	ActingVendorID   uuid.NullUUID `json:"acting_vendor_id"`
+	ActingStartedAt  *time.Time    `json:"acting_started_at"`
 }
 
 // The signed-in user for a session token, if the session is still valid.
@@ -233,6 +245,8 @@ func (q *Queries) GetSessionUser(ctx context.Context, tokenHash []byte) (GetSess
 		&i.User.FailedLogins,
 		&i.User.LockedUntil,
 		&i.SessionExpiresAt,
+		&i.ActingVendorID,
+		&i.ActingStartedAt,
 	)
 	return i, err
 }
@@ -404,6 +418,21 @@ UPDATE password_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NUL
 
 func (q *Queries) RevokePasswordTokens(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokePasswordTokens, userID)
+	return err
+}
+
+const setSessionActing = `-- name: SetSessionActing :exec
+UPDATE sessions SET acting_vendor_id = $1, acting_started_at = $2 WHERE token_hash = $3
+`
+
+type SetSessionActingParams struct {
+	VendorID  uuid.NullUUID `json:"vendor_id"`
+	StartedAt *time.Time    `json:"started_at"`
+	TokenHash []byte        `json:"token_hash"`
+}
+
+func (q *Queries) SetSessionActing(ctx context.Context, arg SetSessionActingParams) error {
+	_, err := q.db.Exec(ctx, setSessionActing, arg.VendorID, arg.StartedAt, arg.TokenHash)
 	return err
 }
 

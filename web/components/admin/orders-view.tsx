@@ -5,14 +5,49 @@ import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
-import type { AdminOrderList, VendorOrderStatus } from "@/lib/types";
+import type { AdminOrderList, AdminOrderRow, VendorOrderStatus } from "@/lib/types";
 import { Notice } from "../ui";
-import { AdminHeader, StatusBadge, statusLabel, useOrg, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, statusLabel, useActAs, useVendor, useOnUnauthorized } from "./admin-shell";
+import { VendorFilter } from "./vendor-filter";
 
 const tabs: (VendorOrderStatus | "all")[] = ["all", "pending", "out_for_delivery", "collected", "cancelled"];
 
+/** One vendor's orders. */
 export function OrdersView() {
-  const org = useOrg();
+  const vendor = useVendor();
+  return <OrdersScreen vendorId={vendor.id} />;
+}
+
+/** Super admins: every vendor's orders, read-only. Opening one acts as its vendor. */
+export function PlatformOrdersView() {
+  return <OrdersScreen />;
+}
+
+/** Opens an order: a link on vendor screens, "act as its vendor" on the platform list. */
+function OrderLink({ order, platform, className, children }: { order: AdminOrderRow; platform: boolean; className: string; children: React.ReactNode }) {
+  const actAs = useActAs();
+  if (!platform) {
+    return (
+      <Link href={`/admin/orders/${order.id}`} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => actAs(order.vendor_id, `/admin/orders/${order.id}`)}
+      title={`Open as ${order.vendor_name} (logged)`}
+      className={`${className} text-left`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function OrdersScreen({ vendorId }: { vendorId?: string }) {
+  const platform = !vendorId;
+  const [vendorFilter, setVendorFilter] = useState("");
   const onUnauthorized = useOnUnauthorized();
   const [status, setStatus] = useState<VendorOrderStatus | "all">("all");
   const [search, setSearch] = useState("");
@@ -28,8 +63,8 @@ export function OrdersView() {
 
   useEffect(() => {
     let alive = true;
-    adminApi
-      .orders(org.id, { status: status === "all" ? undefined : status, q: q || undefined })
+    const opts = { status: status === "all" ? undefined : status, q: q || undefined };
+    (vendorId ? adminApi.orders(vendorId, opts) : adminApi.platform.orders({ ...opts, vendor_id: vendorFilter || undefined }))
       .then((d) => {
         if (!alive) return;
         setData(d);
@@ -39,17 +74,17 @@ export function OrdersView() {
     return () => {
       alive = false;
     };
-  }, [org.id, status, q, onUnauthorized]);
+  }, [vendorId, vendorFilter, status, q, onUnauthorized]);
 
   return (
     <>
-      <AdminHeader title="Orders">
+      <AdminHeader title={platform ? "All orders" : "Orders"}>
         <span className="hidden sm:inline-flex rounded-lg border border-outline-variant px-3 h-8 items-center font-body text-label-md">
           Cash on Delivery only
         </span>
       </AdminHeader>
       <div className="p-4 md:p-8 flex flex-col gap-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className={`flex flex-col ${platform ? "" : "lg:flex-row lg:items-center"} justify-between gap-3`}>
           <div className="flex gap-2 overflow-x-auto no-scrollbar" role="tablist" aria-label="Filter by status">
             {tabs.map((t) => (
               <button
@@ -66,6 +101,8 @@ export function OrdersView() {
               </button>
             ))}
           </div>
+          <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+          {platform && <VendorFilter value={vendorFilter} onChange={setVendorFilter} />}
           <label className="relative lg:w-72">
             <span className="sr-only">Search orders</span>
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-on-surface-variant" aria-hidden="true" />
@@ -77,7 +114,11 @@ export function OrdersView() {
               className="w-full h-10 rounded-lg border border-outline-variant bg-surface-container-lowest pl-9 pr-3 font-body text-body-md focus:outline-none focus:border-primary"
             />
           </label>
+          </div>
         </div>
+        {platform && (
+          <p className="-mt-2 font-body text-body-sm text-on-surface-variant">Read-only. Opening an order acts as its vendor; changes are logged.</p>
+        )}
 
         {failure && <Notice>{failure}</Notice>}
 
@@ -91,9 +132,10 @@ export function OrdersView() {
           )}
           {data?.orders.map((o) => (
             <li key={o.id}>
-              <Link
-                href={`/admin/orders/${o.id}`}
-                className="block rounded-xl border border-outline-variant bg-surface-container-lowest p-4 font-body text-body-md hover:border-primary"
+              <OrderLink
+                order={o}
+                platform={platform}
+                className="block w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-4 font-body text-body-md hover:border-primary"
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="font-mono text-mono-md text-primary">#{o.number}</span>
@@ -108,7 +150,7 @@ export function OrdersView() {
                   </span>
                   <span className="font-mono text-mono-md tabular-nums">{money(o.total_cents)}</span>
                 </span>
-              </Link>
+              </OrderLink>
             </li>
           ))}
         </ul>
@@ -143,9 +185,9 @@ export function OrdersView() {
               {data?.orders.map((o) => (
                 <tr key={o.id} className="border-t border-outline-variant hover:bg-surface-container-low/60">
                   <td className="px-6 py-4">
-                    <Link href={`/admin/orders/${o.id}`} className="font-mono text-mono-md text-primary hover:underline">
+                    <OrderLink order={o} platform={platform} className="font-mono text-mono-md text-primary hover:underline">
                       #{o.number}
-                    </Link>
+                    </OrderLink>
                     <span className="block text-body-sm text-on-surface-variant">
                       {new Date(o.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                     </span>

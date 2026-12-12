@@ -1,7 +1,9 @@
-// Package admin serves the back office. Every query is scoped to an
-// organization the caller may access (super admins: any; others: their
-// memberships): vendor orders, catalog editing and members. Super admins also
-// get /admin/platform: organizations, vendors, coupons and categories.
+// Package admin serves the back office. Vendor screens live under
+// /admin/vendors/:vendor and every query there is scoped to that one vendor:
+// its orders and catalog, plus the members of the organization that owns it.
+// Org members reach every vendor of their organizations. Super admins also get
+// /admin/platform: organizations, vendors, coupons and categories. They reach
+// vendor screens only by acting as a vendor (masquerade.go).
 package admin
 
 import (
@@ -65,24 +67,28 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	g.GET("/dev-login", h.devUsers)
 	g.POST("/dev-login", h.devSignIn)
 
-	adm := g.Group("", auth.RequireUser, h.requireAdmin)
+	adm := g.Group("", auth.RequireUser, h.requireAdmin, h.auditActing)
 	adm.GET("/me", h.me)
+	// Outside the platform group: switching vendors while acting is allowed.
+	adm.POST("/platform/vendors/:id/act", h.startActing)
+	adm.POST("/act/exit", h.exitActing)
 	adm.GET("/categories", h.listCategories)
 
-	org := adm.Group("/orgs/:org", h.requireOrg)
-	org.GET("/orders", h.listOrders)
-	org.GET("/orders/:id", h.getOrder)
-	org.PATCH("/orders/:id", h.updateOrder)
-	org.GET("/vendors", h.listVendors)
-	org.GET("/products", h.listProducts)
-	org.POST("/products", h.createProduct)
-	org.GET("/products/:id", h.getProduct)
-	org.PUT("/products/:id", h.updateProduct)
-	org.DELETE("/products/:id", h.archiveProduct)
-	org.GET("/members", h.listMembers)
-	org.POST("/members", h.addMember, h.requireOwner)
-	org.PATCH("/members/:user", h.updateMember, h.requireOwner)
-	org.DELETE("/members/:user", h.removeMember, h.requireOwner)
+	v := adm.Group("/vendors/:vendor", h.requireVendor)
+	v.GET("", h.getVendor)
+	v.PUT("/profile", h.updateVendorProfile)
+	v.GET("/orders", h.listOrders)
+	v.GET("/orders/:id", h.getOrder)
+	v.PATCH("/orders/:id", h.updateOrder)
+	v.GET("/products", h.listProducts)
+	v.POST("/products", h.createProduct)
+	v.GET("/products/:id", h.getProduct)
+	v.PUT("/products/:id", h.updateProduct)
+	v.DELETE("/products/:id", h.archiveProduct)
+	v.GET("/members", h.listMembers)
+	v.POST("/members", h.addMember, h.requireOwner)
+	v.PATCH("/members/:user", h.updateMember, h.requireOwner)
+	v.DELETE("/members/:user", h.removeMember, h.requireOwner)
 
 	registerPlatform(adm.Group("/platform", h.requireSuperAdmin), h)
 }
@@ -125,7 +131,7 @@ func (h *handler) devSignIn(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	me, err := h.buildMe(ctx, u)
+	me, err := h.buildMe(ctx, u, nil)
 	if err != nil {
 		return err
 	}
@@ -141,9 +147,12 @@ func (h *handler) devSignIn(c echo.Context) error {
 // ── Access ───────────────────────────────────────────────────────────
 
 const (
-	ctxOrg     = "admin.org"
+	ctxVendor  = "admin.vendor"
 	ctxOrgRole = "admin.org_role"
 )
+
+// currentVendor is the vendor of a /admin/vendors/:vendor request.
+func currentVendor(c echo.Context) db.Vendor { return c.Get(ctxVendor).(db.Vendor) }
 
 func currentUser(c echo.Context) db.User {
 	u, _ := auth.CurrentUser(c)
@@ -172,62 +181,86 @@ func (h *handler) requireAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
+// requireSuperAdmin guards the platform screens. They are closed while the
+// session acts as a vendor, so platform changes never mix with vendor work.
 func (h *handler) requireSuperAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		if !currentUser(c).IsSuperAdmin {
 			return httpx.NotFound("Not found.")
 		}
+		if _, acting := auth.CurrentActing(c); acting {
+			return httpx.New(http.StatusForbidden, "acting_as_vendor", "Exit the vendor view to use the platform screens.")
+		}
 		return next(c)
 	}
 }
 
-// requireOwner allows org owners and super admins (staff may not manage members).
+// requireOwner allows org owners and super admins acting as the vendor
+// (staff may not manage members).
 func (h *handler) requireOwner(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		if r := c.Get(ctxOrgRole).(string); r != "owner" && r != "super_admin" {
+		if c.Get(ctxOrgRole).(string) != RoleOwner {
 			return forbidden("Only organization owners can manage members.")
 		}
 		return next(c)
 	}
 }
 
-// requireOrg checks the :org path param against the caller's access. An org the
-// caller cannot see answers 404, the same as one that does not exist.
-func (h *handler) requireOrg(next echo.HandlerFunc) echo.HandlerFunc {
+// requireVendor checks the :vendor path param against the caller's access:
+// members of the vendor's organization (owners and staff), and a super admin
+// whose session acts as exactly this vendor (owner rights). A vendor the caller
+// cannot see answers 404, the same as one that does not exist.
+func (h *handler) requireVendor(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		u := currentUser(c)
-		orgID, err := uuid.Parse(c.Param("org"))
+		notFound := httpx.NotFound("Vendor not found.")
+		id, err := uuid.Parse(c.Param("vendor"))
 		if err != nil {
-			return httpx.NotFound("Organization not found.")
+			return notFound
 		}
 		ctx := c.Request().Context()
-		role := "super_admin"
-		if !u.IsSuperAdmin {
-			m, err := h.q.GetMembership(ctx, db.GetMembershipParams{OrgID: orgID, UserID: u.ID})
+		v, err := h.q.GetVendor(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return notFound
+		}
+		if err != nil {
+			return err
+		}
+		u := currentUser(c)
+		role := RoleOwner
+		if a, acting := auth.CurrentActing(c); u.IsSuperAdmin {
+			if !acting || a.VendorID != v.ID {
+				return notFound
+			}
+		} else {
+			m, err := h.q.GetMembership(ctx, db.GetMembershipParams{OrgID: v.OrgID, UserID: u.ID})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return notFound
+			}
 			if err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					return httpx.NotFound("Organization not found.")
-				}
 				return err
 			}
 			role = m.Role
 		}
-		if _, err := h.q.GetOrganization(ctx, orgID); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return httpx.NotFound("Organization not found.")
-			}
-			return err
-		}
-		c.Set(ctxOrg, orgID)
+		c.Set(ctxVendor, v)
 		c.Set(ctxOrgRole, role)
 		return next(c)
 	}
 }
 
+// VendorRef is one entry of the vendor switcher.
+type VendorRef struct {
+	ID     uuid.UUID `json:"id"`
+	Name   string    `json:"name"`
+	Slug   string    `json:"slug"`
+	Active bool      `json:"active"`
+}
+
+// OrgRef is an organization the user can work in, with its vendors.
 type OrgRef struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
-	Role string    `json:"role"` // super_admin | owner | staff
+	ID      uuid.UUID   `json:"id"`
+	Name    string      `json:"name"`
+	Role    string      `json:"role"` // owner | staff
+	Vendors []VendorRef `json:"vendors"`
 }
 
 type Me struct {
@@ -235,37 +268,94 @@ type Me struct {
 	Email        string    `json:"email"`
 	Name         string    `json:"name"`
 	IsSuperAdmin bool      `json:"is_super_admin"`
-	Orgs         []OrgRef  `json:"orgs"`
+	// Orgs feeds the vendor switcher. A super admin has none, except the one
+	// vendor they act as.
+	Orgs   []OrgRef   `json:"orgs"`
+	Acting *ActingRef `json:"acting"`
 }
 
-func (h *handler) buildMe(ctx context.Context, u db.User) (Me, error) {
+// ActingRef describes a super admin's masquerade.
+type ActingRef struct {
+	VendorID   uuid.UUID `json:"vendor_id"`
+	VendorName string    `json:"vendor_name"`
+	OrgName    string    `json:"org_name"`
+	StartedAt  time.Time `json:"started_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+func (h *handler) buildMe(ctx context.Context, u db.User, acting *auth.Acting) (Me, error) {
 	me := Me{ID: u.ID, Email: u.Email, Name: u.Name, IsSuperAdmin: u.IsSuperAdmin, Orgs: []OrgRef{}}
+	add := func(orgID uuid.UUID, orgName, role string, v *VendorRef) {
+		if n := len(me.Orgs); n == 0 || me.Orgs[n-1].ID != orgID {
+			me.Orgs = append(me.Orgs, OrgRef{ID: orgID, Name: orgName, Role: role, Vendors: []VendorRef{}})
+		}
+		if v != nil {
+			o := &me.Orgs[len(me.Orgs)-1]
+			o.Vendors = append(o.Vendors, *v)
+		}
+	}
 	if u.IsSuperAdmin {
-		orgs, err := h.q.ListOrganizations(ctx)
+		if acting == nil {
+			return me, nil
+		}
+		v, err := h.q.GetVendor(ctx, acting.VendorID)
 		if err != nil {
 			return me, err
 		}
-		for _, o := range orgs {
-			me.Orgs = append(me.Orgs, OrgRef{ID: o.ID, Name: o.Name, Role: "super_admin"})
+		org, err := h.q.GetOrganization(ctx, v.OrgID)
+		if err != nil {
+			return me, err
 		}
+		add(org.ID, org.Name, RoleOwner, &VendorRef{ID: v.ID, Name: v.Name, Slug: v.Slug, Active: v.Active})
+		me.Acting = &ActingRef{VendorID: v.ID, VendorName: v.Name, OrgName: org.Name,
+			StartedAt: acting.StartedAt, ExpiresAt: acting.ExpiresAt()}
 		return me, nil
 	}
 	ms, err := h.q.ListMembershipsForUser(ctx, u.ID)
 	if err != nil {
 		return me, err
 	}
+	vs, err := h.q.ListVendorsForUser(ctx, u.ID)
+	if err != nil {
+		return me, err
+	}
+	// Both lists are ordered by org name; an org with no vendor yet still shows.
+	i := 0
 	for _, m := range ms {
-		me.Orgs = append(me.Orgs, OrgRef{ID: m.OrgID, Name: m.OrgName, Role: m.Role})
+		add(m.OrgID, m.OrgName, m.Role, nil)
+		for ; i < len(vs) && vs[i].OrgID == m.OrgID; i++ {
+			add(m.OrgID, m.OrgName, m.Role, &VendorRef{ID: vs[i].ID, Name: vs[i].Name, Slug: vs[i].Slug, Active: vs[i].Active})
+		}
 	}
 	return me, nil
 }
 
 func (h *handler) me(c echo.Context) error {
-	me, err := h.buildMe(c.Request().Context(), currentUser(c))
+	var acting *auth.Acting
+	if a, ok := auth.CurrentActing(c); ok {
+		acting = &a
+	}
+	me, err := h.buildMe(c.Request().Context(), currentUser(c), acting)
 	if err != nil {
 		return err
 	}
 	return c.JSON(http.StatusOK, me)
+}
+
+// VendorDetail is the vendor a vendor screen works in, with the caller's role.
+type VendorDetail struct {
+	db.Vendor
+	OrgName string `json:"org_name"`
+	Role    string `json:"role"` // owner | staff (a super admin acting: owner)
+}
+
+func (h *handler) getVendor(c echo.Context) error {
+	v := currentVendor(c)
+	org, err := h.q.GetOrganization(c.Request().Context(), v.OrgID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, VendorDetail{Vendor: v, OrgName: org.Name, Role: c.Get(ctxOrgRole).(string)})
 }
 
 // ── Orders ───────────────────────────────────────────────────────────
@@ -283,38 +373,66 @@ func optional(s string) *string {
 	return &s
 }
 
-func (h *handler) listOrders(c echo.Context) error {
-	ctx := c.Request().Context()
-	orgID := c.Get(ctxOrg).(uuid.UUID)
+// listQuery is the filter of an order list: status, search and page.
+type listQuery struct {
+	status *string
+	q      *string
+	lim    int32
+	off    int32
+}
+
+func parseOrderQuery(c echo.Context) (listQuery, error) {
 	status := optional(c.QueryParam("status"))
 	if status != nil && *status != StatusPending && *status != StatusOutForDelivery &&
 		*status != StatusCollected && *status != StatusCancelled {
-		return httpx.Validation(map[string]string{"status": "Unknown status."})
+		return listQuery{}, httpx.Validation(map[string]string{"status": "Unknown status."})
 	}
 	page, _ := strconv.Atoi(c.QueryParam("page"))
 	if page < 1 {
 		page = 1
 	}
 	const perPage = 50
+	return listQuery{status: status, q: optional(c.QueryParam("q")), lim: perPage, off: int32((page - 1) * perPage)}, nil
+}
+
+// statusCounts turns per-status rows into the counts map, with every status
+// present and "all" as the total.
+func statusCounts(rows []statusCount) map[string]int32 {
+	out := map[string]int32{"all": 0, StatusPending: 0, StatusOutForDelivery: 0, StatusCollected: 0, StatusCancelled: 0}
+	for _, r := range rows {
+		out[r.Status] = r.N
+		out["all"] += r.N
+	}
+	return out
+}
+
+type statusCount struct {
+	Status string
+	N      int32
+}
+
+func (h *handler) listOrders(c echo.Context) error {
+	ctx := c.Request().Context()
+	vendorID := currentVendor(c).ID
+	lq, err := parseOrderQuery(c)
+	if err != nil {
+		return err
+	}
 	rows, err := h.q.ListAdminVendorOrders(ctx, db.ListAdminVendorOrdersParams{
-		OrgID: orgID, Status: status, Q: optional(c.QueryParam("q")),
-		Lim: perPage, Off: int32((page - 1) * perPage),
+		VendorID: vendorID, Status: lq.status, Q: lq.q, Lim: lq.lim, Off: lq.off,
 	})
 	if err != nil {
 		return err
 	}
-	counts, err := h.q.CountAdminVendorOrdersByStatus(ctx, orgID)
+	counts, err := h.q.CountAdminVendorOrdersByStatus(ctx, vendorID)
 	if err != nil {
 		return err
 	}
-	out := OrderList{Orders: rows, Counts: map[string]int32{
-		"all": 0, StatusPending: 0, StatusOutForDelivery: 0, StatusCollected: 0, StatusCancelled: 0,
-	}}
-	for _, r := range counts {
-		out.Counts[r.Status] = r.N
-		out.Counts["all"] += r.N
+	sc := make([]statusCount, len(counts))
+	for i, r := range counts {
+		sc[i] = statusCount{r.Status, r.N}
 	}
-	return c.JSON(http.StatusOK, out)
+	return c.JSON(http.StatusOK, OrderList{Orders: rows, Counts: statusCounts(sc)})
 }
 
 type OrderDetail struct {
@@ -351,8 +469,8 @@ type OrderLine struct {
 	LineTotalCents int64     `json:"line_total_cents"`
 }
 
-func (h *handler) loadOrder(ctx context.Context, q *db.Queries, orgID, id uuid.UUID) (OrderDetail, error) {
-	o, err := q.GetAdminVendorOrder(ctx, db.GetAdminVendorOrderParams{ID: id, OrgID: orgID})
+func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uuid.UUID) (OrderDetail, error) {
+	o, err := q.GetAdminVendorOrder(ctx, db.GetAdminVendorOrderParams{ID: id, VendorID: vendorID})
 	if err != nil {
 		return OrderDetail{}, err
 	}
@@ -395,7 +513,7 @@ func (h *handler) getOrder(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	d, err := h.loadOrder(c.Request().Context(), h.q, c.Get(ctxOrg).(uuid.UUID), id)
+	d, err := h.loadOrder(c.Request().Context(), h.q, currentVendor(c).ID, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.NotFound("Order not found.")
 	}
@@ -419,7 +537,7 @@ func (h *handler) updateOrder(c echo.Context) error {
 		return err
 	}
 	ctx := c.Request().Context()
-	orgID := c.Get(ctxOrg).(uuid.UUID)
+	vendorID := currentVendor(c).ID
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -428,7 +546,7 @@ func (h *handler) updateOrder(c echo.Context) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := h.q.WithTx(tx)
 
-	vo, err := q.LockVendorOrderInOrg(ctx, db.LockVendorOrderInOrgParams{ID: id, OrgID: orgID})
+	vo, err := q.LockVendorOrderForVendor(ctx, db.LockVendorOrderForVendorParams{ID: id, VendorID: vendorID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.NotFound("Order not found.")
 	}
@@ -453,7 +571,7 @@ func (h *handler) updateOrder(c echo.Context) error {
 	if _, err := q.UpdateVendorOrderStatus(ctx, db.UpdateVendorOrderStatusParams{ID: id, Status: req.Status}); err != nil {
 		return err
 	}
-	d, err := h.loadOrder(ctx, q, orgID, id)
+	d, err := h.loadOrder(ctx, q, vendorID, id)
 	if err != nil {
 		return err
 	}

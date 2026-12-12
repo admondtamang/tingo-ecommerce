@@ -1,6 +1,6 @@
 -- Demo data (development only). Wipes everything and reloads the catalog
 -- the storefront mock used, so screens look identical against the real API.
-TRUNCATE password_tokens, sessions, outbox, order_items, vendor_orders, orders, cart_items, carts, coupons,
+TRUNCATE admin_audit, password_tokens, sessions, outbox, order_items, vendor_orders, orders, cart_items, carts, coupons,
          product_variants, product_categories, products, categories, vendors,
          org_memberships, organizations, users RESTART IDENTITY CASCADE;
 ALTER SEQUENCE order_number_seq RESTART WITH 84292;
@@ -31,6 +31,15 @@ FROM (VALUES
     ('base-loom', 'Base Loom Co.',     'base-loom', 'Austin, TX',   NULL,                  1000, '48h')
 ) AS v(org, name, slug, location, email, bps, sla)
 JOIN organizations o ON o.slug = v.org;
+
+-- Vendor pages. Base Loom has no banner on purpose: shows the fallback.
+UPDATE vendors v SET description = d.description, banner_url = d.banner
+FROM (VALUES
+    ('knitlab',   'Small-batch knitwear and fleece from Portland. Organic cotton, heavyweight fabrics, made to be worn every day.', '/products/crewneck_oat.jpg'),
+    ('northline', 'Workwear-inspired shirts and trousers cut from durable twill, designed in Seattle for the rain and everything after.', '/products/overshirt_slate.jpg'),
+    ('base-loom', 'Everyday basics from Austin: boxy tees and washed caps in honest cotton.', '')
+) AS d(slug, description, banner)
+WHERE v.slug = d.slug;
 
 INSERT INTO categories (name, slug, position) VALUES
     ('Tops', 'tops', 1),

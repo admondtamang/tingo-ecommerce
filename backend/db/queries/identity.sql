@@ -62,13 +62,20 @@ INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3);
 
 -- name: GetSessionUser :one
 -- The signed-in user for a session token, if the session is still valid.
-SELECT sqlc.embed(u), s.expires_at AS session_expires_at
+SELECT sqlc.embed(u), s.expires_at AS session_expires_at,
+       s.acting_vendor_id, s.acting_started_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1 AND s.expires_at > now();
 
 -- name: ExtendSession :exec
 UPDATE sessions SET expires_at = $2 WHERE token_hash = $1;
+
+-- name: SetSessionActing :exec
+UPDATE sessions SET acting_vendor_id = @vendor_id, acting_started_at = @started_at WHERE token_hash = @token_hash;
+
+-- name: ClearSessionActing :exec
+UPDATE sessions SET acting_vendor_id = NULL, acting_started_at = NULL WHERE token_hash = $1;
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1;

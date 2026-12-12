@@ -18,9 +18,10 @@ import (
 )
 
 // Platform administration, super admins only (/admin/platform; others get
-// 404): organizations, vendors, coupons and categories. Members are managed
-// per org under /admin/orgs/:org/members, which super admins can reach for
-// every org.
+// 404; closed with 403 while acting as a vendor): organizations, vendors,
+// coupons, categories, the masquerade audit log, and read-only lists of
+// every vendor's orders and products (platform_lists.go). Members are managed
+// on the vendor screens (/admin/vendors/:vendor/members).
 
 func registerPlatform(g *echo.Group, h *handler) {
 	g.GET("/orgs", h.listOrgs)
@@ -36,6 +37,9 @@ func registerPlatform(g *echo.Group, h *handler) {
 	g.POST("/categories", h.createCategory)
 	g.PUT("/categories/:id", h.updateCategory)
 	g.DELETE("/categories/:id", h.deleteCategory)
+	g.GET("/audit", h.listAudit)
+	g.GET("/orders", h.listPlatformOrders)
+	g.GET("/products", h.listPlatformProducts)
 }
 
 func pathID(c echo.Context, what string) (uuid.UUID, error) {

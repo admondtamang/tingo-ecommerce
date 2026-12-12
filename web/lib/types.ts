@@ -11,6 +11,27 @@ export type Cents = number;
 export interface VendorRef {
   id: string;
   name: string;
+  /** Vendor page: /vendors/{slug}. */
+  slug: string;
+}
+
+/** One entry of the vendor directory (/vendors). */
+export interface VendorSummary {
+  id: string;
+  name: string;
+  slug: string;
+  location: string;
+  description: string;
+  logo_url: string;
+  /** Active products. */
+  product_count: number;
+}
+
+/** Head of a vendor page; its products come from listProducts({ vendor }). */
+export interface VendorProfile extends VendorSummary {
+  banner_url: string;
+  dispatch_sla: "24h" | "48h" | "3-5d";
+  cod_enabled: boolean;
 }
 
 export interface Category {
@@ -182,10 +203,58 @@ export interface ApiError {
 
 export type AdminRole = "super_admin" | "owner" | "staff";
 
+/** One entry of the vendor switcher. */
+export interface AdminVendorRef {
+  id: string;
+  name: string;
+  slug: string;
+  active: boolean;
+}
+
+/** An organization the user works in, with its vendors (role is per organization). */
 export interface AdminOrgRef {
   id: string;
   name: string;
   role: AdminRole;
+  vendors: AdminVendorRef[];
+}
+
+/** GET /admin/vendors/:vendor: the vendor a vendor screen works in. */
+export interface AdminVendorDetail {
+  id: string;
+  name: string;
+  slug: string;
+  location: string;
+  description: string;
+  logo_url: string;
+  banner_url: string;
+  active: boolean;
+  org_name: string;
+  role: AdminRole;
+}
+
+/** What org members edit on their vendor page. */
+export interface AdminVendorProfileInput {
+  location: string;
+  description: string;
+  logo_url: string;
+  banner_url: string;
+}
+
+/** The vendor the vendor screens work in (from /admin/me). */
+export interface AdminCurrentVendor extends AdminVendorRef {
+  org_id: string;
+  org_name: string;
+  role: AdminRole;
+}
+
+/** A super admin acting as a vendor (owner rights there) for at most two hours. */
+export interface AdminActing {
+  vendor_id: string;
+  vendor_name: string;
+  org_name: string;
+  started_at: string;
+  expires_at: string;
 }
 
 export interface AdminMe {
@@ -193,7 +262,23 @@ export interface AdminMe {
   email: string;
   name: string;
   is_super_admin: boolean;
+  /** The vendor switcher. A super admin has none, except the vendor they act as. */
   orgs: AdminOrgRef[];
+  acting: AdminActing | null;
+}
+
+/** One masquerade audit row: start, exit, or a change made while acting. */
+export interface AdminAuditRow {
+  id: number;
+  actor_email: string;
+  acting_vendor_id: string | null;
+  vendor_name: string;
+  action: "act.start" | "act.exit" | "request";
+  method: string;
+  path: string;
+  route: string;
+  status: number;
+  created_at: string;
 }
 
 /** Dev-only sign-in picker entry. */
@@ -350,8 +435,8 @@ export interface AdminProductForm {
   updated_at: string;
 }
 
+/** Always saved for the vendor in the path. */
 export interface AdminProductInput {
-  vendor_id: string;
   title: string;
   summary: string;
   description: string;

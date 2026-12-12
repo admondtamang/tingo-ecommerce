@@ -121,7 +121,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;overflow-wrap:anywh
 <rect class="bx" x="756" y="130" width="198" height="40" rx="6"/><text class="s" x="770" y="155"><tspan font-weight="600">catalog</tspan> · products, categories</text>
 <rect class="bx" x="756" y="178" width="198" height="40" rx="6"/><text class="s" x="770" y="203"><tspan font-weight="600">cart</tspan> · server-side totals</text>
 <rect class="ac" x="756" y="226" width="198" height="40" rx="6"/><text class="s" x="770" y="251"><tspan font-weight="600">checkout</tspan> · split by vendor</text>
-<rect class="ac" x="756" y="274" width="198" height="40" rx="6"/><text class="s" x="770" y="299"><tspan font-weight="600">admin</tspan> · /admin/orgs/:org</text>
+<rect class="ac" x="756" y="274" width="198" height="40" rx="6"/><text class="s" x="770" y="299"><tspan font-weight="600">admin</tspan> · /admin/vendors/:id</text>
 <rect class="bx" x="756" y="322" width="198" height="40" rx="6"/><text class="s" x="770" y="347"><tspan font-weight="600">platform</tspan> · super admin only</text>
 <line class="ln" x1="680" y1="150" x2="738" y2="150" marker-end="url(#a)"/><text class="l" x="709" y="142" text-anchor="middle">SSR</text>
 <!-- postgres -->
@@ -134,7 +134,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;overflow-wrap:anywh
 <line class="ln" x1="1095" y1="332" x2="1095" y2="368" marker-end="url(#a)"/>
 </svg>
 </div>
-<figcaption>Teal marks the vendor path. Every admin route lives under <code>/admin/orgs/:org</code>; an organization the caller doesn't belong to answers 404. Emails are written to an outbox in the same transaction as the order, then sent by the worker.</figcaption>
+<figcaption>Teal marks the vendor path. Vendor screens live under <code>/admin/vendors/:id</code> and see only that vendor; a vendor outside the caller's organizations answers 404. Super admins open them only by acting as the vendor, which is audited. Emails are written to an outbox in the same transaction as the order, then sent by the worker.</figcaption>
 </figure>
 </div>
 </section>

@@ -51,18 +51,17 @@ func (q *Queries) AdjustVariantStock(ctx context.Context, arg AdjustVariantStock
 }
 
 const archiveProduct = `-- name: ArchiveProduct :execrows
-UPDATE products p SET status = 'archived', updated_at = now()
-FROM vendors v
-WHERE p.id = $1 AND v.id = p.vendor_id AND v.org_id = $2
+UPDATE products SET status = 'archived', updated_at = now()
+WHERE id = $1 AND vendor_id = $2
 `
 
 type ArchiveProductParams struct {
-	ID    uuid.UUID `json:"id"`
-	OrgID uuid.UUID `json:"org_id"`
+	ID       uuid.UUID `json:"id"`
+	VendorID uuid.UUID `json:"vendor_id"`
 }
 
 func (q *Queries) ArchiveProduct(ctx context.Context, arg ArchiveProductParams) (int64, error) {
-	result, err := q.db.Exec(ctx, archiveProduct, arg.ID, arg.OrgID)
+	result, err := q.db.Exec(ctx, archiveProduct, arg.ID, arg.VendorID)
 	if err != nil {
 		return 0, err
 	}
@@ -161,19 +160,17 @@ func (q *Queries) DeleteVariantsExcept(ctx context.Context, arg DeleteVariantsEx
 	return err
 }
 
-const getProductInOrg = `-- name: GetProductInOrg :one
-SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at FROM products p
-JOIN vendors v ON v.id = p.vendor_id
-WHERE p.id = $1 AND v.org_id = $2
+const getProductForVendor = `-- name: GetProductForVendor :one
+SELECT id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at FROM products WHERE id = $1 AND vendor_id = $2
 `
 
-type GetProductInOrgParams struct {
-	ID    uuid.UUID `json:"id"`
-	OrgID uuid.UUID `json:"org_id"`
+type GetProductForVendorParams struct {
+	ID       uuid.UUID `json:"id"`
+	VendorID uuid.UUID `json:"vendor_id"`
 }
 
-func (q *Queries) GetProductInOrg(ctx context.Context, arg GetProductInOrgParams) (Product, error) {
-	row := q.db.QueryRow(ctx, getProductInOrg, arg.ID, arg.OrgID)
+func (q *Queries) GetProductForVendor(ctx context.Context, arg GetProductForVendorParams) (Product, error) {
+	row := q.db.QueryRow(ctx, getProductForVendor, arg.ID, arg.VendorID)
 	var i Product
 	err := row.Scan(
 		&i.ID,
@@ -196,7 +193,7 @@ func (q *Queries) GetProductInOrg(ctx context.Context, arg GetProductInOrgParams
 }
 
 const getStoreProductBySlug = `-- name: GetStoreProductBySlug :one
-SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at, v.name AS vendor_name
+SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at, v.name AS vendor_name, v.slug AS vendor_slug
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.slug = $1 AND p.status = 'active' AND v.active
@@ -219,6 +216,7 @@ type GetStoreProductBySlugRow struct {
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
 	VendorName     string          `json:"vendor_name"`
+	VendorSlug     string          `json:"vendor_slug"`
 }
 
 func (q *Queries) GetStoreProductBySlug(ctx context.Context, slug string) (GetStoreProductBySlugRow, error) {
@@ -241,6 +239,45 @@ func (q *Queries) GetStoreProductBySlug(ctx context.Context, slug string) (GetSt
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.VendorName,
+		&i.VendorSlug,
+	)
+	return i, err
+}
+
+const getStoreVendorBySlug = `-- name: GetStoreVendorBySlug :one
+SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url, v.banner_url, v.dispatch_sla, v.cod_enabled,
+       (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status = 'active')::int AS product_count
+FROM vendors v
+WHERE v.slug = $1 AND v.active
+`
+
+type GetStoreVendorBySlugRow struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	Location     string    `json:"location"`
+	Description  string    `json:"description"`
+	LogoUrl      string    `json:"logo_url"`
+	BannerUrl    string    `json:"banner_url"`
+	DispatchSla  string    `json:"dispatch_sla"`
+	CodEnabled   bool      `json:"cod_enabled"`
+	ProductCount int32     `json:"product_count"`
+}
+
+func (q *Queries) GetStoreVendorBySlug(ctx context.Context, slug string) (GetStoreVendorBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getStoreVendorBySlug, slug)
+	var i GetStoreVendorBySlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Location,
+		&i.Description,
+		&i.LogoUrl,
+		&i.BannerUrl,
+		&i.DispatchSla,
+		&i.CodEnabled,
+		&i.ProductCount,
 	)
 	return i, err
 }
@@ -278,18 +315,16 @@ SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
-WHERE v.org_id = $1
-  AND ($2::uuid IS NULL OR v.id = $2)
-  AND ($3::text IS NULL OR p.status = $3)
-  AND ($4::text IS NULL OR p.title ILIKE '%' || $4 || '%')
+WHERE p.vendor_id = $1
+  AND ($2::text IS NULL OR p.status = $2)
+  AND ($3::text IS NULL OR p.title ILIKE '%' || $3 || '%')
 ORDER BY p.updated_at DESC
 `
 
 type ListAdminProductsParams struct {
-	OrgID    uuid.UUID     `json:"org_id"`
-	VendorID uuid.NullUUID `json:"vendor_id"`
-	Status   *string       `json:"status"`
-	Q        *string       `json:"q"`
+	VendorID uuid.UUID `json:"vendor_id"`
+	Status   *string   `json:"status"`
+	Q        *string   `json:"q"`
 }
 
 type ListAdminProductsRow struct {
@@ -306,14 +341,9 @@ type ListAdminProductsRow struct {
 	CategoryNames []string  `json:"category_names"`
 }
 
-// ── Org admin ──────────────────────────────────────────────────────
+// ── Vendor admin: one vendor's catalog ────────────────────────────
 func (q *Queries) ListAdminProducts(ctx context.Context, arg ListAdminProductsParams) ([]ListAdminProductsRow, error) {
-	rows, err := q.db.Query(ctx, listAdminProducts,
-		arg.OrgID,
-		arg.VendorID,
-		arg.Status,
-		arg.Q,
-	)
+	rows, err := q.db.Query(ctx, listAdminProducts, arg.VendorID, arg.Status, arg.Q)
 	if err != nil {
 		return nil, err
 	}
@@ -423,22 +453,98 @@ func (q *Queries) ListCategoriesForProduct(ctx context.Context, productID uuid.U
 	return items, nil
 }
 
+const listPlatformProducts = `-- name: ListPlatformProducts :many
+
+SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
+       v.id AS vendor_id, v.name AS vendor_name,
+       COALESCE((SELECT sum(pv.stock) FROM product_variants pv WHERE pv.product_id = p.id), 0)::int AS total_stock,
+       COALESCE((SELECT array_agg(c.name ORDER BY c.position)
+                 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+                 WHERE pc.product_id = p.id), '{}')::text[] AS category_names
+FROM products p
+JOIN vendors v ON v.id = p.vendor_id
+WHERE ($1::uuid IS NULL OR p.vendor_id = $1)
+  AND ($2::text IS NULL OR p.status = $2)
+  AND ($3::text IS NULL OR p.title ILIKE '%' || $3 || '%')
+ORDER BY p.updated_at DESC
+LIMIT 500
+`
+
+type ListPlatformProductsParams struct {
+	VendorID uuid.NullUUID `json:"vendor_id"`
+	Status   *string       `json:"status"`
+	Q        *string       `json:"q"`
+}
+
+type ListPlatformProductsRow struct {
+	ID            uuid.UUID `json:"id"`
+	Slug          string    `json:"slug"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	PriceCents    int64     `json:"price_cents"`
+	ImageUrl      string    `json:"image_url"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	VendorID      uuid.UUID `json:"vendor_id"`
+	VendorName    string    `json:"vendor_name"`
+	TotalStock    int32     `json:"total_stock"`
+	CategoryNames []string  `json:"category_names"`
+}
+
+// ── Platform: every vendor's products (read-only) ─────────────────
+func (q *Queries) ListPlatformProducts(ctx context.Context, arg ListPlatformProductsParams) ([]ListPlatformProductsRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformProducts, arg.VendorID, arg.Status, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformProductsRow{}
+	for rows.Next() {
+		var i ListPlatformProductsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Status,
+			&i.PriceCents,
+			&i.ImageUrl,
+			&i.UpdatedAt,
+			&i.VendorID,
+			&i.VendorName,
+			&i.TotalStock,
+			&i.CategoryNames,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStoreProducts = `-- name: ListStoreProducts :many
 
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,
-       v.id AS vendor_id, v.name AS vendor_name
+       v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.status = 'active' AND v.active
-  AND ($1::text IS NULL OR EXISTS (
+  AND ($1::text IS NULL OR v.slug = $1)
+  AND ($2::text IS NULL OR EXISTS (
         SELECT 1
         FROM product_categories pc
         JOIN categories c ON c.id = pc.category_id
         LEFT JOIN categories parent ON parent.id = c.parent_id
         WHERE pc.product_id = p.id
-          AND (c.slug = $1 OR parent.slug = $1)))
+          AND (c.slug = $2 OR parent.slug = $2)))
 ORDER BY p.created_at, p.title
 `
+
+type ListStoreProductsParams struct {
+	VendorSlug   *string `json:"vendor_slug"`
+	CategorySlug *string `json:"category_slug"`
+}
 
 type ListStoreProductsRow struct {
 	ID             uuid.UUID `json:"id"`
@@ -451,12 +557,14 @@ type ListStoreProductsRow struct {
 	CompareAtCents *int64    `json:"compare_at_cents"`
 	VendorID       uuid.UUID `json:"vendor_id"`
 	VendorName     string    `json:"vendor_name"`
+	VendorSlug     string    `json:"vendor_slug"`
 }
 
 // ── Storefront ─────────────────────────────────────────────────────
-// Active products of active vendors; a category filter also matches its children.
-func (q *Queries) ListStoreProducts(ctx context.Context, categorySlug *string) ([]ListStoreProductsRow, error) {
-	rows, err := q.db.Query(ctx, listStoreProducts, categorySlug)
+// Active products of active vendors; a category filter also matches its
+// children. Optionally one vendor's (vendor page).
+func (q *Queries) ListStoreProducts(ctx context.Context, arg ListStoreProductsParams) ([]ListStoreProductsRow, error) {
+	rows, err := q.db.Query(ctx, listStoreProducts, arg.VendorSlug, arg.CategorySlug)
 	if err != nil {
 		return nil, err
 	}
@@ -475,6 +583,56 @@ func (q *Queries) ListStoreProducts(ctx context.Context, categorySlug *string) (
 			&i.CompareAtCents,
 			&i.VendorID,
 			&i.VendorName,
+			&i.VendorSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoreVendors = `-- name: ListStoreVendors :many
+SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url,
+       count(p.id)::int AS product_count
+FROM vendors v
+JOIN products p ON p.vendor_id = v.id AND p.status = 'active'
+WHERE v.active
+GROUP BY v.id
+ORDER BY v.name
+`
+
+type ListStoreVendorsRow struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	Location     string    `json:"location"`
+	Description  string    `json:"description"`
+	LogoUrl      string    `json:"logo_url"`
+	ProductCount int32     `json:"product_count"`
+}
+
+// The vendor directory: active vendors with at least one active product.
+func (q *Queries) ListStoreVendors(ctx context.Context) ([]ListStoreVendorsRow, error) {
+	rows, err := q.db.Query(ctx, listStoreVendors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoreVendorsRow{}
+	for rows.Next() {
+		var i ListStoreVendorsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Location,
+			&i.Description,
+			&i.LogoUrl,
+			&i.ProductCount,
 		); err != nil {
 			return nil, err
 		}
@@ -517,20 +675,18 @@ func (q *Queries) ListVariantsByProduct(ctx context.Context, productID uuid.UUID
 	return items, nil
 }
 
-const lockProductInOrg = `-- name: LockProductInOrg :one
-SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at FROM products p
-JOIN vendors v ON v.id = p.vendor_id
-WHERE p.id = $1 AND v.org_id = $2
-FOR UPDATE OF p
+const lockProductForVendor = `-- name: LockProductForVendor :one
+SELECT id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at FROM products WHERE id = $1 AND vendor_id = $2
+FOR UPDATE
 `
 
-type LockProductInOrgParams struct {
-	ID    uuid.UUID `json:"id"`
-	OrgID uuid.UUID `json:"org_id"`
+type LockProductForVendorParams struct {
+	ID       uuid.UUID `json:"id"`
+	VendorID uuid.UUID `json:"vendor_id"`
 }
 
-func (q *Queries) LockProductInOrg(ctx context.Context, arg LockProductInOrgParams) (Product, error) {
-	row := q.db.QueryRow(ctx, lockProductInOrg, arg.ID, arg.OrgID)
+func (q *Queries) LockProductForVendor(ctx context.Context, arg LockProductForVendorParams) (Product, error) {
+	row := q.db.QueryRow(ctx, lockProductForVendor, arg.ID, arg.VendorID)
 	var i Product
 	err := row.Scan(
 		&i.ID,
@@ -565,15 +721,14 @@ func (q *Queries) ProductSlugTaken(ctx context.Context, slug string) (bool, erro
 
 const updateProduct = `-- name: UpdateProduct :one
 UPDATE products SET
-    vendor_id = $1, title = $2, summary = $3, description = $4, color = $5,
-    image_url = $6, status = $7, price_cents = $8, compare_at_cents = $9,
+    title = $1, summary = $2, description = $3, color = $4,
+    image_url = $5, status = $6, price_cents = $7, compare_at_cents = $8,
     updated_at = now()
-WHERE id = $10 AND updated_at = $11
+WHERE id = $9 AND updated_at = $10
 RETURNING id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at
 `
 
 type UpdateProductParams struct {
-	VendorID          uuid.UUID `json:"vendor_id"`
 	Title             string    `json:"title"`
 	Summary           string    `json:"summary"`
 	Description       string    `json:"description"`
@@ -589,7 +744,6 @@ type UpdateProductParams struct {
 // Optimistic: 0 rows when someone saved the product since @expected_updated_at was read.
 func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (Product, error) {
 	row := q.db.QueryRow(ctx, updateProduct,
-		arg.VendorID,
 		arg.Title,
 		arg.Summary,
 		arg.Description,

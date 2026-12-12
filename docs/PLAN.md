@@ -5,12 +5,12 @@ Priority: customer storefront + checkout first; admin kept minimal. Built-in aut
 
 **Status (Dec 2026):** Milestones A and B are done, merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)),
 and checked item by item against the original requirements (see [Acceptance](#acceptance-check)).
-C1 (CI + hardening), C2–C5 (auth, customer accounts, catalog editing, platform admin) and C6 (deployment setup) are done
-on branches awaiting review. Going live needs a host, managed Postgres, SMTP and a domain — see [Waiting on a decision](#waiting-on-a-decision).
+C1–C6 are merged to `main` (PRs #3–#6). **Milestone D phase 1** — vendor pages, vendor switcher, super-admin
+masquerade ([spec](plans/D-vendor-pages-masquerade.md)) — is done on branch `d-vendor-pages-masquerade`, awaiting review.
+Going live still needs a host, managed Postgres, SMTP and a domain.
 
 ## Waiting on a decision
 - [ ] **Go live:** choose the host, managed Postgres, SMTP provider and domain; then follow [DEPLOY.md](DEPLOY.md).
-- [ ] **Pick the next milestone** (analytics, online payments, shipping rates).
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
@@ -88,7 +88,7 @@ on branches awaiting review. Going live needs a host, managed Postgres, SMTP and
 
 ### Quality gates (all green at merge)
 - CI runs on every PR and push to `main`
-- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 56 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org access, forged/expired sessions, lockout, rate limit, cart merge, concurrent last-owner removal, production config checks, SMTP TLS/auth modes
+- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 61 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org and cross-vendor access, masquerade (expiry, platform lock, audit order), forged/expired sessions, lockout, rate limit, cart merge, concurrent last-owner removal, production config checks, SMTP TLS/auth modes
 - Web: `npm run lint`, `tsc --noEmit`, `npm run build`
 - Playwright end-to-end flows against the real stack (desktop + mobile, no horizontal overflow)
 
@@ -114,12 +114,34 @@ Original requirements vs. what shipped (verified Dec 2026).
 | Vendor product editing, members | C4 | ✅ |
 | Platform admin: orgs, vendors, coupons, categories | C5 | ✅ |
 | Deployable: containers, HTTPS, production config checks, real SMTP | C6 | ✅ (not yet deployed) |
+| One marketplace, a page per vendor (`/vendors/[slug]`), "Sold by" links | D | ✅ (subdomains: phase 2) |
+| Org members switch between their vendors, one at a time | D | ✅ |
+| Super admin: no switcher; platform lists + act as any vendor, enter/exit, audited | D | ✅ |
 
 Not done yet: an actual production deploy (needs accounts), analytics (see Next).
+
+## Milestone D — vendor pages, switcher, masquerade ([spec](plans/D-vendor-pages-masquerade.md))
+Phase 1 done, awaiting review:
+- [x] 1. Admin works inside one vendor: routes under `/admin/vendors/:vendor`, queries filtered by `vendor_id`, products
+  created for the vendor in the path; `/admin/me` lists each org with its vendors; vendor switcher grouped by org
+- [x] 2. Masquerade: super admin acts as one vendor (owner rights) from the platform vendors list; state on the server
+  session (migration 00004), max 2 h, ends on exit or sign-out; platform screens 403 while acting; start, exit and every
+  change request in `admin_audit`; teal banner with Exit; audit log page. Super admins have no switcher.
+- [x] 3. Platform-wide orders and products, read-only, vendor filter; opening one acts as its vendor. Super admins land here.
+- [x] 4. Vendor pages: `/vendors` directory, `/vendors/[slug]` (banner, logo or initials, facts, description, active
+  products with filter and sort), "Sold by" links; admin Store page for owners and staff (migration 00005)
+- [x] 5. Docs, Playwright smoke (desktop + phone), PR
+
+Next phases (each needs approval):
+- [ ] Phase 2: vendor subdomains (`<slug>.tingo.store`, shared cookies, wildcard TLS — needs DNS access)
+- [ ] Phase 3: uploads to S3 or MinIO (switch by config) for logos, banners and product images
 
 ## Known gaps / tech debt
 The C1 list is fixed (see [C1](#c1--ci--hardening)). Open:
 - [ ] Cancelling a vendor order does not give back the coupon use — waiting on the decision above.
+- [ ] Unknown product and vendor pages show the 404 page but answer HTTP 200 (`notFound()` runs inside a streamed
+  `<Suspense>`). Search engines may index them; fix by resolving the slug before streaming.
+- [ ] The audit log shows the newest 200 rows only (no paging yet).
 
 ## Next (pick one)
 Each needs approval before work starts.
@@ -132,6 +154,7 @@ Each needs approval before work starts.
 | ~~C4 — Vendor catalog editing~~ | Done | |
 | ~~C5 — Platform admin~~ | Done | |
 | ~~C6 — Deployment~~ | Done (setup); going live needs a host and accounts | See [DEPLOY.md](DEPLOY.md). |
+| **D — Vendor pages + masquerade** | Phase 1 done (awaiting review); phase 2 subdomains, phase 3 S3/MinIO uploads | [Spec](plans/D-vendor-pages-masquerade.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments, shipping rates (shipping is free today).
 
@@ -154,6 +177,7 @@ Cloud Claude sessions cannot open public tunnels (their egress proxy re-terminat
 - Multi-vendor carts; one order split into per-vendor orders, each with its own status, discount share and commission.
 - Platform-wide coupons. Stock is taken at order creation (conditional UPDATE) and returned on cancel.
 - Emails only through the transactional outbox; skipped when no address is configured.
-- Admin is org-scoped; only the super admin creates orgs and vendors.
+- Admin works one vendor at a time; roles are per organization and cover all its vendors. Only the super admin creates
+  orgs and vendors, and reaches vendor screens only by acting as the vendor (audited, max 2 h).
 - Built-in auth: argon2id passwords, opaque session tokens in Postgres (revocable), Origin check + SameSite cookie for CSRF.
 - Dev sign-in is test-only and must never be enabled in production.

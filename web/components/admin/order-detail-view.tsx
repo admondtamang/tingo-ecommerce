@@ -8,7 +8,7 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote, money } from "@/lib/format";
 import type { AdminOrderDetail, VendorOrderStatus } from "@/lib/types";
 import { Notice, cls } from "../ui";
-import { AdminHeader, StatusBadge, useOrg, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, useVendor, useOnUnauthorized } from "./admin-shell";
 
 const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; danger?: boolean }> = {
   out_for_delivery: { label: "Mark out for delivery", icon: Truck },
@@ -19,7 +19,7 @@ const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; da
 
 export function OrderDetailView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const org = useOrg();
+  const vendor = useVendor();
   const onUnauthorized = useOnUnauthorized();
   const [order, setOrder] = useState<AdminOrderDetail | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -28,24 +28,24 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
   useEffect(() => {
     let alive = true;
     adminApi
-      .order(org.id, id)
+      .order(vendor.id, id)
       .then((o) => alive && setOrder(o))
       .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
     return () => {
       alive = false;
     };
-  }, [org.id, id, onUnauthorized]);
+  }, [vendor.id, id, onUnauthorized]);
 
   async function move(status: VendorOrderStatus) {
     if (status === "cancelled" && !confirm("Cancel this order and put its items back in stock?")) return;
     setBusy(true);
     setFailure(null);
     try {
-      setOrder(await adminApi.setOrderStatus(org.id, id, status));
+      setOrder(await adminApi.setOrderStatus(vendor.id, id, status));
     } catch (err) {
       if (!onUnauthorized(err)) setFailure(errorMessage(err));
       // Someone else may have changed it: show the current state.
-      adminApi.order(org.id, id).then(setOrder, () => undefined);
+      adminApi.order(vendor.id, id).then(setOrder, () => undefined);
     } finally {
       setBusy(false);
     }

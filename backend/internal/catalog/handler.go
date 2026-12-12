@@ -1,4 +1,4 @@
-// Package catalog serves the storefront catalog (products, categories).
+// Package catalog serves the storefront catalog (products, categories, vendor pages).
 package catalog
 
 import (
@@ -25,6 +25,8 @@ func Register(g *echo.Group, d app.Deps) {
 	g.GET("/categories", h.listCategories)
 	g.GET("/products", h.listProducts)
 	g.GET("/products/:slug", h.getProduct)
+	g.GET("/vendors", h.listVendors)
+	g.GET("/vendors/:slug", h.getVendor)
 }
 
 func (h *handler) listCategories(c echo.Context) error {
@@ -51,11 +53,9 @@ func (h *handler) listCategories(c echo.Context) error {
 
 func (h *handler) listProducts(c echo.Context) error {
 	ctx := c.Request().Context()
-	var category *string
-	if s := strings.TrimSpace(c.QueryParam("category")); s != "" {
-		category = &s
-	}
-	rows, err := h.q.ListStoreProducts(ctx, category)
+	rows, err := h.q.ListStoreProducts(ctx, db.ListStoreProductsParams{
+		CategorySlug: param(c, "category"), VendorSlug: param(c, "vendor"),
+	})
 	if err != nil {
 		return fmt.Errorf("list products: %w", err)
 	}
@@ -72,7 +72,7 @@ func (h *handler) listProducts(c echo.Context) error {
 		out = append(out, ProductSummary{
 			ID: r.ID, Slug: r.Slug, Title: r.Title, Summary: r.Summary, Color: r.Color, ImageURL: r.ImageUrl,
 			Price: r.PriceCents, CompareAtPrice: r.CompareAtCents,
-			Vendor:        VendorRef{ID: r.VendorID, Name: r.VendorName},
+			Vendor:        VendorRef{ID: r.VendorID, Name: r.VendorName, Slug: r.VendorSlug},
 			CategorySlugs: nonNil(slugs[r.ID]),
 		})
 	}
@@ -117,7 +117,7 @@ func (h *handler) getProduct(c echo.Context) error {
 		ProductSummary: ProductSummary{
 			ID: p.ID, Slug: p.Slug, Title: p.Title, Summary: p.Summary, Color: p.Color, ImageURL: p.ImageUrl,
 			Price: p.PriceCents, CompareAtPrice: p.CompareAtCents,
-			Vendor:        VendorRef{ID: p.VendorID, Name: p.VendorName},
+			Vendor:        VendorRef{ID: p.VendorID, Name: p.VendorName, Slug: p.VendorSlug},
 			CategorySlugs: make([]string, 0, len(cats)),
 		},
 		Description: p.Description,
@@ -135,6 +135,43 @@ func (h *handler) getProduct(c echo.Context) error {
 		})
 	}
 	return c.JSON(http.StatusOK, detail)
+}
+
+// param is an optional query parameter (nil when empty).
+func param(c echo.Context, name string) *string {
+	if s := strings.TrimSpace(c.QueryParam(name)); s != "" {
+		return &s
+	}
+	return nil
+}
+
+func (h *handler) listVendors(c echo.Context) error {
+	rows, err := h.q.ListStoreVendors(c.Request().Context())
+	if err != nil {
+		return fmt.Errorf("list vendors: %w", err)
+	}
+	out := make([]VendorSummary, 0, len(rows))
+	for _, v := range rows {
+		out = append(out, VendorSummary{ID: v.ID, Name: v.Name, Slug: v.Slug, Location: v.Location,
+			Description: v.Description, LogoURL: v.LogoUrl, ProductCount: v.ProductCount})
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+// getVendor is a vendor page's head. Inactive vendors are not found.
+func (h *handler) getVendor(c echo.Context) error {
+	v, err := h.q.GetStoreVendorBySlug(c.Request().Context(), c.Param("slug"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("Vendor not found.")
+	}
+	if err != nil {
+		return fmt.Errorf("get vendor: %w", err)
+	}
+	return c.JSON(http.StatusOK, VendorProfile{
+		VendorSummary: VendorSummary{ID: v.ID, Name: v.Name, Slug: v.Slug, Location: v.Location,
+			Description: v.Description, LogoURL: v.LogoUrl, ProductCount: v.ProductCount},
+		BannerURL: v.BannerUrl, DispatchSLA: v.DispatchSla, CODEnabled: v.CodEnabled,
+	})
 }
 
 func nonNil(s []string) []string {

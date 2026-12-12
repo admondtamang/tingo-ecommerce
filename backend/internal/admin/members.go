@@ -14,7 +14,7 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-// Members of an organization. Anyone in the org can list them; owners (and
+// Members of the organization that owns the vendor in the path. Anyone in the org can list them; owners (and
 // super admins) add, re-role and remove. Adding someone emails them a link to
 // set their password; an org always keeps at least one owner.
 
@@ -26,7 +26,7 @@ const (
 func validRole(r string) bool { return r == RoleOwner || r == RoleStaff }
 
 func (h *handler) listMembers(c echo.Context) error {
-	rows, err := h.q.ListMembers(c.Request().Context(), c.Get(ctxOrg).(uuid.UUID))
+	rows, err := h.q.ListMembers(c.Request().Context(), currentVendor(c).OrgID)
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func (h *handler) addMember(c echo.Context) error {
 		return httpx.Validation(f)
 	}
 	ctx := c.Request().Context()
-	orgID := c.Get(ctxOrg).(uuid.UUID)
+	orgID := currentVendor(c).OrgID
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -119,7 +119,7 @@ func (h *handler) changeMember(c echo.Context, role string) error {
 		return err
 	}
 	ctx := c.Request().Context()
-	orgID := c.Get(ctxOrg).(uuid.UUID)
+	orgID := currentVendor(c).OrgID
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {

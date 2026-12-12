@@ -7,10 +7,10 @@ import { use, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Archive, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import { isRemote } from "@/lib/format";
-import type { AdminCategory, AdminProductForm, AdminProductInput, AdminVendor, ProductStatus } from "@/lib/types";
+import type { AdminCategory, AdminProductForm, AdminProductInput, ProductStatus } from "@/lib/types";
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useOnUnauthorized, useOrg } from "./admin-shell";
+import { AdminHeader, useOnUnauthorized, useVendor } from "./admin-shell";
 
 interface SizeRow {
   key: string;
@@ -22,7 +22,6 @@ interface SizeRow {
 }
 
 interface Draft {
-  vendor_id: string;
   title: string;
   summary: string;
   description: string;
@@ -40,7 +39,6 @@ const newRow = (r: Partial<SizeRow> = {}): SizeRow => ({ key: `r${++rowSeq}`, si
 
 function toDraft(p: AdminProductForm): Draft {
   return {
-    vendor_id: p.vendor_id,
     title: p.title,
     summary: p.summary,
     description: p.description,
@@ -54,8 +52,7 @@ function toDraft(p: AdminProductForm): Draft {
   };
 }
 
-const emptyDraft = (vendorId: string): Draft => ({
-  vendor_id: vendorId,
+const emptyDraft = (): Draft => ({
   title: "",
   summary: "",
   description: "",
@@ -84,7 +81,6 @@ function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; err
   return {
     errors,
     input: {
-      vendor_id: d.vendor_id,
       title: d.title.trim(),
       summary: d.summary.trim(),
       description: d.description.trim(),
@@ -101,10 +97,9 @@ function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; err
 }
 
 export function ProductFormView({ productId }: { productId?: string }) {
-  const org = useOrg();
+  const vendor = useVendor();
   const router = useRouter();
   const onUnauthorized = useOnUnauthorized();
-  const [vendors, setVendors] = useState<AdminVendor[] | null>(null);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [loaded, setLoaded] = useState<AdminProductForm | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -115,28 +110,26 @@ export function ProductFormView({ productId }: { productId?: string }) {
 
   const load = useCallback(async () => {
     try {
-      const [vs, cats, p] = await Promise.all([
-        adminApi.vendors(org.id),
+      const [cats, p] = await Promise.all([
         adminApi.categories(),
-        productId ? adminApi.product(org.id, productId) : Promise.resolve(null),
+        productId ? adminApi.product(vendor.id, productId) : Promise.resolve(null),
       ]);
-      setVendors(vs);
       setCategories(cats);
       setLoaded(p);
-      setDraft(p ? toDraft(p) : emptyDraft(vs[0]?.id ?? ""));
+      setDraft(p ? toDraft(p) : emptyDraft());
       setErrors({});
       setFailure(null);
     } catch (err) {
       if (!onUnauthorized(err)) setFailure({ text: errorMessage(err) });
     }
-  }, [org.id, productId, onUnauthorized]);
+  }, [vendor.id, productId, onUnauthorized]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data on mount
     load();
   }, [load]);
 
-  if (!draft || !vendors) {
+  if (!draft) {
     return (
       <>
         <AdminHeader title={productId ? "Edit product" : "New product"} />
@@ -167,12 +160,12 @@ export function ProductFormView({ productId }: { productId?: string }) {
     setBusy(true);
     try {
       if (loaded) {
-        const p = await adminApi.updateProduct(org.id, loaded.id, input);
+        const p = await adminApi.updateProduct(vendor.id, loaded.id, input);
         setLoaded(p);
         setDraft(toDraft(p));
         setSaved(true);
       } else {
-        const p = await adminApi.createProduct(org.id, input);
+        const p = await adminApi.createProduct(vendor.id, input);
         router.replace(`/admin/products/${p.id}`);
       }
     } catch (err) {
@@ -190,7 +183,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
     if (!loaded || !window.confirm(`Archive “${loaded.title}”? It disappears from the store; past orders keep it.`)) return;
     setBusy(true);
     try {
-      await adminApi.archiveProduct(org.id, loaded.id);
+      await adminApi.archiveProduct(vendor.id, loaded.id);
       await load();
     } catch (err) {
       if (!onUnauthorized(err)) setFailure({ text: errorMessage(err) });
@@ -234,14 +227,10 @@ export function ProductFormView({ productId }: { productId?: string }) {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <TextField id="color" label="Color" optional value={draft.color} onChange={set("color")} error={err("color")} maxLength={40} />
-              <SelectField id="vendor" label="Vendor" value={draft.vendor_id} onChange={set("vendor_id")} error={err("vendor_id")}>
-                {vendors.length === 0 && <option value="">No vendors in this organization</option>}
-                {vendors.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </SelectField>
+              <div>
+                <p className={cls.label}>Vendor</p>
+                <p className={`${cls.input} flex items-center bg-surface-container-low text-on-surface-variant`}>{vendor.name}</p>
+              </div>
             </div>
           </section>
 
@@ -351,7 +340,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
               </Notice>
             )}
             {saved && <Notice tone="info">Saved.</Notice>}
-            <button type="submit" className={cls.btnPrimary} disabled={busy || vendors.length === 0}>
+            <button type="submit" className={cls.btnPrimary} disabled={busy}>
               {busy ? "Saving…" : loaded ? "Save changes" : "Create product"}
             </button>
           </section>

@@ -129,7 +129,7 @@ const createVendor = `-- name: CreateVendor :one
 
 INSERT INTO vendors (org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url
 `
 
 type CreateVendorParams struct {
@@ -168,6 +168,9 @@ func (q *Queries) CreateVendor(ctx context.Context, arg CreateVendorParams) (Ven
 		&i.DispatchSla,
 		&i.Active,
 		&i.CreatedAt,
+		&i.Description,
+		&i.LogoUrl,
+		&i.BannerUrl,
 	)
 	return i, err
 }
@@ -326,7 +329,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 }
 
 const getVendor = `-- name: GetVendor :one
-SELECT id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at FROM vendors WHERE id = $1
+SELECT id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url FROM vendors WHERE id = $1
 `
 
 func (q *Queries) GetVendor(ctx context.Context, id uuid.UUID) (Vendor, error) {
@@ -344,40 +347,15 @@ func (q *Queries) GetVendor(ctx context.Context, id uuid.UUID) (Vendor, error) {
 		&i.DispatchSla,
 		&i.Active,
 		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getVendorInOrg = `-- name: GetVendorInOrg :one
-SELECT id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at FROM vendors WHERE id = $1 AND org_id = $2
-`
-
-type GetVendorInOrgParams struct {
-	ID    uuid.UUID `json:"id"`
-	OrgID uuid.UUID `json:"org_id"`
-}
-
-func (q *Queries) GetVendorInOrg(ctx context.Context, arg GetVendorInOrgParams) (Vendor, error) {
-	row := q.db.QueryRow(ctx, getVendorInOrg, arg.ID, arg.OrgID)
-	var i Vendor
-	err := row.Scan(
-		&i.ID,
-		&i.OrgID,
-		&i.Name,
-		&i.Slug,
-		&i.Location,
-		&i.NotificationEmail,
-		&i.CodEnabled,
-		&i.CommissionBps,
-		&i.DispatchSla,
-		&i.Active,
-		&i.CreatedAt,
+		&i.Description,
+		&i.LogoUrl,
+		&i.BannerUrl,
 	)
 	return i, err
 }
 
 const listAllVendors = `-- name: ListAllVendors :many
-SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at, o.name AS org_name,
+SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at, v.description, v.logo_url, v.banner_url, o.name AS org_name,
        (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status <> 'archived')::int AS product_count
 FROM vendors v
 JOIN organizations o ON o.id = v.org_id
@@ -396,6 +374,9 @@ type ListAllVendorsRow struct {
 	DispatchSla       string    `json:"dispatch_sla"`
 	Active            bool      `json:"active"`
 	CreatedAt         time.Time `json:"created_at"`
+	Description       string    `json:"description"`
+	LogoUrl           string    `json:"logo_url"`
+	BannerUrl         string    `json:"banner_url"`
 	OrgName           string    `json:"org_name"`
 	ProductCount      int32     `json:"product_count"`
 }
@@ -421,6 +402,9 @@ func (q *Queries) ListAllVendors(ctx context.Context) ([]ListAllVendorsRow, erro
 			&i.DispatchSla,
 			&i.Active,
 			&i.CreatedAt,
+			&i.Description,
+			&i.LogoUrl,
+			&i.BannerUrl,
 			&i.OrgName,
 			&i.ProductCount,
 		); err != nil {
@@ -591,51 +575,43 @@ func (q *Queries) ListVendorNotificationEmails(ctx context.Context, ids []uuid.U
 	return items, nil
 }
 
-const listVendorsByOrg = `-- name: ListVendorsByOrg :many
-SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at,
-       (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status <> 'archived')::int AS product_count
-FROM vendors v
-WHERE v.org_id = $1
-ORDER BY v.name
+const listVendorsForUser = `-- name: ListVendorsForUser :many
+SELECT v.id, v.name, v.slug, v.active, o.id AS org_id, o.name AS org_name, m.role
+FROM org_memberships m
+JOIN organizations o ON o.id = m.org_id
+JOIN vendors v ON v.org_id = o.id
+WHERE m.user_id = $1
+ORDER BY o.name, v.name
 `
 
-type ListVendorsByOrgRow struct {
-	ID                uuid.UUID `json:"id"`
-	OrgID             uuid.UUID `json:"org_id"`
-	Name              string    `json:"name"`
-	Slug              string    `json:"slug"`
-	Location          string    `json:"location"`
-	NotificationEmail *string   `json:"notification_email"`
-	CodEnabled        bool      `json:"cod_enabled"`
-	CommissionBps     int32     `json:"commission_bps"`
-	DispatchSla       string    `json:"dispatch_sla"`
-	Active            bool      `json:"active"`
-	CreatedAt         time.Time `json:"created_at"`
-	ProductCount      int32     `json:"product_count"`
+type ListVendorsForUserRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Slug    string    `json:"slug"`
+	Active  bool      `json:"active"`
+	OrgID   uuid.UUID `json:"org_id"`
+	OrgName string    `json:"org_name"`
+	Role    string    `json:"role"`
 }
 
-func (q *Queries) ListVendorsByOrg(ctx context.Context, orgID uuid.UUID) ([]ListVendorsByOrgRow, error) {
-	rows, err := q.db.Query(ctx, listVendorsByOrg, orgID)
+// The vendor switcher: every vendor of every organization the user belongs to.
+func (q *Queries) ListVendorsForUser(ctx context.Context, userID uuid.UUID) ([]ListVendorsForUserRow, error) {
+	rows, err := q.db.Query(ctx, listVendorsForUser, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListVendorsByOrgRow{}
+	items := []ListVendorsForUserRow{}
 	for rows.Next() {
-		var i ListVendorsByOrgRow
+		var i ListVendorsForUserRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.OrgID,
 			&i.Name,
 			&i.Slug,
-			&i.Location,
-			&i.NotificationEmail,
-			&i.CodEnabled,
-			&i.CommissionBps,
-			&i.DispatchSla,
 			&i.Active,
-			&i.CreatedAt,
-			&i.ProductCount,
+			&i.OrgID,
+			&i.OrgName,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -763,7 +739,7 @@ UPDATE vendors SET
     name = $2, location = $3, notification_email = $4, cod_enabled = $5,
     commission_bps = $6, dispatch_sla = $7, active = $8
 WHERE id = $1
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url
 `
 
 type UpdateVendorParams struct {
@@ -802,30 +778,36 @@ func (q *Queries) UpdateVendor(ctx context.Context, arg UpdateVendorParams) (Ven
 		&i.DispatchSla,
 		&i.Active,
 		&i.CreatedAt,
+		&i.Description,
+		&i.LogoUrl,
+		&i.BannerUrl,
 	)
 	return i, err
 }
 
-const updateVendorContact = `-- name: UpdateVendorContact :one
-UPDATE vendors SET location = $3, notification_email = $4
-WHERE id = $1 AND org_id = $2
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at
+const updateVendorProfile = `-- name: UpdateVendorProfile :one
+UPDATE vendors SET location = $2, description = $3, logo_url = $4, banner_url = $5
+WHERE id = $1
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url
 `
 
-type UpdateVendorContactParams struct {
-	ID                uuid.UUID `json:"id"`
-	OrgID             uuid.UUID `json:"org_id"`
-	Location          string    `json:"location"`
-	NotificationEmail *string   `json:"notification_email"`
+type UpdateVendorProfileParams struct {
+	ID          uuid.UUID `json:"id"`
+	Location    string    `json:"location"`
+	Description string    `json:"description"`
+	LogoUrl     string    `json:"logo_url"`
+	BannerUrl   string    `json:"banner_url"`
 }
 
-// Org owners may only change contact details of their own vendors.
-func (q *Queries) UpdateVendorContact(ctx context.Context, arg UpdateVendorContactParams) (Vendor, error) {
-	row := q.db.QueryRow(ctx, updateVendorContact,
+// What org members (owners and staff) edit: the vendor page. Platform
+// settings (commission, COD, active, notification email) stay with super admins.
+func (q *Queries) UpdateVendorProfile(ctx context.Context, arg UpdateVendorProfileParams) (Vendor, error) {
+	row := q.db.QueryRow(ctx, updateVendorProfile,
 		arg.ID,
-		arg.OrgID,
 		arg.Location,
-		arg.NotificationEmail,
+		arg.Description,
+		arg.LogoUrl,
+		arg.BannerUrl,
 	)
 	var i Vendor
 	err := row.Scan(
@@ -840,6 +822,9 @@ func (q *Queries) UpdateVendorContact(ctx context.Context, arg UpdateVendorConta
 		&i.DispatchSla,
 		&i.Active,
 		&i.CreatedAt,
+		&i.Description,
+		&i.LogoUrl,
+		&i.BannerUrl,
 	)
 	return i, err
 }
