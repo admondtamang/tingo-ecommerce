@@ -151,7 +151,7 @@ export function OrgsView() {
     if (await save.run(() => adminApi.platform.createOrg(name.trim()))) {
       setName("");
       setCreating(false);
-      // The org picker reads the session's orgs: a full load picks the new one up.
+      // Reload so every platform list (and the org choices in forms) picks it up.
       window.location.reload();
     }
   }

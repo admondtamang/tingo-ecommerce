@@ -1,6 +1,6 @@
 -- Demo data (development only). Wipes everything and reloads the catalog
 -- the storefront mock used, so screens look identical against the real API.
-TRUNCATE password_tokens, sessions, outbox, order_items, vendor_orders, orders, cart_items, carts, coupons,
+TRUNCATE admin_audit, password_tokens, sessions, outbox, order_items, vendor_orders, orders, cart_items, carts, coupons,
          product_variants, product_categories, products, categories, vendors,
          org_memberships, organizations, users RESTART IDENTITY CASCADE;
 ALTER SEQUENCE order_number_seq RESTART WITH 84292;
