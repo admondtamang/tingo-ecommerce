@@ -165,6 +165,7 @@ Each needs approval before work starts.
 | ~~C4 — Vendor catalog editing~~ | Done | |
 | ~~C5 — Platform admin~~ | Done | |
 | ~~C6 — Deployment~~ | Done (setup); going live needs a host and accounts | See [DEPLOY.md](DEPLOY.md). |
+| **F — Lists: paging, sort, filters, search** | Review + plan written; awaiting approval | [Plan](plans/F-lists-search.md) — fixes admin orders stuck at the newest 50, the silent 500-product cap and the 200-row audit cap |
 | **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 subdomains, phase 3 S3/MinIO uploads | [Spec](plans/D-vendor-pages-masquerade.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments, shipping rates (shipping is free today).
