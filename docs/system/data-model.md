@@ -1,6 +1,6 @@
 # Data model
 
-Schema: `backend/db/migrations` (goose). Queries: `backend/db/queries` (sqlc). Migrations so far: 00001–00007.
+Schema: `backend/db/migrations` (goose). Queries: `backend/db/queries` (sqlc). Migrations so far: 00001–00008.
 
 ```mermaid
 erDiagram
@@ -23,6 +23,9 @@ erDiagram
     vendors |o--o{ sessions : "acting as"
     users ||--o{ password_tokens : ""
     users ||--o{ admin_audit : actor
+    users |o--o{ addresses : "address book"
+    vendors |o--o{ addresses : owns
+    vendors |o--o| addresses : "ship_from_address_id"
 ```
 
 ## Tables
@@ -32,7 +35,7 @@ erDiagram
 | `users` | Customers and admins | `is_super_admin`; argon2id `password_hash`; `failed_logins`/`locked_until` for lockout |
 | `organizations` | A business; owns vendors | Created by super admins only |
 | `org_memberships` | User ↔ org with `role` | `owner` or `staff`; the last owner can't be removed |
-| `vendors` | A shop (storefront page `/vendors/:slug`) | `commission_bps` 0–10000, `dispatch_sla`, `cod_enabled`, `active`, `notification_email`, `location` (free text), description/logo/banner |
+| `vendors` | A shop (storefront page `/vendors/:slug`) | `commission_bps` 0–10000, `dispatch_sla`, `cod_enabled`, `active`, `notification_email`, `location` (free text), description/logo/banner, `ship_from_address_id` (I3) |
 | `products` | Belongs to one vendor | `status` draft/active/archived; `price_cents`, `compare_at_cents`; `cod_eligible`; `updated_at` = optimistic lock |
 | `product_variants` | Sizes | `stock >= 0`; SKU |
 | `categories` | Two-level tree | `parent_id` |
@@ -45,6 +48,7 @@ erDiagram
 | `sessions` | Sign-in sessions | only the token's SHA-256; `acting_vendor_id` for masquerade |
 | `password_tokens` | Reset / invite links | hashed, single use, expiry |
 | `outbox` | Pending emails | status, attempts, `run_at` backoff |
+| `addresses` | Structured addresses ([addresses.md](addresses.md)) | `user_id` or `vendor_id` (at most one); one default per user; ISO country; lat/lng both or neither |
 | `admin_audit` | Every non-GET by a super admin | actor, acting vendor, route, status |
 
 ## Invariants
@@ -52,4 +56,4 @@ erDiagram
 - Discount is split across vendors by largest remainder, so vendor shares sum exactly to the order discount.
 - Indexes for lists and `pg_trgm` search: migration 00006 (see [lists.md](lists.md)).
 
-Verified against: `main` @ 72155b4
+Verified against: `i-shipping` @ I1

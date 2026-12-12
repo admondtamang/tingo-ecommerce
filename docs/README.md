@@ -12,6 +12,7 @@ same PR. Every new feature starts here, not in the code.
 | [system/cart-checkout.md](system/cart-checkout.md) | Cart lifecycle, the calculator, the checkout transaction, error codes |
 | [system/orders-emails.md](system/orders-emails.md) | Vendor order statuses, cancel/restock, the outbox and emails, background jobs |
 | [system/access.md](system/access.md) | Sign-in, sessions, roles, vendor scoping, masquerade, audit |
+| [system/addresses.md](system/addresses.md) | Structured addresses, autocomplete (Photon), the customer address book |
 | [system/lists.md](system/lists.md) | The list contract: paging, sorting, filters, search |
 | [system/web.md](system/web.md) | Page map, providers, how the web app talks to the API |
 | [DEPLOY.md](DEPLOY.md) | Running it in production |

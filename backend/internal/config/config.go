@@ -40,6 +40,11 @@ type Config struct {
 	// For local testing only; `tingo dev` turns it on. Refused in production.
 	DevLogin bool
 
+	// GeocoderURL is the Photon instance used for address autocomplete
+	// (GEOCODER_URL). "off" turns autocomplete off (manual entry only).
+	// The public instance is fair-use; self-host Photon in production.
+	GeocoderURL string
+
 	databaseURLSet bool
 }
 
@@ -59,6 +64,7 @@ func Load() Config {
 		MailFrom:     env("MAIL_FROM", "TINGO <orders@tingo.store>"),
 
 		DevLogin:       env("DEV_LOGIN", "") == "true",
+		GeocoderURL:    unlessOff(env("GEOCODER_URL", "https://photon.komoot.io")),
 		databaseURLSet: dbSet && os.Getenv("DATABASE_URL") != "",
 	}
 }
@@ -111,6 +117,13 @@ func (c Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func unlessOff(v string) string {
+	if v == "off" {
+		return ""
+	}
+	return v
 }
 
 func env(key, def string) string {

@@ -11,6 +11,31 @@ import (
 	"github.com/google/uuid"
 )
 
+type Address struct {
+	ID                uuid.UUID     `json:"id"`
+	UserID            uuid.NullUUID `json:"user_id"`
+	VendorID          uuid.NullUUID `json:"vendor_id"`
+	Label             string        `json:"label"`
+	Name              string        `json:"name"`
+	Phone             string        `json:"phone"`
+	Line1             string        `json:"line1"`
+	Line2             string        `json:"line2"`
+	DependentLocality string        `json:"dependent_locality"`
+	City              string        `json:"city"`
+	State             string        `json:"state"`
+	StateCode         string        `json:"state_code"`
+	PostalCode        string        `json:"postal_code"`
+	CountryCode       string        `json:"country_code"`
+	Lat               *float64      `json:"lat"`
+	Lng               *float64      `json:"lng"`
+	PlaceID           string        `json:"place_id"`
+	Provider          string        `json:"provider"`
+	Formatted         string        `json:"formatted"`
+	IsDefault         bool          `json:"is_default"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
+}
+
 type AdminAudit struct {
 	ID             int64         `json:"id"`
 	ActorID        uuid.NullUUID `json:"actor_id"`
@@ -189,20 +214,21 @@ type User struct {
 }
 
 type Vendor struct {
-	ID                uuid.UUID `json:"id"`
-	OrgID             uuid.UUID `json:"org_id"`
-	Name              string    `json:"name"`
-	Slug              string    `json:"slug"`
-	Location          string    `json:"location"`
-	NotificationEmail *string   `json:"notification_email"`
-	CodEnabled        bool      `json:"cod_enabled"`
-	CommissionBps     int32     `json:"commission_bps"`
-	DispatchSla       string    `json:"dispatch_sla"`
-	Active            bool      `json:"active"`
-	CreatedAt         time.Time `json:"created_at"`
-	Description       string    `json:"description"`
-	LogoUrl           string    `json:"logo_url"`
-	BannerUrl         string    `json:"banner_url"`
+	ID                uuid.UUID     `json:"id"`
+	OrgID             uuid.UUID     `json:"org_id"`
+	Name              string        `json:"name"`
+	Slug              string        `json:"slug"`
+	Location          string        `json:"location"`
+	NotificationEmail *string       `json:"notification_email"`
+	CodEnabled        bool          `json:"cod_enabled"`
+	CommissionBps     int32         `json:"commission_bps"`
+	DispatchSla       string        `json:"dispatch_sla"`
+	Active            bool          `json:"active"`
+	CreatedAt         time.Time     `json:"created_at"`
+	Description       string        `json:"description"`
+	LogoUrl           string        `json:"logo_url"`
+	BannerUrl         string        `json:"banner_url"`
+	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
 }
 
 type VendorOrder struct {

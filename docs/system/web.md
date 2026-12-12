@@ -34,7 +34,9 @@ flowchart TD
 | `checkout-view.tsx` | Contact (email/phone, one required), shipping address, billing ("same as shipping" default), place order, maps server field errors |
 | `cart-view.tsx`, `order-summary.tsx` | Cart lines and totals from the server cart |
 | `order-view.tsx` | Order page: vendor packages, shipping and billing |
+| `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
+| `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
 | `admin/list/*` | `DataTable`, `Pagination`, `SearchInput`, `FilterSelect`, `useListParams` |
 | `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock) |
 
-Verified against: `main` @ 72155b4
+Verified against: `i-shipping` @ I1

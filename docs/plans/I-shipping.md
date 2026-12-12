@@ -1,6 +1,6 @@
 # I — Addresses, UPS rates, cash-on-delivery fee, free shipping
 
-Status: **draft, awaiting approval.**
+Status: **approved, in progress.** I1 done (addresses, autocomplete, address book). Next: I2.
 Touches: [data-model](../system/data-model.md), [api](../system/api.md), [cart-checkout](../system/cart-checkout.md),
 [orders-emails](../system/orders-emails.md), [web](../system/web.md).
 
@@ -208,12 +208,11 @@ commission stays on products only (subtotal − discount).
 - Store page: COD fee, Ships with UPS, ship-from address.
 - Order page, admin order detail, emails: method, shipping per vendor, billing.
 
-## Open questions
-1. **Payment for UPS orders.** `orders.payment_method` only allows `'cod'` today. Assumption: every order is still paid
-   in cash (UPS collects on delivery); the new field is the *shipping* method. Confirm, or UPS needs online payment
-   (separate, larger phase).
-2. **Existing COD switches.** Vendors already have `cod_enabled` and products `cod_eligible`; today a "no" blocks
-   checkout. Proposal: they now only remove the COD *option*; if neither option is left the cart blocks as today.
+## Resolved questions
+1. **Payment for UPS orders** → no online payment for now. Every order is paid in cash (`orders.payment_method`
+   stays `'cod'`, UPS collects on delivery); the new `shipping_method` is how it travels.
+2. **Existing COD switches** (`vendors.cod_enabled`, `products.cod_eligible`) → they now only remove the COD *option*;
+   the cart blocks only when no option is left.
 
 ## Not in scope
 Other UPS services, real box definitions, label printing/tracking, online payment, international duties.

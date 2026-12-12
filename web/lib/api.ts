@@ -12,6 +12,9 @@
  * sign-in the server merges the guest cart into it, so we drop the token.
  */
 import type {
+  AddressSuggestions,
+  SavedAddress,
+  SavedAddressInput,
   AdminAuditPage,
   AdminAuditParams,
   AdminCouponParams,
@@ -223,6 +226,22 @@ export const authApi = {
   },
   orders: () => browserFetch<AccountOrder[]>("/store/account/orders"),
 };
+
+/** Customer address book (signed in). */
+export const addressApi = {
+  list: () => browserFetch<{ items: SavedAddress[] }>("/store/account/addresses"),
+  create: (a: SavedAddressInput) => send<SavedAddress>("POST", "/store/account/addresses", a),
+  update: (id: string, a: SavedAddressInput) => send<SavedAddress>("PUT", `/store/account/addresses/${id}`, a),
+  remove: (id: string) => send<void>("DELETE", `/store/account/addresses/${id}`),
+  makeDefault: (id: string) => send<{ items: SavedAddress[] }>("POST", `/store/account/addresses/${id}/default`),
+};
+
+/** Address autocomplete, proxied by the API (Photon / OpenStreetMap). */
+export function searchAddresses(q: string, country: string, signal?: AbortSignal): Promise<AddressSuggestions> {
+  const p = new URLSearchParams({ q });
+  if (country) p.set("country", country);
+  return browserFetch<AddressSuggestions>(`/store/geo/autocomplete?${p}`, { signal });
+}
 
 // ── Admin (browser; the session is an HttpOnly cookie on this origin) ──
 

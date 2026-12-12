@@ -128,6 +128,47 @@ export interface Address {
   postal_code: string;
 }
 
+/**
+ * Structured postal address (Go: address.Address). Used by the address book now; the cart, checkout and order
+ * snapshots move to it in plan I5. `provider` is "photon" when picked from autocomplete, else "manual".
+ */
+export interface FullAddress {
+  line1: string;
+  line2: string;
+  /** Ward, tole, neighbourhood. */
+  dependent_locality: string;
+  city: string;
+  state: string;
+  /** "CA", "ON"; the server fills it for US/Canada when empty. */
+  state_code: string;
+  postal_code: string;
+  /** ISO 3166-1 alpha-2. */
+  country_code: string;
+  lat: number | null;
+  lng: number | null;
+  place_id: string;
+  provider: "photon" | "manual";
+  formatted: string;
+}
+
+/** An entry in the customer's address book (GET /store/account/addresses). */
+export interface SavedAddress extends FullAddress {
+  id: string;
+  label: string;
+  name: string;
+  phone: string;
+  is_default: boolean;
+  created_at: string;
+}
+
+export type SavedAddressInput = FullAddress & { label: string; name: string; phone: string; is_default?: boolean };
+
+/** GET /store/geo/autocomplete. `enabled` is false when the server has autocomplete turned off. */
+export interface AddressSuggestions {
+  items: FullAddress[];
+  enabled: boolean;
+}
+
 /** Who pays, and where. Checkout copies the shipping name and address when they are the same. */
 export interface BillingAddress extends Address {
   name: string;

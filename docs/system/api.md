@@ -18,6 +18,8 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `POST /store/checkout` | Place the order ([cart-checkout.md](cart-checkout.md)) |
 | `GET /store/orders/:number` | Order page (access key for guests, or the owner's session) |
 | `GET /store/account/orders` | Signed-in customer's orders |
+| `GET /store/geo/autocomplete?q=&country=` | Address suggestions ([addresses.md](addresses.md)); rate limited |
+| `GET/POST /store/account/addresses` · `PUT/DELETE …/:id` · `POST …/:id/default` | Customer address book (signed in) |
 
 Every cart route answers the full recalculated cart.
 
@@ -55,4 +57,4 @@ Every cart route answers the full recalculated cart.
 
 `GET /healthz` — liveness.
 
-Verified against: `main` @ 72155b4
+Verified against: `i-shipping` @ I1

@@ -9,6 +9,7 @@ import { money } from "@/lib/format";
 import type { AccountOrder, VendorOrderStatus } from "@/lib/types";
 import { hardNavigate, useAccount } from "../account-provider";
 import { PasswordField, TextField, apiFailure, type FieldErrors } from "../form";
+import { AddressBook } from "./address-book";
 import { Notice, cls } from "../ui";
 
 const statusText: Record<VendorOrderStatus, string> = {
@@ -79,6 +80,7 @@ export function AccountView() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px] items-start">
+        <div className="flex flex-col gap-6 min-w-0">
         <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4 min-w-0`} aria-labelledby="orders-h">
           <h2 id="orders-h" className="text-headline-md font-semibold">
             Orders
@@ -116,6 +118,8 @@ export function AccountView() {
             </ul>
           )}
         </section>
+        <AddressBook />
+        </div>
 
         <div className="flex flex-col gap-6 min-w-0">
           <ProfileForm name={account.name} onSaved={refresh} />
