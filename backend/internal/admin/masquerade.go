@@ -15,8 +15,11 @@ import (
 // Masquerade: a super admin acts as one vendor, with owner rights in it, to
 // use the vendor screens. The state lives on the server session (see
 // auth.Sessions.StartActing) and lasts at most auth.ActingTTL. While acting,
-// the platform screens are closed, and start, exit and every change request
-// are written to admin_audit.
+// the platform screens are closed. Start and exit are written to admin_audit,
+// like every change a super admin makes (auditSuperAdmin).
+
+// ctxSelfAudited marks start/exit requests: they write their own rows.
+const ctxSelfAudited = "admin.self_audited"
 
 const (
 	auditStart   = "act.start"
@@ -25,11 +28,15 @@ const (
 )
 
 func (h *handler) audit(c echo.Context, vendorID uuid.UUID, action string, status int) {
+	h.writeAudit(c, uuid.NullUUID{UUID: vendorID, Valid: true}, action, status)
+}
+
+func (h *handler) writeAudit(c echo.Context, vendor uuid.NullUUID, action string, status int) {
 	u := currentUser(c)
 	r := c.Request()
 	err := h.q.InsertAudit(r.Context(), db.InsertAuditParams{
 		ActorID: uuid.NullUUID{UUID: u.ID, Valid: true}, ActorEmail: u.Email,
-		ActingVendorID: uuid.NullUUID{UUID: vendorID, Valid: true}, Action: action,
+		ActingVendorID: vendor, Action: action,
 		Method: r.Method, Path: r.URL.Path, Route: c.Path(), Status: int32(status),
 	})
 	if err != nil {
@@ -37,20 +44,27 @@ func (h *handler) audit(c echo.Context, vendorID uuid.UUID, action string, statu
 	}
 }
 
-// auditActing records every non-GET request made while acting, with the
-// status it ended with, whether it succeeded or not.
-func (h *handler) auditActing(next echo.HandlerFunc) echo.HandlerFunc {
+// auditSuperAdmin records every non-GET request a super admin makes, with the
+// status it ended with, whether it succeeded or not. The row names the vendor
+// in the path (/admin/vendors/:vendor), else the vendor acted as, else none.
+func (h *handler) auditSuperAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		a, acting := auth.CurrentActing(c)
 		m := c.Request().Method
-		if !acting || m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions {
+		if !currentUser(c).IsSuperAdmin || m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions {
 			return next(c)
 		}
+		a, acting := auth.CurrentActing(c)
 		err := next(c)
-		if a2, still := auth.CurrentActing(c); !still || a2 != a {
-			return err // start/exit write their own rows
+		if selfAudited, _ := c.Get(ctxSelfAudited).(bool); selfAudited {
+			return err
 		}
-		h.audit(c, a.VendorID, auditRequest, statusOf(c, err))
+		var vendor uuid.NullUUID
+		if v, ok := c.Get(ctxVendor).(db.Vendor); ok {
+			vendor = uuid.NullUUID{UUID: v.ID, Valid: true}
+		} else if acting {
+			vendor = uuid.NullUUID{UUID: a.VendorID, Valid: true}
+		}
+		h.writeAudit(c, vendor, auditRequest, statusOf(c, err))
 		return err
 	}
 }
@@ -75,6 +89,7 @@ func statusOf(c echo.Context, err error) int {
 // startActing makes the super admin's session act as the vendor. Acting as
 // another vendor while already acting ends the first one.
 func (h *handler) startActing(c echo.Context) error {
+	c.Set(ctxSelfAudited, true)
 	if !currentUser(c).IsSuperAdmin {
 		return httpx.NotFound("Not found.")
 	}
@@ -101,6 +116,7 @@ func (h *handler) startActing(c echo.Context) error {
 
 // exitActing ends the masquerade. Calling it when not acting is a no-op.
 func (h *handler) exitActing(c echo.Context) error {
+	c.Set(ctxSelfAudited, true)
 	if a, ok := auth.CurrentActing(c); ok {
 		if err := h.sess.StopActing(c); err != nil {
 			return err

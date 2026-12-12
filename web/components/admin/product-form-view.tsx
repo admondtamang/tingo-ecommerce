@@ -10,7 +10,7 @@ import { isRemote } from "@/lib/format";
 import type { AdminCategory, AdminProductForm, AdminProductInput, ProductStatus } from "@/lib/types";
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useOnUnauthorized, useVendor } from "./admin-shell";
+import { AdminHeader, useOnUnauthorized, useVendor, useVendorLinks } from "./admin-shell";
 
 interface SizeRow {
   key: string;
@@ -98,6 +98,7 @@ function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; err
 
 export function ProductFormView({ productId }: { productId?: string }) {
   const vendor = useVendor();
+  const links = useVendorLinks();
   const router = useRouter();
   const onUnauthorized = useOnUnauthorized();
   const [categories, setCategories] = useState<AdminCategory[]>([]);
@@ -166,7 +167,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
         setSaved(true);
       } else {
         const p = await adminApi.createProduct(vendor.id, input);
-        router.replace(`/admin/products/${p.id}`);
+        router.replace(links.product(p.id));
       }
     } catch (err) {
       if (onUnauthorized(err)) return;
@@ -199,7 +200,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
   return (
     <>
       <AdminHeader title={loaded ? loaded.title : "New product"}>
-        <Link href="/admin/products" className={cls.btnSecondary}>
+        <Link href={links.products} className={cls.btnSecondary}>
           <ArrowLeft className="size-[18px]" aria-hidden="true" />
           <span className="hidden sm:inline">Products</span>
         </Link>

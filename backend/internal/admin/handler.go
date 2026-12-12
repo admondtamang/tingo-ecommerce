@@ -2,8 +2,9 @@
 // /admin/vendors/:vendor and every query there is scoped to that one vendor:
 // its orders and catalog, plus the members of the organization that owns it.
 // Org members reach every vendor of their organizations. Super admins also get
-// /admin/platform: organizations, vendors, coupons and categories. They reach
-// vendor screens only by acting as a vendor (masquerade.go).
+// /admin/platform: organizations, vendors, users, coupons and categories. They
+// can open any vendor's screens directly, or act as the vendor (masquerade.go);
+// every change they make is written to admin_audit.
 package admin
 
 import (
@@ -67,7 +68,7 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	g.GET("/dev-login", h.devUsers)
 	g.POST("/dev-login", h.devSignIn)
 
-	adm := g.Group("", auth.RequireUser, h.requireAdmin, h.auditActing)
+	adm := g.Group("", auth.RequireUser, h.requireAdmin, h.auditSuperAdmin)
 	adm.GET("/me", h.me)
 	// Outside the platform group: switching vendors while acting is allowed.
 	adm.POST("/platform/vendors/:id/act", h.startActing)
@@ -207,8 +208,8 @@ func (h *handler) requireOwner(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 // requireVendor checks the :vendor path param against the caller's access:
-// members of the vendor's organization (owners and staff), and a super admin
-// whose session acts as exactly this vendor (owner rights). A vendor the caller
+// members of the vendor's organization (owners and staff), and super admins
+// (owner rights, every vendor; their changes are audited). A vendor the caller
 // cannot see answers 404, the same as one that does not exist.
 func (h *handler) requireVendor(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -227,11 +228,7 @@ func (h *handler) requireVendor(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		u := currentUser(c)
 		role := RoleOwner
-		if a, acting := auth.CurrentActing(c); u.IsSuperAdmin {
-			if !acting || a.VendorID != v.ID {
-				return notFound
-			}
-		} else {
+		if !u.IsSuperAdmin {
 			m, err := h.q.GetMembership(ctx, db.GetMembershipParams{OrgID: v.OrgID, UserID: u.ID})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return notFound
@@ -285,49 +282,50 @@ type ActingRef struct {
 
 func (h *handler) buildMe(ctx context.Context, u db.User, acting *auth.Acting) (Me, error) {
 	me := Me{ID: u.ID, Email: u.Email, Name: u.Name, IsSuperAdmin: u.IsSuperAdmin, Orgs: []OrgRef{}}
-	add := func(orgID uuid.UUID, orgName, role string, v *VendorRef) {
-		if n := len(me.Orgs); n == 0 || me.Orgs[n-1].ID != orgID {
-			me.Orgs = append(me.Orgs, OrgRef{ID: orgID, Name: orgName, Role: role, Vendors: []VendorRef{}})
-		}
-		if v != nil {
-			o := &me.Orgs[len(me.Orgs)-1]
-			o.Vendors = append(o.Vendors, *v)
-		}
+	if !u.IsSuperAdmin {
+		orgs, err := h.orgsForUser(ctx, u.ID)
+		me.Orgs = orgs
+		return me, err
 	}
-	if u.IsSuperAdmin {
-		if acting == nil {
-			return me, nil
-		}
-		v, err := h.q.GetVendor(ctx, acting.VendorID)
-		if err != nil {
-			return me, err
-		}
-		org, err := h.q.GetOrganization(ctx, v.OrgID)
-		if err != nil {
-			return me, err
-		}
-		add(org.ID, org.Name, RoleOwner, &VendorRef{ID: v.ID, Name: v.Name, Slug: v.Slug, Active: v.Active})
-		me.Acting = &ActingRef{VendorID: v.ID, VendorName: v.Name, OrgName: org.Name,
-			StartedAt: acting.StartedAt, ExpiresAt: acting.ExpiresAt()}
+	if acting == nil {
 		return me, nil
 	}
-	ms, err := h.q.ListMembershipsForUser(ctx, u.ID)
+	v, err := h.q.GetVendor(ctx, acting.VendorID)
 	if err != nil {
 		return me, err
 	}
-	vs, err := h.q.ListVendorsForUser(ctx, u.ID)
+	org, err := h.q.GetOrganization(ctx, v.OrgID)
 	if err != nil {
 		return me, err
+	}
+	me.Orgs = []OrgRef{{ID: org.ID, Name: org.Name, Role: RoleOwner,
+		Vendors: []VendorRef{{ID: v.ID, Name: v.Name, Slug: v.Slug, Active: v.Active}}}}
+	me.Acting = &ActingRef{VendorID: v.ID, VendorName: v.Name, OrgName: org.Name,
+		StartedAt: acting.StartedAt, ExpiresAt: acting.ExpiresAt()}
+	return me, nil
+}
+
+// orgsForUser lists the organizations a user belongs to, each with its vendors.
+func (h *handler) orgsForUser(ctx context.Context, userID uuid.UUID) ([]OrgRef, error) {
+	orgs := []OrgRef{}
+	ms, err := h.q.ListMembershipsForUser(ctx, userID)
+	if err != nil {
+		return orgs, err
+	}
+	vs, err := h.q.ListVendorsForUser(ctx, userID)
+	if err != nil {
+		return orgs, err
 	}
 	// Both lists are ordered by org name; an org with no vendor yet still shows.
 	i := 0
 	for _, m := range ms {
-		add(m.OrgID, m.OrgName, m.Role, nil)
+		o := OrgRef{ID: m.OrgID, Name: m.OrgName, Role: m.Role, Vendors: []VendorRef{}}
 		for ; i < len(vs) && vs[i].OrgID == m.OrgID; i++ {
-			add(m.OrgID, m.OrgName, m.Role, &VendorRef{ID: vs[i].ID, Name: vs[i].Name, Slug: vs[i].Slug, Active: vs[i].Active})
+			o.Vendors = append(o.Vendors, VendorRef{ID: vs[i].ID, Name: vs[i].Name, Slug: vs[i].Slug, Active: vs[i].Active})
 		}
+		orgs = append(orgs, o)
 	}
-	return me, nil
+	return orgs, nil
 }
 
 func (h *handler) me(c echo.Context) error {

@@ -157,7 +157,7 @@ func TestSignInAndScoping(t *testing.T) {
 	anon := &client{t: t, e: e}
 	expect(t, anon.do(http.MethodGet, "/admin/me", nil), http.StatusUnauthorized)
 	users := decode[[]struct{ Email string }](t, anon.do(http.MethodGet, "/admin/dev-login", nil))
-	if len(users) != 2 || users[0].Email != "admin@tingo.store" {
+	if len(users) != 3 || users[0].Email != "admin@tingo.store" {
 		t.Fatalf("dev users = %+v", users)
 	}
 	expect(t, anon.do(http.MethodPost, "/admin/dev-login", map[string]string{"email": "nobody@example.com"}), http.StatusUnprocessableEntity)
@@ -218,11 +218,11 @@ func TestSignInAndScoping(t *testing.T) {
 
 	super := &client{t: t, e: e}
 	expect(t, super.do(http.MethodPost, "/admin/dev-login", map[string]string{"email": "admin@tingo.store"}), http.StatusOK)
-	// No switcher for the super admin: vendor screens only by acting as one (TestMasquerade).
+	// No switcher for the super admin, but every vendor's screens open directly.
 	if m := decode[me](t, super.do(http.MethodGet, "/admin/me", nil)); !m.IsSuperAdmin || len(m.Orgs) != 0 {
 		t.Fatalf("super me = %+v", m)
 	}
-	expect(t, super.do(http.MethodGet, vendorPath(baseLoom)+"/products", nil), http.StatusNotFound)
+	expect(t, super.do(http.MethodGet, vendorPath(baseLoom)+"/products", nil), http.StatusOK)
 
 	expect(t, owner.do(http.MethodPost, "/auth/logout", nil), http.StatusNoContent)
 	expect(t, owner.do(http.MethodGet, "/admin/me", nil), http.StatusUnauthorized)

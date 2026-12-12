@@ -6,7 +6,8 @@ Priority: customer storefront + checkout first; admin kept minimal. Built-in aut
 **Status (Dec 2026):** Milestones A and B are done, merged to `main` ([PR #1](https://github.com/admondtamang/tingo-ecommerce/pull/1)),
 and checked item by item against the original requirements (see [Acceptance](#acceptance-check)).
 C1–C6 are merged to `main` (PRs #3–#6). **Milestone D phase 1** — vendor pages, vendor switcher, super-admin
-masquerade ([spec](plans/D-vendor-pages-masquerade.md)) — is done on branch `d-vendor-pages-masquerade`, awaiting review.
+masquerade ([spec](plans/D-vendor-pages-masquerade.md)) — is merged (PR #7). **D follow-up** (super admins edit
+directly, Members directory, Yangla demo vendor) is on branch `e-admin-users`, awaiting review.
 Going live still needs a host, managed Postgres, SMTP and a domain.
 
 ## Waiting on a decision
@@ -88,7 +89,7 @@ Going live still needs a host, managed Postgres, SMTP and a domain.
 
 ### Quality gates (all green at merge)
 - CI runs on every PR and push to `main`
-- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 61 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org and cross-vendor access, masquerade (expiry, platform lock, audit order), forged/expired sessions, lockout, rate limit, cart merge, concurrent last-owner removal, production config checks, SMTP TLS/auth modes
+- Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` — 63 tests, incl. 20 concurrent checkouts for the last unit (exactly 1 wins), last coupon use, 10 concurrent cancels (restock once), cross-org and cross-vendor access, masquerade (expiry, platform lock, audit order), super-admin direct edits and audit, user directory (filters, edit, reset), forged/expired sessions, lockout, rate limit, cart merge, concurrent last-owner removal, production config checks, SMTP TLS/auth modes
 - Web: `npm run lint`, `tsc --noEmit`, `npm run build`
 - Playwright end-to-end flows against the real stack (desktop + mobile, no horizontal overflow)
 
@@ -121,7 +122,7 @@ Original requirements vs. what shipped (verified Dec 2026).
 Not done yet: an actual production deploy (needs accounts), analytics (see Next).
 
 ## Milestone D — vendor pages, switcher, masquerade ([spec](plans/D-vendor-pages-masquerade.md))
-Phase 1 done, awaiting review:
+Phase 1 done (PR #7):
 - [x] 1. Admin works inside one vendor: routes under `/admin/vendors/:vendor`, queries filtered by `vendor_id`, products
   created for the vendor in the path; `/admin/me` lists each org with its vendors; vendor switcher grouped by org
 - [x] 2. Masquerade: super admin acts as one vendor (owner rights) from the platform vendors list; state on the server
@@ -131,6 +132,16 @@ Phase 1 done, awaiting review:
 - [x] 4. Vendor pages: `/vendors` directory, `/vendors/[slug]` (banner, logo or initials, facts, description, active
   products with filter and sort), "Sold by" links; admin Store page for owners and staff (migration 00005)
 - [x] 5. Docs, Playwright smoke (desktop + phone), PR
+
+Follow-up (branch `e-admin-users`, awaiting review):
+- [x] Super admins edit orders, products and members directly as TINGO admin (no masquerade):
+  `/admin/platform/v/[vendor]/{orders,products}/[id]` and `/members`, with a "editing as TINGO admin" strip.
+  `requireVendor` admits super admins for every vendor. "Act as" stays on the Vendors list to see a vendor's own view.
+- [x] Every non-GET request by a super admin is written to `admin_audit` (`auditSuperAdmin`), with the vendor in the
+  path, else the vendor acted as, else none (platform changes)
+- [x] Members directory (`/admin/platform/users`): everyone, admins or customers, search, paging, each account's
+  organizations (with role) and vendors; account page to edit name and email and send a password reset link
+- [x] Demo data: organization Yangla, vendor Yangla Clothing (3 hoodies, 3 tees), owner `owner@yangla.store`
 
 Next phases (each needs approval):
 - [ ] Phase 2: vendor subdomains (`<slug>.tingo.store`, shared cookies, wildcard TLS — needs DNS access)
@@ -154,7 +165,7 @@ Each needs approval before work starts.
 | ~~C4 — Vendor catalog editing~~ | Done | |
 | ~~C5 — Platform admin~~ | Done | |
 | ~~C6 — Deployment~~ | Done (setup); going live needs a host and accounts | See [DEPLOY.md](DEPLOY.md). |
-| **D — Vendor pages + masquerade** | Phase 1 done (awaiting review); phase 2 subdomains, phase 3 S3/MinIO uploads | [Spec](plans/D-vendor-pages-masquerade.md) |
+| **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 subdomains, phase 3 S3/MinIO uploads | [Spec](plans/D-vendor-pages-masquerade.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments, shipping rates (shipping is free today).
 
@@ -164,7 +175,7 @@ make infra && make migrate && make seed   # Postgres + Mailpit (Docker), schema,
 cd backend && go run ./cmd/tingo dev      # API :8080 + worker (emails, cart cleanup), dev sign-in on
 cd web && npm install && API_URL=http://localhost:8080 npm run dev   # store :3000, admin /admin
 ```
-Demo accounts (password `tingo-demo-pass`): `admin@tingo.store` (super admin), `owner@knitlab.co` (org owner), `shopper@tingo.store` (customer).
+Demo accounts (password `tingo-demo-pass`): `admin@tingo.store` (super admin), `owner@knitlab.co` (owner of Northwind: KnitLab, Northline), `owner@yangla.store` (owner of Yangla: Yangla Clothing), `shopper@tingo.store` (customer).
 Mailpit inbox: http://localhost:8025 · demo coupons: `WELCOME10`, `WINTER20` (over $100), `FALL15` (expired).
 To share a local run, tunnel port **3000** (it serves pages and proxies `/api`), e.g. `ssh -p 443 -R0:localhost:3000 qr@free.pinggy.io`.
 Cloud Claude sessions cannot open public tunnels (their egress proxy re-terminates TLS), so previews from there are screenshots.

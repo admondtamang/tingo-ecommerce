@@ -229,6 +229,7 @@ export interface AdminVendorDetail {
   logo_url: string;
   banner_url: string;
   active: boolean;
+  org_id: string;
   org_name: string;
   role: AdminRole;
 }
@@ -266,6 +267,41 @@ export interface AdminMe {
   orgs: AdminOrgRef[];
   acting: AdminActing | null;
 }
+
+/** GET /admin/platform/users: one account, with its organizations and vendors as text. */
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  name: string;
+  is_super_admin: boolean;
+  created_at: string;
+  has_password: boolean;
+  locked: boolean;
+  /** "Northwind Collective (owner), …"; empty for customers. */
+  org_names: string;
+  vendor_names: string;
+}
+
+export interface AdminUserList {
+  users: AdminUserRow[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+/** GET /admin/platform/users/:id */
+export interface AdminUserDetail {
+  id: string;
+  email: string;
+  name: string;
+  is_super_admin: boolean;
+  has_password: boolean;
+  locked_until: string | null;
+  created_at: string;
+  orgs: AdminOrgRef[];
+}
+
+export type AdminUserKind = "admin" | "customer";
 
 /** One masquerade audit row: start, exit, or a change made while acting. */
 export interface AdminAuditRow {

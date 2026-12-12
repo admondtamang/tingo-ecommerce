@@ -40,6 +40,10 @@ func registerPlatform(g *echo.Group, h *handler) {
 	g.GET("/audit", h.listAudit)
 	g.GET("/orders", h.listPlatformOrders)
 	g.GET("/products", h.listPlatformProducts)
+	g.GET("/users", h.listUsers)
+	g.GET("/users/:id", h.getUser)
+	g.PATCH("/users/:id", h.updateUser)
+	g.POST("/users/:id/password-reset", h.sendPasswordReset)
 }
 
 func pathID(c echo.Context, what string) (uuid.UUID, error) {
