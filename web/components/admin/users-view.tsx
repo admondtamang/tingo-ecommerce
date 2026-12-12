@@ -1,18 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Search, Users } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createColumnHelper } from "@tanstack/react-table";
+import { use, useMemo, useState } from "react";
+import { ArrowLeft, ExternalLink, KeyRound, Users } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
-import type { AdminUserDetail, AdminUserKind, AdminUserList, AdminUserRow } from "@/lib/types";
+import type { AdminUserDetail, AdminUserKind, AdminUserRow } from "@/lib/types";
 import { TextField, apiFailure, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader } from "./admin-shell";
+import { DataTable, Pagination } from "./list/data-table";
+import { FilterSelect, SearchInput } from "./list/search-input";
+import { useListParams } from "./list/use-list-params";
+import { adminKeys } from "./query-keys";
 
 const kinds: { value: AdminUserKind | ""; label: string }[] = [
   { value: "", label: "Everyone" },
   { value: "admin", label: "Admins" },
   { value: "customer", label: "Customers" },
+  { value: "super_admin", label: "Super admins" },
 ];
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -32,44 +39,84 @@ function UserBadges({ u }: { u: Pick<AdminUserRow, "is_super_admin" | "has_passw
   );
 }
 
+const filters = ["kind"] as const;
+const sorts = [
+  { value: "email", label: "Email A–Z" },
+  { value: "name", label: "Name A–Z" },
+  { value: "-created_at", label: "Newest first" },
+  { value: "created_at", label: "Oldest first" },
+];
+const col = createColumnHelper<AdminUserRow>();
+const userHref = (u: { id: string }) => `/admin/platform/users/${u.id}`;
+
 /** Super admins: every account, with the organizations and vendors it works in. */
 export function UsersView() {
-  const onUnauthorized = useOnUnauthorized();
-  const [kind, setKind] = useState<AdminUserKind | "">("");
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const [data, setData] = useState<AdminUserList | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const lp = useListParams({ defaultSort: "email", filters });
+  const kind = (lp.filters.kind ?? "") as AdminUserKind | "";
+  const params = lp.params as typeof lp.params & { kind?: AdminUserKind };
+  const query = useQuery({
+    queryKey: adminKeys.platform("users", params),
+    queryFn: () => adminApi.platform.users(params),
+    placeholderData: keepPreviousData,
+  });
+  const data = query.data;
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setQ(search.trim());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [search]);
+  const columns = useMemo(
+    () => [
+      col.accessor("email", {
+        id: "email",
+        header: "Member",
+        enableSorting: true,
+        cell: (c) => {
+          const u = c.row.original;
+          return (
+            <>
+              <Link href={userHref(u)} className="font-semibold hover:text-primary hover:underline">
+                {u.name || u.email}
+              </Link>
+              <span className="block text-body-sm text-on-surface-variant">{u.email}</span>
+              <span className="mt-1 flex">
+                <UserBadges u={u} />
+              </span>
+            </>
+          );
+        },
+      }),
+      col.accessor("org_names", {
+        header: "Organizations",
+        cell: (c) => c.getValue() || <span className="text-on-surface-variant">{c.row.original.is_super_admin ? "All (super admin)" : "Customer"}</span>,
+        meta: { className: "text-body-sm" },
+      }),
+      col.accessor("vendor_names", {
+        header: "Vendors",
+        cell: (c) => c.getValue() || <span className="text-on-surface-variant">—</span>,
+        meta: { className: "text-body-sm" },
+      }),
+      col.accessor("created_at", {
+        id: "created_at",
+        header: "Joined",
+        enableSorting: true,
+        cell: (c) => dateFmt.format(new Date(c.getValue())),
+        meta: { descFirst: true, className: "text-body-sm whitespace-nowrap tabular-nums" },
+      }),
+      col.display({
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        cell: (c) => (
+          <Link href={userHref(c.row.original)} className={cls.btnSecondary}>
+            View
+          </Link>
+        ),
+        meta: { align: "right" },
+      }),
+    ],
+    [],
+  );
 
-  useEffect(() => {
-    let alive = true;
-    adminApi.platform
-      .users({ q: q || undefined, kind: kind || undefined, page })
-      .then((d) => {
-        if (!alive) return;
-        setData(d);
-        setFailure(null);
-      })
-      .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [q, kind, page, onUnauthorized]);
-
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1;
   return (
     <>
       <AdminHeader title="Members" />
-      <div className="p-4 md:p-8 flex flex-col gap-5">
+      <div className="p-4 md:p-8 flex flex-col gap-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
             {kinds.map((k) => (
@@ -77,10 +124,7 @@ export function UsersView() {
                 key={k.value}
                 type="button"
                 aria-pressed={kind === k.value}
-                onClick={() => {
-                  setKind(k.value);
-                  setPage(1);
-                }}
+                onClick={() => lp.set({ kind: k.value })}
                 className={`h-9 px-4 rounded-full border font-body text-label-lg font-semibold ${
                   kind === k.value ? "border-primary text-primary bg-primary/10" : "border-outline-variant text-on-surface hover:bg-surface-container-low"
                 }`}
@@ -89,116 +133,45 @@ export function UsersView() {
               </button>
             ))}
           </div>
-          <label className="relative lg:w-72">
-            <span className="sr-only">Search members</span>
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-on-surface-variant" aria-hidden="true" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name or email…"
-              className="w-full h-10 rounded-lg border border-outline-variant bg-surface-container-lowest pl-9 pr-3 font-body text-body-md focus:outline-none focus:border-primary"
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search members" placeholder="Search name or email…" className="w-full sm:w-72" />
+            <FilterSelect id="user-sort" label="Sort" value={lp.sort} onChange={(v) => lp.set({ sort: v })} className="md:hidden">
+              {sorts.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </FilterSelect>
+          </div>
         </div>
 
-        {failure && <Notice>{failure}</Notice>}
-        {data === null && !failure && <div className="h-40 rounded-xl bg-surface-container animate-pulse" />}
-        {data && (
-          <>
-            {/* Phones: one card per account. */}
-            <ul className="md:hidden flex flex-col gap-3">
-              {data.users.length === 0 && (
-                <li className="rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-8 text-center font-body text-on-surface-variant">
-                  No members{q && ` matching “${q}”`}.
-                </li>
-              )}
-              {data.users.map((u) => (
-                <li key={u.id}>
-                  <Link href={`/admin/platform/users/${u.id}`} className={`${cls.card} block p-4 font-body`}>
-                    <span className="flex items-start justify-between gap-2">
-                      <span className="min-w-0">
-                        <span className="block font-semibold truncate">{u.name || u.email}</span>
-                        <span className="block text-body-sm text-on-surface-variant truncate">{u.email}</span>
-                      </span>
-                      <UserBadges u={u} />
-                    </span>
-                    <span className="block mt-2 text-body-sm text-on-surface-variant">
-                      {u.org_names || (u.is_super_admin ? "All organizations" : "Customer")}
-                    </span>
-                    {u.vendor_names && <span className="block text-body-sm">{u.vendor_names}</span>}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
 
-            <div className={`${cls.card} hidden md:block overflow-x-auto`}>
-              <table className="w-full min-w-[820px] font-body text-body-md">
-                <thead className="bg-surface-container-low text-label-md text-on-surface-variant">
-                  <tr>
-                    <th className="px-6 py-3 font-semibold text-left">Member</th>
-                    <th className="px-4 py-3 font-semibold text-left">Organizations</th>
-                    <th className="px-4 py-3 font-semibold text-left">Vendors</th>
-                    <th className="px-4 py-3 font-semibold text-left">Joined</th>
-                    <th className="px-6 py-3">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.users.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-6 py-10 text-center text-on-surface-variant">
-                        No members{q && ` matching “${q}”`}.
-                      </td>
-                    </tr>
-                  )}
-                  {data.users.map((u) => (
-                    <tr key={u.id} className="border-t border-outline-variant align-top">
-                      <td className="px-6 py-3">
-                        <Link href={`/admin/platform/users/${u.id}`} className="font-semibold hover:text-primary hover:underline">
-                          {u.name || u.email}
-                        </Link>
-                        <span className="block text-body-sm text-on-surface-variant">{u.email}</span>
-                        <span className="mt-1 flex">
-                          <UserBadges u={u} />
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-body-sm">
-                        {u.org_names || <span className="text-on-surface-variant">{u.is_super_admin ? "All (super admin)" : "Customer"}</span>}
-                      </td>
-                      <td className="px-4 py-3 text-body-sm">{u.vendor_names || <span className="text-on-surface-variant">—</span>}</td>
-                      <td className="px-4 py-3 text-body-sm whitespace-nowrap tabular-nums">{dateFmt.format(new Date(u.created_at))}</td>
-                      <td className="px-6 py-3 text-right">
-                        <Link href={`/admin/platform/users/${u.id}`} className={cls.btnSecondary}>
-                          View
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {pages > 1 && (
-              <nav className="flex items-center justify-between font-body text-body-sm" aria-label="Pages">
-                <span className="text-on-surface-variant">
-                  {data.total} members · page {page} of {pages}
+        <DataTable
+          columns={columns}
+          data={data?.items}
+          sort={lp.sort}
+          onSort={(sort) => lp.set({ sort })}
+          loading={query.isFetching}
+          empty={`No members${lp.q ? ` matching “${lp.q}”` : ""}.`}
+          getRowId={(u) => u.id}
+          minWidth={820}
+          caption="Members"
+          card={(u) => (
+            <Link href={userHref(u)} className={`${cls.card} block p-4 font-body hover:border-primary`}>
+              <span className="flex items-start justify-between gap-2">
+                <span className="min-w-0">
+                  <span className="block font-semibold truncate">{u.name || u.email}</span>
+                  <span className="block text-body-sm text-on-surface-variant truncate">{u.email}</span>
                 </span>
-                <span className="flex gap-2">
-                  <button type="button" className={cls.btnSecondary} disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                    <ChevronLeft className="size-4" aria-hidden="true" />
-                    Previous
-                  </button>
-                  <button type="button" className={cls.btnSecondary} disabled={page >= pages} onClick={() => setPage(page + 1)}>
-                    Next
-                    <ChevronRight className="size-4" aria-hidden="true" />
-                  </button>
-                </span>
-              </nav>
-            )}
-          </>
-        )}
+                <UserBadges u={u} />
+              </span>
+              <span className="block mt-2 text-body-sm text-on-surface-variant">{u.org_names || (u.is_super_admin ? "All organizations" : "Customer")}</span>
+              {u.vendor_names && <span className="block text-body-sm">{u.vendor_names}</span>}
+            </Link>
+          )}
+        />
+        {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
       </div>
     </>
   );
@@ -207,69 +180,8 @@ export function UsersView() {
 /** One account: edit name and email, send a password reset link, see its organizations and vendors. */
 export function UserDetailView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const onUnauthorized = useOnUnauthorized();
-  const [user, setUser] = useState<AdminUserDetail | null>(null);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [failure, setFailure] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"save" | "reset" | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    adminApi.platform
-      .user(id)
-      .then((u) => {
-        if (!alive) return;
-        setUser(u);
-        setName(u.name);
-        setEmail(u.email);
-      })
-      .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [id, onUnauthorized]);
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy("save");
-    setErrors({});
-    setFailure(null);
-    setMessage(null);
-    try {
-      const u = await adminApi.platform.updateUser(id, { name: name.trim(), email: email.trim() });
-      setUser(u);
-      setName(u.name);
-      setEmail(u.email);
-      setMessage("Saved.");
-    } catch (err) {
-      if (onUnauthorized(err)) return;
-      const f = apiFailure(err);
-      setErrors(f.fields);
-      setFailure(f.message);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function sendReset() {
-    if (!user || !window.confirm(`Email ${user.email} a link to set a new password? Their current password keeps working until they use it.`)) return;
-    setBusy("reset");
-    setFailure(null);
-    setMessage(null);
-    try {
-      await adminApi.platform.sendPasswordReset(id);
-      setMessage(`Password reset link sent to ${user.email}. It works for one hour.`);
-    } catch (err) {
-      if (!onUnauthorized(err)) setFailure(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const dirty = user !== null && (name.trim() !== user.name || email.trim() !== user.email);
+  const query = useQuery({ queryKey: adminKeys.user(id), queryFn: () => adminApi.platform.user(id) });
+  const user = query.data;
   return (
     <>
       <AdminHeader title={user ? user.name || user.email : "Member"}>
@@ -279,13 +191,69 @@ export function UserDetailView({ params }: { params: Promise<{ id: string }> }) 
         </Link>
       </AdminHeader>
       <div className="p-4 md:p-8 flex flex-col gap-5 max-w-[1100px]">
-        {failure && <Notice>{failure}</Notice>}
-        {message && <Notice tone="info">{message}</Notice>}
-        {!user && !failure && <div className="h-80 rounded-xl bg-surface-container animate-pulse" />}
-        {user && (
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
+        {query.isPending && <div className="h-80 rounded-xl bg-surface-container animate-pulse" />}
+        {user && <UserDetail key={user.id} user={user} />}
+      </div>
+    </>
+  );
+}
+
+function UserDetail({ user }: { user: AdminUserDetail }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(user.name);
+  const [email, setEmail] = useState(user.email);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: () => adminApi.platform.updateUser(user.id, { name: name.trim(), email: email.trim() }),
+    onMutate: () => {
+      setErrors({});
+      setFailure(null);
+      setMessage(null);
+    },
+    onSuccess: (u) => {
+      qc.setQueryData(adminKeys.user(user.id), u);
+      setName(u.name);
+      setEmail(u.email);
+      setMessage("Saved.");
+      void qc.invalidateQueries({ queryKey: adminKeys.platform("users") });
+    },
+    onError: (err) => {
+      const f = apiFailure(err);
+      setErrors(f.fields);
+      setFailure(f.message);
+    },
+  });
+  const reset = useMutation({
+    mutationFn: () => adminApi.platform.sendPasswordReset(user.id),
+    onMutate: () => {
+      setFailure(null);
+      setMessage(null);
+    },
+    onSuccess: () => setMessage(`Password reset link sent to ${user.email}. It works for one hour.`),
+    onError: (err) => setFailure(errorMessage(err)),
+  });
+  const busy = save.isPending ? "save" : reset.isPending ? "reset" : null;
+
+  function onSave(e: React.FormEvent) {
+    e.preventDefault();
+    save.mutate();
+  }
+  function sendReset() {
+    if (window.confirm(`Email ${user.email} a link to set a new password? Their current password keeps working until they use it.`)) reset.mutate();
+  }
+
+  const dirty = name.trim() !== user.name || email.trim() !== user.email;
+  return (
+    <>
+      {failure && <Notice>{failure}</Notice>}
+      {message && <Notice tone="info">{message}</Notice>}
           <div className="grid gap-5 lg:grid-cols-[1fr_340px] items-start">
             <div className="flex flex-col gap-5 min-w-0">
-              <form onSubmit={save} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
+              <form onSubmit={onSave} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-title-lg font-semibold">Profile</h2>
                   <UserBadges u={{ is_super_admin: user.is_super_admin, has_password: user.has_password, locked: user.locked_until !== null }} />
@@ -368,8 +336,6 @@ export function UserDetailView({ params }: { params: Promise<{ id: string }> }) 
                 <dd>{dateFmt.format(new Date(user.created_at))}</dd>
               </dl>
             </aside>
-          </div>
-        )}
       </div>
     </>
   );

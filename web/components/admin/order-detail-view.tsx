@@ -2,13 +2,15 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, CircleCheck, Truck } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
-import { isRemote, money } from "@/lib/format";
-import type { AdminOrderDetail, VendorOrderStatus } from "@/lib/types";
+import { isRemote, money, sameBilling } from "@/lib/format";
+import type { VendorOrderStatus } from "@/lib/types";
 import { Notice, cls } from "../ui";
-import { AdminHeader, StatusBadge, useVendor, useVendorLinks, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, useVendor, useVendorLinks } from "./admin-shell";
+import { adminKeys } from "./query-keys";
 
 const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; danger?: boolean }> = {
   out_for_delivery: { label: "Mark out for delivery", icon: Truck },
@@ -21,35 +23,22 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
   const { id } = use(params);
   const vendor = useVendor();
   const links = useVendorLinks();
-  const onUnauthorized = useOnUnauthorized();
-  const [order, setOrder] = useState<AdminOrderDetail | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
+  const key = adminKeys.vendorItem(vendor.id, "order", id);
+  const query = useQuery({ queryKey: key, queryFn: () => adminApi.order(vendor.id, id) });
+  const order = query.data;
+  const update = useMutation({
+    mutationFn: (status: VendorOrderStatus) => adminApi.setOrderStatus(vendor.id, id, status),
+    onSuccess: (o) => qc.setQueryData(key, o),
+    // Lists, counts and stock (a cancel restocks) change; on a refusal, someone may have changed it first.
+    onSettled: () => qc.invalidateQueries({ queryKey: adminKeys.all }),
+  });
+  const failure = update.error ? errorMessage(update.error) : query.error ? errorMessage(query.error) : null;
+  const busy = update.isPending;
 
-  useEffect(() => {
-    let alive = true;
-    adminApi
-      .order(vendor.id, id)
-      .then((o) => alive && setOrder(o))
-      .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [vendor.id, id, onUnauthorized]);
-
-  async function move(status: VendorOrderStatus) {
+  function move(status: VendorOrderStatus) {
     if (status === "cancelled" && !confirm("Cancel this order and put its items back in stock?")) return;
-    setBusy(true);
-    setFailure(null);
-    try {
-      setOrder(await adminApi.setOrderStatus(vendor.id, id, status));
-    } catch (err) {
-      if (!onUnauthorized(err)) setFailure(errorMessage(err));
-      // Someone else may have changed it: show the current state.
-      adminApi.order(vendor.id, id).then(setOrder, () => undefined);
-    } finally {
-      setBusy(false);
-    }
+    update.mutate(status);
   }
 
   const a = order?.shipping_address;
@@ -138,11 +127,30 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                 {order.email && <p className="text-on-surface-variant break-all">{order.email}</p>}
                 {order.phone && <p className="text-on-surface-variant">{order.phone}</p>}
                 {a && (
-                  <p className="mt-2">
-                    {a.line1}
-                    <br />
-                    {a.city}, {a.postal_code}
-                  </p>
+                  <>
+                    <h3 className="mt-3 text-label-md font-semibold text-on-surface-variant">Shipping</h3>
+                    <p>
+                      {a.line1}
+                      <br />
+                      {a.city}, {a.postal_code}
+                    </p>
+                  </>
+                )}
+                {a && order.billing_address && (
+                  <>
+                    <h3 className="mt-3 text-label-md font-semibold text-on-surface-variant">Billing</h3>
+                    {sameBilling(order.customer_name, a, order.billing_address) ? (
+                      <p className="text-on-surface-variant">Same as shipping</p>
+                    ) : (
+                      <p>
+                        {order.billing_address.name}
+                        <br />
+                        {order.billing_address.line1}
+                        <br />
+                        {order.billing_address.city}, {order.billing_address.postal_code}
+                      </p>
+                    )}
+                  </>
                 )}
                 {order.note && (
                   <p className="mt-2 rounded-lg bg-surface-container-low px-3 py-2 text-body-sm">

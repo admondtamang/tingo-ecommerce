@@ -13,9 +13,9 @@ WHERE id = $1 AND active
   AND (expires_at IS NULL OR expires_at > now());
 
 -- name: InsertOrder :one
-INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, note,
-                    coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 RETURNING *;
 
 -- name: InsertVendorOrder :one
@@ -59,6 +59,7 @@ LIMIT 50;
 -- ── Vendor admin: one vendor's orders ─────────────────────────────
 
 -- name: ListAdminVendorOrders :many
+-- One vendor's orders, paged; sort is validated by httpx.ParseList.
 SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
        o.number, o.customer_name, o.email, o.phone,
        v.id AS vendor_id, v.name AS vendor_name,
@@ -71,14 +72,43 @@ WHERE vo.vendor_id = @vendor_id
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email ILIKE '%' || sqlc.narg(q) || '%')
-ORDER BY vo.created_at DESC
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
+  AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
+ORDER BY
+  CASE WHEN @sort::text = 'created_at'  THEN vo.created_at END ASC,
+  CASE WHEN @sort::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN @sort::text = 'total'       THEN vo.total_cents END ASC,
+  CASE WHEN @sort::text = '-total'      THEN vo.total_cents END DESC,
+  CASE WHEN @sort::text = 'number'      THEN o.number END ASC,
+  CASE WHEN @sort::text = '-number'     THEN o.number END DESC,
+  CASE WHEN @sort::text = 'customer'    THEN o.customer_name END ASC,
+  CASE WHEN @sort::text = '-customer'   THEN o.customer_name END DESC,
+  vo.created_at DESC, vo.id DESC
 LIMIT @lim OFFSET @off;
 
+-- name: CountAdminVendorOrders :one
+SELECT count(*) FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
+WHERE vo.vendor_id = @vendor_id
+  AND (sqlc.narg(status)::text IS NULL OR vo.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL
+       OR o.number ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
+  AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to));
+
 -- name: CountAdminVendorOrdersByStatus :many
+-- Status chip counts: follow the search and dates, not the status filter.
 SELECT vo.status, count(*)::int AS n
-FROM vendor_orders vo
-WHERE vo.vendor_id = $1
+FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
+WHERE vo.vendor_id = @vendor_id
+  AND (sqlc.narg(q)::text IS NULL
+       OR o.number ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
+  AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
 GROUP BY vo.status;
 
 -- name: LockVendorOrderForVendor :one
@@ -87,7 +117,7 @@ WHERE id = @id AND vendor_id = @vendor_id
 FOR UPDATE;
 
 -- name: GetAdminVendorOrder :one
-SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.note, o.coupon_code,
+SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
        v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
@@ -124,12 +154,40 @@ WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id)
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email ILIKE '%' || sqlc.narg(q) || '%')
-ORDER BY vo.created_at DESC
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
+  AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
+ORDER BY
+  CASE WHEN @sort::text = 'created_at'  THEN vo.created_at END ASC,
+  CASE WHEN @sort::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN @sort::text = 'total'       THEN vo.total_cents END ASC,
+  CASE WHEN @sort::text = '-total'      THEN vo.total_cents END DESC,
+  CASE WHEN @sort::text = 'number'      THEN o.number END ASC,
+  CASE WHEN @sort::text = '-number'     THEN o.number END DESC,
+  CASE WHEN @sort::text = 'customer'    THEN o.customer_name END ASC,
+  CASE WHEN @sort::text = '-customer'   THEN o.customer_name END DESC,
+  vo.created_at DESC, vo.id DESC
 LIMIT @lim OFFSET @off;
 
+-- name: CountPlatformVendorOrders :one
+SELECT count(*) FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
+WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id))
+  AND (sqlc.narg(status)::text IS NULL OR vo.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL
+       OR o.number ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
+  AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to));
+
 -- name: CountPlatformVendorOrdersByStatus :many
-SELECT status, count(*)::int AS n
-FROM vendor_orders
-WHERE sqlc.narg(vendor_id)::uuid IS NULL OR vendor_id = sqlc.narg(vendor_id)
-GROUP BY status;
+SELECT vo.status, count(*)::int AS n
+FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
+WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id))
+  AND (sqlc.narg(q)::text IS NULL
+       OR o.number ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
+  AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
+GROUP BY vo.status;

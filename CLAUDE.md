@@ -33,6 +33,12 @@ Read `docs/PLAN.md` first: it is the checklist of what is done and what is next.
   with `APP_ENV=production` the API refuses to start (see `config.Validate`). New settings that could be unsafe in
   production get a check there.
 - Deployment lives in `deploy/` (Compose + Caddy) and `docs/DEPLOY.md`. Pages and `/api` must stay on one origin.
+- Lists: every admin list uses `httpx.ParseList` (page, per_page ≤ 100, allow-listed `sort`, `q`) and answers
+  `{items,total,page,per_page,sort}`; SQL sorts with a CASE per direction and ends with an `id` tie-breaker. The audit log
+  is a keyset feed (`next_cursor`). The pool plans each query with its real values (`plan_cache_mode`), which these
+  optional-filter queries need.
+- Admin web: reads go through TanStack Query (`adminKeys`), tables through `DataTable` (TanStack Table), list state lives
+  in the URL (`useListParams`). After a write, invalidate the affected keys.
 
 ## Commands
 - Web: `cd web && npm run lint && npx tsc --noEmit && npm run build`

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const insertAudit = `-- name: InsertAudit :exec
@@ -29,7 +30,7 @@ type InsertAuditParams struct {
 	Status         int32         `json:"status"`
 }
 
-// Super-admin masquerade audit log (insert-only).
+// Super-admin audit log (insert-only).
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
 	_, err := q.db.Exec(ctx, insertAudit,
 		arg.ActorID,
@@ -49,10 +50,27 @@ SELECT a.id, a.actor_email, a.acting_vendor_id, COALESCE(v.name, '') AS vendor_n
        a.action, a.method, a.path, a.route, a.status, a.created_at
 FROM admin_audit a
 LEFT JOIN vendors v ON v.id = a.acting_vendor_id
-WHERE $1::uuid IS NULL OR a.acting_vendor_id = $1
-ORDER BY a.created_at DESC, a.id DESC
-LIMIT 200
+WHERE ($1::bigint IS NULL OR a.id < $1)
+  AND ($2::uuid IS NULL OR a.acting_vendor_id = $2)
+  AND ($3::text IS NULL OR a.action = $3)
+  AND ($4::text IS NULL OR a.actor_email ILIKE '%' || $4 || '%')
+  AND ($5::bool IS NULL OR (a.action = 'request' AND (a.status >= 400) = $5))
+  AND ($6::timestamptz IS NULL OR a.created_at >= $6)
+  AND ($7::timestamptz IS NULL OR a.created_at < $7)
+ORDER BY a.id DESC
+LIMIT $8
 `
+
+type ListAuditParams struct {
+	BeforeID    *int64        `json:"before_id"`
+	VendorID    uuid.NullUUID `json:"vendor_id"`
+	Action      *string       `json:"action"`
+	Actor       *string       `json:"actor"`
+	Failed      pgtype.Bool   `json:"failed"`
+	CreatedFrom *time.Time    `json:"created_from"`
+	CreatedTo   *time.Time    `json:"created_to"`
+	Lim         int32         `json:"lim"`
+}
 
 type ListAuditRow struct {
 	ID             int64         `json:"id"`
@@ -67,9 +85,18 @@ type ListAuditRow struct {
 	CreatedAt      time.Time     `json:"created_at"`
 }
 
-// Newest first, optionally for one vendor.
-func (q *Queries) ListAudit(ctx context.Context, vendorID uuid.NullUUID) ([]ListAuditRow, error) {
-	rows, err := q.db.Query(ctx, listAudit, vendorID)
+// Newest first, one page of a keyset feed: pass the last id seen as before_id.
+func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]ListAuditRow, error) {
+	rows, err := q.db.Query(ctx, listAudit,
+		arg.BeforeID,
+		arg.VendorID,
+		arg.Action,
+		arg.Actor,
+		arg.Failed,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

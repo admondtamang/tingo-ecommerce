@@ -63,6 +63,7 @@ type Order struct {
 	Phone           *string       `json:"phone"`
 	CustomerName    string        `json:"customer_name"`
 	ShippingAddress cart.Address  `json:"shipping_address"`
+	BillingAddress  Billing       `json:"billing_address"`
 	Note            string        `json:"note"`
 	PaymentMethod   string        `json:"payment_method"`
 	PaymentStatus   string        `json:"payment_status"`
@@ -90,6 +91,10 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 	if err := json.Unmarshal(o.ShippingAddress, &addr); err != nil {
 		return Order{}, fmt.Errorf("decode shipping address: %w", err)
 	}
+	var billing Billing
+	if err := json.Unmarshal(o.BillingAddress, &billing); err != nil {
+		return Order{}, fmt.Errorf("decode billing address: %w", err)
+	}
 
 	vendorByVO := make(map[uuid.UUID]cart.VendorRef, len(vos))
 	out := Order{
@@ -98,6 +103,7 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 		Phone:           o.Phone,
 		CustomerName:    o.CustomerName,
 		ShippingAddress: addr,
+		BillingAddress:  billing,
 		Note:            o.Note,
 		PaymentMethod:   o.PaymentMethod,
 		CouponCode:      o.CouponCode,

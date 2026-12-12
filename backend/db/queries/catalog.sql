@@ -58,18 +58,42 @@ ORDER BY c.position, c.name;
 -- ── Vendor admin: one vendor's catalog ────────────────────────────
 
 -- name: ListAdminProducts :many
+-- One vendor's products, paged; sort is validated by httpx.ParseList.
 SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
-       v.id AS vendor_id, v.name AS vendor_name,
-       COALESCE((SELECT sum(pv.stock) FROM product_variants pv WHERE pv.product_id = p.id), 0)::int AS total_stock,
+       v.id AS vendor_id, v.name AS vendor_name, st.total_stock,
        COALESCE((SELECT array_agg(c.name ORDER BY c.position)
                  FROM product_categories pc JOIN categories c ON c.id = pc.category_id
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
+CROSS JOIN LATERAL (SELECT COALESCE(sum(pv.stock), 0)::int AS total_stock
+                    FROM product_variants pv WHERE pv.product_id = p.id) st
 WHERE p.vendor_id = @vendor_id
   AND (sqlc.narg(status)::text IS NULL OR p.status = sqlc.narg(status))
   AND (sqlc.narg(q)::text IS NULL OR p.title ILIKE '%' || sqlc.narg(q) || '%')
-ORDER BY p.updated_at DESC;
+  AND (sqlc.narg(category_id)::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = sqlc.narg(category_id) OR c.parent_id = sqlc.narg(category_id))))
+ORDER BY
+  CASE WHEN @sort::text = 'updated_at'  THEN p.updated_at END ASC,
+  CASE WHEN @sort::text = '-updated_at' THEN p.updated_at END DESC,
+  CASE WHEN @sort::text = 'title'       THEN p.title END ASC,
+  CASE WHEN @sort::text = '-title'      THEN p.title END DESC,
+  CASE WHEN @sort::text = 'price'       THEN p.price_cents END ASC,
+  CASE WHEN @sort::text = '-price'      THEN p.price_cents END DESC,
+  CASE WHEN @sort::text = 'stock'       THEN st.total_stock END ASC,
+  CASE WHEN @sort::text = '-stock'      THEN st.total_stock END DESC,
+  p.updated_at DESC, p.id DESC
+LIMIT @lim OFFSET @off;
+
+-- name: CountAdminProducts :one
+SELECT count(*) FROM products p
+WHERE p.vendor_id = @vendor_id
+  AND (sqlc.narg(status)::text IS NULL OR p.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL OR p.title ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(category_id)::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = sqlc.narg(category_id) OR c.parent_id = sqlc.narg(category_id))));
 
 -- name: GetProductForVendor :one
 SELECT * FROM products WHERE id = @id AND vendor_id = @vendor_id;
@@ -130,15 +154,37 @@ DELETE FROM product_variants WHERE product_id = @product_id AND NOT (size = ANY(
 
 -- name: ListPlatformProducts :many
 SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
-       v.id AS vendor_id, v.name AS vendor_name,
-       COALESCE((SELECT sum(pv.stock) FROM product_variants pv WHERE pv.product_id = p.id), 0)::int AS total_stock,
+       v.id AS vendor_id, v.name AS vendor_name, st.total_stock,
        COALESCE((SELECT array_agg(c.name ORDER BY c.position)
                  FROM product_categories pc JOIN categories c ON c.id = pc.category_id
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
+CROSS JOIN LATERAL (SELECT COALESCE(sum(pv.stock), 0)::int AS total_stock
+                    FROM product_variants pv WHERE pv.product_id = p.id) st
 WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR p.vendor_id = sqlc.narg(vendor_id))
   AND (sqlc.narg(status)::text IS NULL OR p.status = sqlc.narg(status))
   AND (sqlc.narg(q)::text IS NULL OR p.title ILIKE '%' || sqlc.narg(q) || '%')
-ORDER BY p.updated_at DESC
-LIMIT 500;
+  AND (sqlc.narg(category_id)::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = sqlc.narg(category_id) OR c.parent_id = sqlc.narg(category_id))))
+ORDER BY
+  CASE WHEN @sort::text = 'updated_at'  THEN p.updated_at END ASC,
+  CASE WHEN @sort::text = '-updated_at' THEN p.updated_at END DESC,
+  CASE WHEN @sort::text = 'title'       THEN p.title END ASC,
+  CASE WHEN @sort::text = '-title'      THEN p.title END DESC,
+  CASE WHEN @sort::text = 'price'       THEN p.price_cents END ASC,
+  CASE WHEN @sort::text = '-price'      THEN p.price_cents END DESC,
+  CASE WHEN @sort::text = 'stock'       THEN st.total_stock END ASC,
+  CASE WHEN @sort::text = '-stock'      THEN st.total_stock END DESC,
+  p.updated_at DESC, p.id DESC
+LIMIT @lim OFFSET @off;
+
+-- name: CountPlatformProducts :one
+SELECT count(*) FROM products p
+WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR p.vendor_id = sqlc.narg(vendor_id))
+  AND (sqlc.narg(status)::text IS NULL OR p.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL OR p.title ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(category_id)::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = sqlc.narg(category_id) OR c.parent_id = sqlc.narg(category_id))));

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Archive, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import { isRemote } from "@/lib/format";
@@ -11,6 +12,7 @@ import type { AdminCategory, AdminProductForm, AdminProductInput, ProductStatus 
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
 import { AdminHeader, useOnUnauthorized, useVendor, useVendorLinks } from "./admin-shell";
+import { adminKeys } from "./query-keys";
 
 interface SizeRow {
   key: string;
@@ -101,6 +103,9 @@ export function ProductFormView({ productId }: { productId?: string }) {
   const links = useVendorLinks();
   const router = useRouter();
   const onUnauthorized = useOnUnauthorized();
+  const qc = useQueryClient();
+  // Product lists, counts and category counts change with every save.
+  const refreshLists = () => qc.invalidateQueries({ queryKey: adminKeys.all });
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [loaded, setLoaded] = useState<AdminProductForm | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -165,8 +170,10 @@ export function ProductFormView({ productId }: { productId?: string }) {
         setLoaded(p);
         setDraft(toDraft(p));
         setSaved(true);
+        void refreshLists();
       } else {
         const p = await adminApi.createProduct(vendor.id, input);
+        void refreshLists();
         router.replace(links.product(p.id));
       }
     } catch (err) {
@@ -185,6 +192,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
     setBusy(true);
     try {
       await adminApi.archiveProduct(vendor.id, loaded.id);
+      void refreshLists();
       await load();
     } catch (err) {
       if (!onUnauthorized(err)) setFailure({ text: errorMessage(err) });

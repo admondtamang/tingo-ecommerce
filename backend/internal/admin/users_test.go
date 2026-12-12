@@ -24,7 +24,7 @@ func TestSuperAdminEditsDirectly(t *testing.T) {
 	}
 	testutil.Expect(t, super.Do(http.MethodPost, "/admin/platform/orgs", map[string]string{"name": "Audit Co"}), http.StatusCreated)
 
-	rows := testutil.Decode[[]auditRow](t, super.Do(http.MethodGet, "/admin/platform/audit", nil))
+	rows := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit", nil)).Items
 	if len(rows) != 2 || rows[0].Route != "/admin/platform/orgs" || rows[0].ActingVendorID != uuid.Nil ||
 		rows[1].ActingVendorID != baseLoom || rows[1].Method != http.MethodPut || rows[1].Status != http.StatusOK {
 		t.Fatalf("audit = %+v", rows)
@@ -34,7 +34,7 @@ func TestSuperAdminEditsDirectly(t *testing.T) {
 	owner := signIn(t, e, "owner@knitlab.co")
 	testutil.Expect(t, owner.Do(http.MethodPut, vendorPath(vendorID(t, d, "knitlab"))+"/profile",
 		map[string]string{"location": "Portland, OR"}), http.StatusOK)
-	if n := len(testutil.Decode[[]auditRow](t, super.Do(http.MethodGet, "/admin/platform/audit", nil))); n != 2 {
+	if n := len(testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit", nil)).Items); n != 2 {
 		t.Fatalf("audit rows after an owner's change = %d", n)
 	}
 }
@@ -48,7 +48,7 @@ type userRow struct {
 }
 
 type userList struct {
-	Users []userRow `json:"users"`
+	Users []userRow `json:"items"`
 	Total int       `json:"total"`
 }
 

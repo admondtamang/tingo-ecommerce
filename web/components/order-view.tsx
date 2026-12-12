@@ -5,7 +5,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { Banknote, Check } from "lucide-react";
 import { checkoutApi, errorMessage } from "@/lib/api";
-import { isRemote, money } from "@/lib/format";
+import { isRemote, money, sameBilling } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import { TotalsList } from "./order-summary";
 import { Notice, cls } from "./ui";
@@ -23,6 +23,8 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
   if (!order) return <div className="h-96 rounded-xl bg-surface-container animate-pulse" />;
 
   const addr = order.shipping_address;
+  const bill = order.billing_address;
+  const billingSame = sameBilling(order.customer_name, addr, bill);
   return (
     <div className="mx-auto max-w-[656px] flex flex-col gap-6">
       <section className={`${cls.card} p-6 md:p-8 flex flex-col gap-4`}>
@@ -58,7 +60,7 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
       </section>
 
       <section className={`${cls.card} p-6 md:p-8 flex flex-col gap-6`}>
-        <div className="grid sm:grid-cols-2 gap-4 font-body text-body-md">
+        <div className="grid sm:grid-cols-3 gap-4 font-body text-body-md">
           <div>
             <h2 className={cls.label}>Shipping to</h2>
             <p>{order.customer_name}</p>
@@ -66,6 +68,20 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
             <p>
               {addr.city}, {addr.postal_code}
             </p>
+          </div>
+          <div>
+            <h2 className={cls.label}>Billing</h2>
+            {billingSame ? (
+              <p className="text-on-surface-variant">Same as shipping</p>
+            ) : (
+              <>
+                <p>{bill.name}</p>
+                <p>{bill.line1}</p>
+                <p>
+                  {bill.city}, {bill.postal_code}
+                </p>
+              </>
+            )}
           </div>
           <div>
             <h2 className={cls.label}>Payment status</h2>

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote } from "@/lib/format";
@@ -10,6 +11,7 @@ import type { AdminVendorProfileInput } from "@/lib/types";
 import { TextField, apiFailure, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
 import { AdminHeader, useOnUnauthorized, useVendor } from "./admin-shell";
+import { adminKeys } from "./query-keys";
 
 /** A path or https link the browser can show as a preview. */
 const previewable = (s: string) => /^\/[^/]/.test(s) || /^https:\/\/[^/]/.test(s);
@@ -18,6 +20,7 @@ const previewable = (s: string) => /^\/[^/]/.test(s) || /^https:\/\/[^/]/.test(s
 export function StorePageView() {
   const vendor = useVendor();
   const onUnauthorized = useOnUnauthorized();
+  const qc = useQueryClient();
   const [draft, setDraft] = useState<AdminVendorProfileInput | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -50,6 +53,8 @@ export function StorePageView() {
       setDraft({ location: v.location, description: v.description, logo_url: v.logo_url, banner_url: v.banner_url });
       setErrors({});
       setSaved(true);
+      // The vendor's location shows in the platform vendor list.
+      void qc.invalidateQueries({ queryKey: adminKeys.all });
     } catch (err) {
       if (onUnauthorized(err)) return;
       const { fields, message } = apiFailure(err);

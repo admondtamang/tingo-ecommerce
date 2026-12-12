@@ -1,16 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Search } from "lucide-react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useMemo } from "react";
+import { X } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
-import type { AdminOrderList, AdminOrderRow, VendorOrderStatus } from "@/lib/types";
+import type { AdminOrderRow, VendorOrderStatus } from "@/lib/types";
 import { Notice } from "../ui";
-import { AdminHeader, StatusBadge, statusLabel, useVendor, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, statusLabel, useVendor } from "./admin-shell";
+import { DataTable, Pagination } from "./list/data-table";
+import { DateFilter, FilterSelect, SearchInput } from "./list/search-input";
+import { useListParams } from "./list/use-list-params";
+import { adminKeys } from "./query-keys";
 import { VendorFilter } from "./vendor-filter";
 
 const tabs: (VendorOrderStatus | "all")[] = ["all", "pending", "out_for_delivery", "collected", "cancelled"];
+const filters = ["status", "vendor_id", "from", "to"] as const;
+const sorts = [
+  { value: "-created_at", label: "Newest first" },
+  { value: "created_at", label: "Oldest first" },
+  { value: "-total", label: "Highest total" },
+  { value: "total", label: "Lowest total" },
+  { value: "customer", label: "Customer A–Z" },
+  { value: "-number", label: "Order number" },
+];
+const placed = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** One vendor's orders. */
 export function OrdersView() {
@@ -23,46 +39,81 @@ export function PlatformOrdersView() {
   return <OrdersScreen />;
 }
 
-/** Opens an order: on the platform list, the vendor-scoped platform page. */
-function OrderLink({ order, platform, className, children }: { order: AdminOrderRow; platform: boolean; className: string; children: React.ReactNode }) {
-  const href = platform ? `/admin/platform/v/${order.vendor_id}/orders/${order.id}` : `/admin/orders/${order.id}`;
-  return (
-    <Link href={href} className={className}>
-      {children}
-    </Link>
-  );
+function orderHref(o: AdminOrderRow, platform: boolean) {
+  return platform ? `/admin/platform/v/${o.vendor_id}/orders/${o.id}` : `/admin/orders/${o.id}`;
 }
+
+const col = createColumnHelper<AdminOrderRow>();
 
 function OrdersScreen({ vendorId }: { vendorId?: string }) {
   const platform = !vendorId;
-  const [vendorFilter, setVendorFilter] = useState("");
-  const onUnauthorized = useOnUnauthorized();
-  const [status, setStatus] = useState<VendorOrderStatus | "all">("all");
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  const [data, setData] = useState<AdminOrderList | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const lp = useListParams({ defaultSort: "-created_at", filters });
+  const status = (lp.filters.status ?? "all") as VendorOrderStatus | "all";
+  const params = lp.params as typeof lp.params & { status?: VendorOrderStatus };
 
-  // Debounce the search box so typing does not fire a request per key.
-  useEffect(() => {
-    const t = setTimeout(() => setQ(search.trim()), 250);
-    return () => clearTimeout(t);
-  }, [search]);
+  const query = useQuery({
+    queryKey: vendorId ? adminKeys.vendorList(vendorId, "orders", params) : adminKeys.platform("orders", params),
+    queryFn: () => (vendorId ? adminApi.orders(vendorId, params) : adminApi.platform.orders(params)),
+    placeholderData: keepPreviousData,
+  });
+  const data = query.data;
 
-  useEffect(() => {
-    let alive = true;
-    const opts = { status: status === "all" ? undefined : status, q: q || undefined };
-    (vendorId ? adminApi.orders(vendorId, opts) : adminApi.platform.orders({ ...opts, vendor_id: vendorFilter || undefined }))
-      .then((d) => {
-        if (!alive) return;
-        setData(d);
-        setFailure(null);
-      })
-      .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [vendorId, vendorFilter, status, q, onUnauthorized]);
+  const columns = useMemo(
+    () => [
+      col.accessor("number", {
+        id: "number",
+        header: "Order",
+        enableSorting: true,
+        cell: (c) => (
+          <Link href={orderHref(c.row.original, platform)} className="font-mono text-mono-md text-primary hover:underline">
+            #{c.getValue()}
+          </Link>
+        ),
+        meta: { descFirst: true },
+      }),
+      col.accessor("customer_name", {
+        id: "customer",
+        header: "Customer",
+        enableSorting: true,
+        cell: (c) => (
+          <>
+            {c.getValue()}
+            <span className="block text-body-sm text-on-surface-variant">{c.row.original.email ?? c.row.original.phone}</span>
+          </>
+        ),
+      }),
+      col.accessor("vendor_name", {
+        header: "Vendor",
+        cell: (c) => (
+          <>
+            {c.getValue()}
+            <span className="block text-body-sm text-on-surface-variant">
+              {c.row.original.item_count} {c.row.original.item_count === 1 ? "item" : "items"}
+            </span>
+          </>
+        ),
+      }),
+      col.accessor("created_at", {
+        id: "created_at",
+        header: "Placed",
+        enableSorting: true,
+        cell: (c) => <span className="text-body-sm whitespace-nowrap">{placed.format(new Date(c.getValue()))}</span>,
+        meta: { descFirst: true },
+      }),
+      col.accessor("status", { header: "Status", cell: (c) => <StatusBadge status={c.getValue()} /> }),
+      col.accessor("total_cents", {
+        id: "total",
+        header: "COD total",
+        enableSorting: true,
+        cell: (c) => <span className="font-mono text-mono-md tabular-nums">{money(c.getValue())}</span>,
+        meta: { align: "right", descFirst: true },
+      }),
+    ],
+    [platform],
+  );
+
+  const filtered = !!(lp.q || lp.filters.from || lp.filters.to || lp.filters.vendor_id);
+  const empty = `No orders${status === "all" ? (filtered ? "" : " yet") : ` with status “${statusLabel[status]}”`}${lp.q ? ` matching “${lp.q}”` : ""}${lp.filters.from || lp.filters.to ? " in these dates" : ""}.`;
 
   return (
     <>
@@ -71,134 +122,82 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
           Cash on Delivery only
         </span>
       </AdminHeader>
-      <div className="p-4 md:p-8 flex flex-col gap-5">
-        <div className={`flex flex-col ${platform ? "" : "lg:flex-row lg:items-center"} justify-between gap-3`}>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar" role="tablist" aria-label="Filter by status">
-            {tabs.map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                aria-selected={status === t}
-                onClick={() => setStatus(t)}
-                className={`shrink-0 rounded-full border px-4 h-9 font-body text-label-md font-semibold ${
-                  status === t ? "border-primary text-primary bg-primary/10" : "border-outline-variant text-on-surface hover:bg-surface-container-low"
-                }`}
-              >
-                {t === "all" ? "All" : statusLabel[t]} ({data?.counts[t] ?? 0})
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-          {platform && <VendorFilter value={vendorFilter} onChange={setVendorFilter} />}
-          <label className="relative lg:w-72">
-            <span className="sr-only">Search orders</span>
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-on-surface-variant" aria-hidden="true" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search order # or customer…"
-              className="w-full h-10 rounded-lg border border-outline-variant bg-surface-container-lowest pl-9 pr-3 font-body text-body-md focus:outline-none focus:border-primary"
-            />
-          </label>
-          </div>
-        </div>
-        {platform && (
-          <p className="-mt-2 font-body text-body-sm text-on-surface-variant">Open an order to update it. Your changes are logged.</p>
-        )}
-
-        {failure && <Notice>{failure}</Notice>}
-
-        {/* Phones: one card per order, so status and total stay visible. */}
-        <ul className="md:hidden flex flex-col gap-3">
-          {data === null && !failure && <li className="h-24 rounded-xl bg-surface-container animate-pulse" />}
-          {data?.orders.length === 0 && (
-            <li className="rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-8 text-center font-body text-on-surface-variant">
-              No orders{q && ` matching “${q}”`}.
-            </li>
-          )}
-          {data?.orders.map((o) => (
-            <li key={o.id}>
-              <OrderLink
-                order={o}
-                platform={platform}
-                className="block w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-4 font-body text-body-md hover:border-primary"
-              >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-mono-md text-primary">#{o.number}</span>
-                  <StatusBadge status={o.status} />
-                </span>
-                <span className="mt-2 flex items-end justify-between gap-2">
-                  <span className="min-w-0">
-                    <span className="block truncate">{o.customer_name}</span>
-                    <span className="block text-body-sm text-on-surface-variant truncate">
-                      {o.vendor_name} · {o.item_count} {o.item_count === 1 ? "item" : "items"}
-                    </span>
-                  </span>
-                  <span className="font-mono text-mono-md tabular-nums">{money(o.total_cents)}</span>
-                </span>
-              </OrderLink>
-            </li>
+      <div className="p-4 md:p-8 flex flex-col gap-4">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar" role="tablist" aria-label="Filter by status">
+          {tabs.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={status === t}
+              onClick={() => lp.set({ status: t === "all" ? undefined : t })}
+              className={`shrink-0 rounded-full border px-4 h-9 font-body text-label-md font-semibold ${
+                status === t ? "border-primary text-primary bg-primary/10" : "border-outline-variant text-on-surface hover:bg-surface-container-low"
+              }`}
+            >
+              {t === "all" ? "All" : statusLabel[t]} ({data?.counts[t] ?? 0})
+            </button>
           ))}
-        </ul>
-
-        <div className="hidden md:block rounded-xl border border-outline-variant bg-surface-container-lowest overflow-x-auto">
-          <table className="w-full min-w-[720px] font-body text-body-md">
-            <thead className="bg-surface-container-low text-left text-label-md text-on-surface-variant">
-              <tr>
-                <th className="px-6 py-3 font-semibold">Order</th>
-                <th className="px-4 py-3 font-semibold">Customer</th>
-                <th className="px-4 py-3 font-semibold">Vendor</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-6 py-3 font-semibold text-right">COD total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data === null && !failure && (
-                <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-on-surface-variant">
-                    Loading…
-                  </td>
-                </tr>
-              )}
-              {data?.orders.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-on-surface-variant">
-                    No orders {status === "all" ? "yet" : `with status “${statusLabel[status]}”`}
-                    {q && ` matching “${q}”`}.
-                  </td>
-                </tr>
-              )}
-              {data?.orders.map((o) => (
-                <tr key={o.id} className="border-t border-outline-variant hover:bg-surface-container-low/60">
-                  <td className="px-6 py-4">
-                    <OrderLink order={o} platform={platform} className="font-mono text-mono-md text-primary hover:underline">
-                      #{o.number}
-                    </OrderLink>
-                    <span className="block text-body-sm text-on-surface-variant">
-                      {new Date(o.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-                    </span>
-                  </td>
-                  <td className="px-4 py-4">
-                    {o.customer_name}
-                    <span className="block text-body-sm text-on-surface-variant">{o.email ?? o.phone}</span>
-                  </td>
-                  <td className="px-4 py-4">
-                    {o.vendor_name}
-                    <span className="block text-body-sm text-on-surface-variant">
-                      {o.item_count} {o.item_count === 1 ? "item" : "items"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-4">
-                    <StatusBadge status={o.status} />
-                  </td>
-                  <td className="px-6 py-4 text-right font-mono text-mono-md tabular-nums">{money(o.total_cents)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search orders" placeholder="Order #, customer or email…" className="w-full sm:w-72" />
+          {platform && <VendorFilter value={lp.filters.vendor_id ?? ""} onChange={(v) => lp.set({ vendor_id: v })} />}
+          <DateFilter id="from" label="From" value={lp.filters.from ?? ""} onChange={(v) => lp.set({ from: v })} />
+          <DateFilter id="to" label="To" value={lp.filters.to ?? ""} onChange={(v) => lp.set({ to: v })} />
+          <FilterSelect id="order-sort" label="Sort" value={lp.sort} onChange={(v) => lp.set({ sort: v })} className="md:hidden">
+            {sorts.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </FilterSelect>
+          {filtered && (
+            <button
+              type="button"
+              onClick={() => lp.set({ q: undefined, vendor_id: undefined, from: undefined, to: undefined })}
+              className="inline-flex items-center gap-1 h-9 px-3 rounded-lg font-body text-label-md font-semibold text-primary hover:bg-primary/10"
+            >
+              <X className="size-4" aria-hidden="true" />
+              Clear filters
+            </button>
+          )}
+        </div>
+        {platform && <p className="font-body text-body-sm text-on-surface-variant">Open an order to update it. Your changes are logged.</p>}
+
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
+
+        <DataTable
+          columns={columns}
+          data={data?.items}
+          sort={lp.sort}
+          onSort={(sort) => lp.set({ sort })}
+          loading={query.isFetching}
+          empty={empty}
+          getRowId={(o) => o.id}
+          minWidth={860}
+          caption="Orders"
+          card={(o) => (
+            <Link
+              href={orderHref(o, platform)}
+              className="block w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-4 font-body text-body-md hover:border-primary"
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-mono text-mono-md text-primary">#{o.number}</span>
+                <StatusBadge status={o.status} />
+              </span>
+              <span className="mt-2 flex items-end justify-between gap-2">
+                <span className="min-w-0">
+                  <span className="block truncate">{o.customer_name}</span>
+                  <span className="block text-body-sm text-on-surface-variant truncate">
+                    {o.vendor_name} · {o.item_count} {o.item_count === 1 ? "item" : "items"}
+                  </span>
+                </span>
+                <span className="font-mono text-mono-md tabular-nums">{money(o.total_cents)}</span>
+              </span>
+            </Link>
+          )}
+        />
+        {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
       </div>
     </>
   );

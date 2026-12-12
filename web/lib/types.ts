@@ -128,6 +128,11 @@ export interface Address {
   postal_code: string;
 }
 
+/** Who pays, and where. Checkout copies the shipping name and address when they are the same. */
+export interface BillingAddress extends Address {
+  name: string;
+}
+
 export interface CartCustomer {
   email?: string;
   phone?: string;
@@ -170,6 +175,7 @@ export interface Order {
   phone: string | null;
   customer_name: string;
   shipping_address: Address;
+  billing_address: BillingAddress;
   note: string;
   payment_method: "cod";
   payment_status: "pending_collection" | "collected";
@@ -187,6 +193,8 @@ export interface CheckoutRequest {
   phone?: string;
   name: string;
   address: Address;
+  /** Omit when billing is the same as shipping. */
+  billing?: BillingAddress;
   note?: string;
   payment_method: "cod";
 }
@@ -282,11 +290,76 @@ export interface AdminUserRow {
   vendor_names: string;
 }
 
-export interface AdminUserList {
-  users: AdminUserRow[];
+// ── Lists ────────────────────────────────────────────────────────────
+
+/** Query of every paged list. sort is "field" or "-field" (descending), from the list's allow-list. */
+export interface ListParams {
+  page?: number;
+  per_page?: number;
+  sort?: string;
+  q?: string;
+}
+
+/** Envelope of every paged list. */
+export interface ListResponse<T> {
+  items: T[];
   total: number;
   page: number;
   per_page: number;
+  sort: string;
+}
+
+export type AdminUserList = ListResponse<AdminUserRow>;
+
+export interface AdminUserParams extends ListParams {
+  kind?: AdminUserKind;
+}
+
+export interface AdminOrderParams extends ListParams {
+  status?: VendorOrderStatus;
+  /** YYYY-MM-DD, inclusive. */
+  from?: string;
+  to?: string;
+}
+
+export interface AdminPlatformOrderParams extends AdminOrderParams {
+  vendor_id?: string;
+}
+
+export interface AdminProductParams extends ListParams {
+  status?: AdminProduct["status"];
+  category_id?: string;
+}
+
+export interface AdminPlatformProductParams extends AdminProductParams {
+  vendor_id?: string;
+}
+
+export interface AdminVendorParams extends ListParams {
+  org_id?: string;
+  /** Booleans also come as "true"/"false" straight from the URL. */
+  active?: boolean | "true" | "false";
+}
+
+export interface AdminCouponParams extends ListParams {
+  active?: boolean | "true" | "false";
+}
+
+export interface AdminAuditParams {
+  cursor?: string;
+  /** Actor email contains. */
+  q?: string;
+  vendor_id?: string;
+  action?: AdminAuditRow["action"];
+  failed?: boolean | "true" | "false";
+  from?: string;
+  to?: string;
+}
+
+/** The audit feed: newest first; next_cursor fetches the next (older) page. */
+export interface AdminAuditPage {
+  items: AdminAuditRow[];
+  next_cursor: string | null;
 }
 
 /** GET /admin/platform/users/:id */
@@ -301,7 +374,7 @@ export interface AdminUserDetail {
   orgs: AdminOrgRef[];
 }
 
-export type AdminUserKind = "admin" | "customer";
+export type AdminUserKind = "admin" | "customer" | "super_admin";
 
 /** One masquerade audit row: start, exit, or a change made while acting. */
 export interface AdminAuditRow {
@@ -341,9 +414,8 @@ export interface AdminOrderRow {
   item_count: number;
 }
 
-export interface AdminOrderList {
-  orders: AdminOrderRow[];
-  /** Per status, plus "all". */
+export interface AdminOrderList extends ListResponse<AdminOrderRow> {
+  /** Per status, plus "all", for the current search and dates (not narrowed by the status filter). */
   counts: Record<VendorOrderStatus | "all", number>;
 }
 
@@ -370,6 +442,7 @@ export interface AdminOrderDetail {
   email: string | null;
   phone: string | null;
   shipping_address: Address;
+  billing_address: BillingAddress;
   note: string;
   coupon_code: string | null;
   subtotal_cents: Cents;
@@ -510,6 +583,8 @@ export interface AdminOrganization {
   created_at: string;
   vendor_count: number;
   member_count: number;
+  /** A vendor of this org (by name), to reach the org's members; null when it has none. */
+  first_vendor_id: string | null;
 }
 
 export interface AdminVendorInput {

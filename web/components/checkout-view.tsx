@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Banknote, CircleCheck, Contact } from "lucide-react";
+import { Banknote, CircleCheck, Mail, Phone } from "lucide-react";
 import { ApiRequestError, checkoutApi, errorMessage } from "@/lib/api";
 import { isRemote, money } from "@/lib/format";
 import type { CheckoutRequest } from "@/lib/types";
@@ -12,25 +12,61 @@ import { useCart } from "./cart-provider";
 import { TotalsList } from "./order-summary";
 import { Notice, cls } from "./ui";
 
-type Fields = { contact: string; name: string; line1: string; city: string; postal_code: string };
+type Fields = {
+  email: string;
+  phone: string;
+  name: string;
+  line1: string;
+  city: string;
+  postal_code: string;
+  billing_name: string;
+  billing_line1: string;
+  billing_city: string;
+  billing_postal_code: string;
+};
+/** Field errors use the API's keys; "contact" means both email and phone are empty. */
+type Errors = Partial<Record<keyof Fields | "contact", string>>;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?[\d\s()-]{7,}$/;
+const blank: Fields = {
+  email: "",
+  phone: "",
+  name: "",
+  line1: "",
+  city: "",
+  postal_code: "",
+  billing_name: "",
+  billing_line1: "",
+  billing_city: "",
+  billing_postal_code: "",
+};
 
-function validate(f: Fields): Partial<Record<keyof Fields, string>> {
-  const errors: Partial<Record<keyof Fields, string>> = {};
-  if (!EMAIL.test(f.contact.trim()) && !PHONE.test(f.contact.trim())) errors.contact = "Enter a valid email or phone number.";
+function validate(f: Fields, billingSame: boolean): Errors {
+  const errors: Errors = {};
+  const email = f.email.trim();
+  const phone = f.phone.trim();
+  if (!email && !phone) errors.contact = "Enter an email address or a phone number.";
+  if (email && !EMAIL.test(email)) errors.email = "Enter a valid email address.";
+  if (phone && !PHONE.test(phone)) errors.phone = "Enter a valid phone number.";
   if (!f.name.trim()) errors.name = "Enter your full name.";
   if (!f.line1.trim()) errors.line1 = "Enter a street address.";
   if (!f.city.trim()) errors.city = "Enter a city.";
   if (!f.postal_code.trim()) errors.postal_code = "Enter a postal code.";
+  if (!billingSame) {
+    if (!f.billing_name.trim()) errors.billing_name = "Enter the billing name.";
+    if (!f.billing_line1.trim()) errors.billing_line1 = "Enter a billing street address.";
+    if (!f.billing_city.trim()) errors.billing_city = "Enter a billing city.";
+    if (!f.billing_postal_code.trim()) errors.billing_postal_code = "Enter a billing postal code.";
+  }
   return errors;
 }
 
 export function CheckoutView() {
   const router = useRouter();
   const { cart, reload } = useCart();
-  const [fields, setFields] = useState<Fields>({ contact: "", name: "", line1: "", city: "", postal_code: "" });
-  const [errors, setErrors] = useState<Partial<Record<keyof Fields, string>>>({});
+  const [fields, setFields] = useState<Fields>(blank);
+  const [billingSame, setBillingSame] = useState(true);
+  const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -42,7 +78,9 @@ export function CheckoutView() {
     prefilled.current = true;
     const c = cart.customer;
     setFields((f) => ({
-      contact: f.contact || c.email || c.phone || "",
+      ...f,
+      email: f.email || c.email || "",
+      phone: f.phone || c.phone || "",
       name: f.name || c.name || "",
       line1: f.line1 || c.address?.line1 || "",
       city: f.city || c.address?.city || "",
@@ -60,17 +98,24 @@ export function CheckoutView() {
   }
 
   const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement>) => setFields((f) => ({ ...f, [k]: e.target.value }));
+  const t = (k: keyof Fields) => fields[k].trim();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const v = validate(fields);
+    const v = validate(fields, billingSame);
     setErrors(v);
-    if (Object.keys(v).length) return;
-    const contact = fields.contact.trim();
+    if (Object.keys(v).length) {
+      document.getElementById(Object.keys(v)[0] === "contact" ? "email" : Object.keys(v)[0])?.focus();
+      return;
+    }
     const req: CheckoutRequest = {
-      ...(EMAIL.test(contact) ? { email: contact } : { phone: contact }),
-      name: fields.name.trim(),
-      address: { line1: fields.line1.trim(), city: fields.city.trim(), postal_code: fields.postal_code.trim() },
+      ...(t("email") && { email: t("email") }),
+      ...(t("phone") && { phone: t("phone") }),
+      name: t("name"),
+      address: { line1: t("line1"), city: t("city"), postal_code: t("postal_code") },
+      ...(!billingSame && {
+        billing: { name: t("billing_name"), line1: t("billing_line1"), city: t("billing_city"), postal_code: t("billing_postal_code") },
+      }),
       note: cart?.customer.note,
       payment_method: "cod",
     };
@@ -82,10 +127,9 @@ export function CheckoutView() {
       router.push(`/orders/${order.number}`);
     } catch (err) {
       if (err instanceof ApiRequestError && err.fields) {
-        const server: Partial<Record<keyof Fields, string>> = {};
+        const server: Errors = {};
         for (const [key, msg] of Object.entries(err.fields)) {
-          const k = key === "email" || key === "phone" ? "contact" : key;
-          if (k in fields) server[k as keyof Fields] = msg;
+          if (key === "contact" || key in fields) server[key as keyof Errors] = msg;
         }
         setErrors(server);
       }
@@ -124,33 +168,54 @@ export function CheckoutView() {
       <div className="grid gap-6 lg:grid-cols-[1fr_456px] items-start">
         <div className="min-w-0 flex flex-col gap-6">
           <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-            <h2 className="text-headline-md font-semibold">Contact & shipping</h2>
-            <div>
-              <label htmlFor="contact" className={cls.label}>
-                Email or phone number <span aria-hidden="true">*</span>
-              </label>
-              <div className="relative">
-                <Contact className="absolute left-4 top-1/2 -translate-y-1/2 size-[18px] text-on-surface-variant" aria-hidden="true" />
-                <input
-                  id="contact"
-                  value={fields.contact}
-                  onChange={set("contact")}
-                  autoComplete="email"
-                  placeholder="alex@example.com or +1 555 234 5678"
-                  aria-invalid={!!errors.contact}
-                  className={`${cls.input} pl-11`}
-                />
+            <h2 className="text-headline-md font-semibold">Contact</h2>
+            <fieldset className="flex flex-col gap-2" aria-describedby="contact-hint">
+              <legend className="sr-only">Email or phone number, at least one</legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ContactInput id="email" label="Email" icon={Mail} type="email" autoComplete="email" inputMode="email" placeholder="alex@example.com" value={fields.email} onChange={set("email")} error={errors.email} missing={!!errors.contact} />
+                <ContactInput id="phone" label="Phone number" icon={Phone} type="tel" autoComplete="tel" inputMode="tel" placeholder="+1 555 234 5678" value={fields.phone} onChange={set("phone")} error={errors.phone} missing={!!errors.contact} />
               </div>
-              <p className={`mt-1 font-body text-body-sm ${errors.contact ? "text-error" : "text-on-surface-variant"}`}>
-                {errors.contact ?? "Required for delivery confirmation and courier updates"}
+              <p id="contact-hint" className={`font-body text-body-sm ${errors.contact ? "text-error" : "text-on-surface-variant"}`}>
+                {errors.contact ?? "Enter at least one. We use it for delivery confirmation and courier updates."}
               </p>
-            </div>
-            {field("name", "Full name", { autoComplete: "name" })}
-            {field("line1", "Street address", { autoComplete: "street-address" })}
+            </fieldset>
+          </section>
+
+          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
+            <h2 className="text-headline-md font-semibold">Shipping address</h2>
+            {field("name", "Full name", { autoComplete: "shipping name" })}
+            {field("line1", "Street address", { autoComplete: "shipping street-address" })}
             <div className="grid grid-cols-2 gap-4">
-              {field("city", "City", { autoComplete: "address-level2" })}
-              {field("postal_code", "Postal code", { autoComplete: "postal-code", inputMode: "numeric" })}
+              {field("city", "City", { autoComplete: "shipping address-level2" })}
+              {field("postal_code", "Postal code", { autoComplete: "shipping postal-code", inputMode: "numeric" })}
             </div>
+          </section>
+
+          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
+            <h2 className="text-headline-md font-semibold">Billing details</h2>
+            <label htmlFor="billing-same" className="flex items-center gap-3 font-body text-body-md cursor-pointer">
+              <input
+                id="billing-same"
+                type="checkbox"
+                checked={billingSame}
+                onChange={(e) => {
+                  setBillingSame(e.target.checked);
+                  setErrors((errs) => Object.fromEntries(Object.entries(errs).filter(([k]) => !k.startsWith("billing_"))));
+                }}
+                className="size-5 accent-primary"
+              />
+              Same as shipping address
+            </label>
+            {!billingSame && (
+              <>
+                {field("billing_name", "Billing name", { autoComplete: "billing name" })}
+                {field("billing_line1", "Street address", { autoComplete: "billing street-address" })}
+                <div className="grid grid-cols-2 gap-4">
+                  {field("billing_city", "City", { autoComplete: "billing address-level2" })}
+                  {field("billing_postal_code", "Postal code", { autoComplete: "billing postal-code", inputMode: "numeric" })}
+                </div>
+              </>
+            )}
           </section>
 
           <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
@@ -203,5 +268,38 @@ export function CheckoutView() {
         </aside>
       </div>
     </form>
+  );
+}
+
+/** Email or phone: neither is required alone, but one of them is. */
+function ContactInput({
+  id,
+  label,
+  icon: Icon,
+  error,
+  missing,
+  ...props
+}: { id: string; label: string; icon: typeof Mail; error?: string; missing: boolean } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div>
+      <label htmlFor={id} className={cls.label}>
+        {label}
+      </label>
+      <div className="relative">
+        <Icon className="absolute left-4 top-1/2 -translate-y-1/2 size-[18px] text-on-surface-variant" aria-hidden="true" />
+        <input
+          id={id}
+          aria-invalid={!!error || missing}
+          aria-describedby={error ? `${id}-err` : "contact-hint"}
+          className={`${cls.input} pl-11`}
+          {...props}
+        />
+      </div>
+      {error && (
+        <p id={`${id}-err`} className="mt-1 font-body text-body-sm text-error">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

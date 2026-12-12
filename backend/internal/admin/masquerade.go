@@ -125,19 +125,3 @@ func (h *handler) exitActing(c echo.Context) error {
 	}
 	return h.me(c)
 }
-
-func (h *handler) listAudit(c echo.Context) error {
-	var vendor uuid.NullUUID
-	if v := c.QueryParam("vendor_id"); v != "" {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			return httpx.Validation(map[string]string{"vendor_id": "Invalid vendor."})
-		}
-		vendor = uuid.NullUUID{UUID: id, Valid: true}
-	}
-	rows, err := h.q.ListAudit(c.Request().Context(), vendor)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
-}

@@ -1,35 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MailCheck, Trash2, UserPlus } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import type { AdminMember, MemberRole } from "@/lib/types";
 import { SelectField, TextField, apiFailure, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useAdmin, useCanManageMembers, useOnUnauthorized, useVendor } from "./admin-shell";
+import { AdminHeader, useAdmin, useCanManageMembers, useVendor } from "./admin-shell";
+import { adminKeys } from "./query-keys";
 
 export function MembersView() {
   const vendor = useVendor();
   const { me } = useAdmin();
   const canManage = useCanManageMembers();
-  const onUnauthorized = useOnUnauthorized();
-  const [rows, setRows] = useState<AdminMember[] | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: adminKeys.vendorList(vendor.id, "members"), queryFn: () => adminApi.members(vendor.id) });
+  const rows = query.data;
+  const [actionFailure, setFailure] = useState<string | null>(null);
+  const failure = actionFailure ?? (query.error ? errorMessage(query.error) : null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setRows(await adminApi.members(vendor.id));
-    } catch (err) {
-      if (!onUnauthorized(err)) setFailure(errorMessage(err));
-    }
-  }, [vendor.id, onUnauthorized]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data on mount
-    load();
-  }, [load]);
+  // Members also show in the platform's member and organization lists.
+  const load = () => qc.invalidateQueries({ queryKey: adminKeys.all });
 
   async function change(m: AdminMember, role: MemberRole | null) {
     if (role === null && !window.confirm(`Remove ${m.email} from ${vendor.org_name}?`)) return;
@@ -41,7 +34,7 @@ export function MembersView() {
       else await adminApi.removeMember(vendor.id, m.user_id);
       await load();
     } catch (err) {
-      if (!onUnauthorized(err)) setFailure(errorMessage(err));
+      setFailure(errorMessage(err));
     } finally {
       setBusy(null);
     }
@@ -64,7 +57,7 @@ export function MembersView() {
         {failure && <Notice>{failure}</Notice>}
         <div className={`${cls.card} overflow-hidden`}>
           <ul className="divide-y divide-outline-variant">
-            {rows === null && !failure && <li className="h-20 bg-surface-container animate-pulse" />}
+            {rows === undefined && !failure && <li className="h-20 bg-surface-container animate-pulse" />}
             {rows?.length === 0 && <li className="px-6 py-8 text-center font-body text-body-md text-on-surface-variant">No members yet. Add the first owner above.</li>}
             {rows?.map((m) => (
               <li key={m.user_id} className="flex flex-wrap items-center gap-3 px-4 md:px-6 py-3">

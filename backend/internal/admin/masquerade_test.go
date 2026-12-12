@@ -100,7 +100,7 @@ func TestMasquerade(t *testing.T) {
 	testutil.Expect(t, super.Do(http.MethodGet, "/admin/platform/coupons", nil), http.StatusOK)
 	testutil.Expect(t, super.Do(http.MethodPost, "/admin/act/exit", nil), http.StatusOK) // no-op
 
-	rows := testutil.Decode[[]auditRow](t, super.Do(http.MethodGet, "/admin/platform/audit", nil))
+	rows := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit", nil)).Items
 	type step struct {
 		action, method, route string
 		vendor                uuid.UUID
@@ -125,7 +125,7 @@ func TestMasquerade(t *testing.T) {
 			t.Errorf("audit[%d] = %+v, want %+v", i, got, w)
 		}
 	}
-	if only := testutil.Decode[[]auditRow](t, super.Do(http.MethodGet, "/admin/platform/audit?vendor_id="+baseLoom.String(), nil)); len(only) != 2 {
+	if only := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?vendor_id="+baseLoom.String(), nil)).Items; len(only) != 2 {
 		t.Fatalf("audit for base-loom = %+v", only)
 	}
 	testutil.Expect(t, owner.Do(http.MethodGet, "/admin/platform/audit", nil), http.StatusNotFound)

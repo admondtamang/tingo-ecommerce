@@ -17,6 +17,12 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse database url: %w", err)
 	}
+	// List queries take optional filters as "(@x IS NULL OR ...)" and pick their sort
+	// with CASE. A generic (cached) plan can't drop the unused branches and falls back
+	// to full scans; plan each execution with its real values instead (~1 ms).
+	if _, set := cfg.ConnConfig.RuntimeParams["plan_cache_mode"]; !set {
+		cfg.ConnConfig.RuntimeParams["plan_cache_mode"] = "force_custom_plan"
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
