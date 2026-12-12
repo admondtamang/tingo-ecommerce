@@ -119,7 +119,7 @@ FOR UPDATE;
 
 -- name: GetAdminVendorOrder :one
 SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
-       v.name AS vendor_name
+       o.shipping_method, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id

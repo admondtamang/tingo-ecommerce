@@ -19,16 +19,15 @@ type itemRow struct {
 }
 
 type packageRow struct {
-	Vendor string
-	Items  int32
-	Total  string
+	Vendor   string
+	Items    int32
+	Shipping string
+	Total    string
 }
 
 type addressLines struct {
-	Name       string
-	Line1      string
-	City       string
-	PostalCode string
+	Name  string
+	Lines []string
 }
 
 type customerEmail struct {
@@ -39,8 +38,10 @@ type customerEmail struct {
 	Discount   string // "" when no discount
 	CouponCode string
 	Shipping   string
+	Method     string // how it travels: "UPS Ground" or "Cash on delivery courier"
 	Total      string
 	Address    addressLines
+	Billing    *addressLines // nil when the same as shipping
 	Packages   []packageRow
 	OrderURL   string
 }
@@ -51,6 +52,8 @@ type vendorEmail struct {
 	Items    []itemRow
 	Subtotal string
 	Discount string // vendor's share of the coupon; "" when none
+	Method   string
+	Shipping string // vendor's share of shipping
 	Total    string
 	Customer string
 	Email    string
@@ -81,7 +84,7 @@ const htmlLayout = `
 
 {{define "row"}}<tr><td style="padding:4px 0;color:#4B5563;">{{index . 0}}</td><td align="right" style="padding:4px 0;">{{index . 1}}</td></tr>{{end}}
 
-{{define "address"}}<div style="font-size:14px;line-height:1.5;">{{.Name}}<br>{{.Line1}}<br>{{.City}} {{.PostalCode}}</div>{{end}}
+{{define "address"}}<div style="font-size:14px;line-height:1.5;">{{.Name}}{{range .Lines}}<br>{{.}}{{end}}</div>{{end}}
 
 {{define "h2"}}<h2 style="margin:24px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:#0037B0;">{{.}}</h2>{{end}}
 `
@@ -95,15 +98,17 @@ var customerHTML = newHTML("customer", `{{template "start"}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;margin-top:12px;">
 {{template "row" (pair "Subtotal" .Subtotal)}}
 {{if .Discount}}{{template "row" (pair (print "Discount (" .CouponCode ")") (print "−" .Discount))}}{{end}}
-{{template "row" (pair "Shipping" .Shipping)}}
+{{template "row" (pair (print "Shipping (" .Method ")") .Shipping)}}
 <tr><td style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;">Total due on delivery</td><td align="right" style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;color:#0037B0;">{{.Total}}</td></tr>
 </table>
 {{template "h2" "Shipping to"}}
 {{template "address" .Address}}
+{{if .Billing}}{{template "h2" "Billing"}}
+{{template "address" .Billing}}{{end}}
 {{template "h2" "Packages"}}
 <p style="margin:0 0 8px;font-size:13px;color:#6B7280;">Your order ships in {{len .Packages}} package{{if ne (len .Packages) 1}}s{{end}}; pay each courier on arrival.</p>
 <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;">
-{{range .Packages}}<li>{{.Vendor}}: {{.Items}} item{{if ne .Items 1}}s{{end}}, pay {{.Total}}</li>{{end}}
+{{range .Packages}}<li>{{.Vendor}}: {{.Items}} item{{if ne .Items 1}}s{{end}}, shipping {{.Shipping}}, pay {{.Total}}</li>{{end}}
 </ul>
 {{if .OrderURL}}<p style="margin:28px 0 0;"><a href="{{.OrderURL}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">View your order</a></p>{{end}}
 {{template "end"}}`)
@@ -117,6 +122,7 @@ var vendorHTML = newHTML("vendor", `{{template "start"}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;margin-top:12px;">
 {{template "row" (pair "Subtotal" .Subtotal)}}
 {{if .Discount}}{{template "row" (pair "Coupon share" (print "−" .Discount))}}{{end}}
+{{template "row" (pair (print "Shipping (" .Method ")") .Shipping)}}
 <tr><td style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;">Your total to collect</td><td align="right" style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;color:#0037B0;">{{.Total}}</td></tr>
 </table>
 {{template "h2" "Customer"}}
@@ -135,16 +141,19 @@ Items
 {{end}}
 Subtotal: {{.Subtotal}}
 {{if .Discount}}Discount ({{.CouponCode}}): -{{.Discount}}
-{{end}}Shipping: {{.Shipping}}
+{{end}}Shipping ({{.Method}}): {{.Shipping}}
 Total due on delivery: {{.Total}}
 
 Shipping to
 {{.Address.Name}}
-{{.Address.Line1}}
-{{.Address.City}} {{.Address.PostalCode}}
-
+{{range .Address.Lines}}{{.}}
+{{end}}{{if .Billing}}
+Billing
+{{.Billing.Name}}
+{{range .Billing.Lines}}{{.}}
+{{end}}{{end}}
 Packages
-{{range .Packages}}- {{.Vendor}}: {{.Items}} item(s), pay {{.Total}}
+{{range .Packages}}- {{.Vendor}}: {{.Items}} item(s), shipping {{.Shipping}}, pay {{.Total}}
 {{end}}{{if .OrderURL}}
 View your order: {{.OrderURL}}
 {{end}}`))
@@ -158,7 +167,8 @@ Items to ship
 {{end}}
 Subtotal: {{.Subtotal}}
 {{if .Discount}}Coupon share: -{{.Discount}}
-{{end}}Your total to collect: {{.Total}}
+{{end}}Shipping ({{.Method}}): {{.Shipping}}
+Your total to collect: {{.Total}}
 
 Customer
 {{.Customer}}
@@ -167,9 +177,8 @@ Customer
 {{end}}
 Ship to
 {{.Address.Name}}
-{{.Address.Line1}}
-{{.Address.City}} {{.Address.PostalCode}}
-{{if .Note}}
+{{range .Address.Lines}}{{.}}
+{{end}}{{if .Note}}
 Note from the customer
 {{.Note}}
 {{end}}`))

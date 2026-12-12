@@ -187,9 +187,13 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, orderID uuid.UUID
 		Name:     o.CustomerName,
 		Subtotal: cart.Money(o.Totals.Subtotal),
 		Shipping: shippingLabel(o.Totals.Shipping),
+		Method:   methodLabel(o.ShippingMethod),
 		Total:    cart.Money(o.Totals.Total),
 		Address:  addressOf(o),
 		OrderURL: orderURL(p.d.Cfg.StoreURL, o.Number),
+	}
+	if b := o.BillingAddress; b.Name != o.CustomerName || strings.Join(b.Lines(), "|") != strings.Join(o.ShippingAddress.Lines(), "|") {
+		data.Billing = &addressLines{Name: b.Name, Lines: b.Lines()}
 	}
 	if o.Totals.Discount > 0 {
 		data.Discount = cart.Money(o.Totals.Discount)
@@ -204,7 +208,7 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, orderID uuid.UUID
 	}
 	for _, vo := range o.VendorOrders {
 		data.Packages = append(data.Packages, packageRow{
-			Vendor: vo.Vendor.Name, Items: itemsByVendor[vo.Vendor.ID], Total: cart.Money(vo.Total),
+			Vendor: vo.Vendor.Name, Items: itemsByVendor[vo.Vendor.ID], Shipping: shippingLabel(vo.Shipping), Total: cart.Money(vo.Total),
 		})
 	}
 	html, text, err := render(customerHTML, customerText, data)
@@ -240,6 +244,8 @@ func (p *Processor) sendVendorNewOrder(ctx context.Context, orderID, vendorID uu
 		Number:   o.Number,
 		Vendor:   vo.VendorName,
 		Subtotal: cart.Money(vo.SubtotalCents),
+		Method:   methodLabel(o.ShippingMethod),
+		Shipping: shippingLabel(vo.ShippingCents),
 		Total:    cart.Money(vo.TotalCents),
 		Customer: o.CustomerName,
 		Address:  addressOf(o),
@@ -283,8 +289,14 @@ func rowOf(it checkout.OrderItem) itemRow {
 }
 
 func addressOf(o checkout.Order) addressLines {
-	a := o.ShippingAddress
-	return addressLines{Name: o.CustomerName, Line1: a.Line1, City: a.City, PostalCode: a.PostalCode}
+	return addressLines{Name: o.CustomerName, Lines: o.ShippingAddress.Lines()}
+}
+
+func methodLabel(m string) string {
+	if m == cart.MethodUPS {
+		return cart.UPSService
+	}
+	return "Cash on delivery courier"
 }
 
 func shippingLabel(cents int64) string {

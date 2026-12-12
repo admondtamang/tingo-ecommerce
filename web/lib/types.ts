@@ -82,7 +82,9 @@ export type CartErrorCode =
   | "coupon_invalid"
   | "coupon_expired"
   | "coupon_min_subtotal"
-  | "coupon_exhausted";
+  | "coupon_exhausted"
+  /** Info: the chosen delivery option is no longer available, another one is used. */
+  | "shipping_method_changed";
 
 export interface CartError {
   code: CartErrorCode;
@@ -122,15 +124,10 @@ export interface AppliedCoupon {
   discount: Cents;
 }
 
-export interface Address {
-  line1: string;
-  city: string;
-  postal_code: string;
-}
-
 /**
- * Structured postal address (Go: address.Address). Used by the address book now; the cart, checkout and order
- * snapshots move to it in plan I5. `provider` is "photon" when picked from autocomplete, else "manual".
+ * Structured postal address (Go: address.Address), used by the address book, the cart, checkout and order snapshots.
+ * `provider` is "photon" when picked from autocomplete, else "manual". Orders placed before plan I only have
+ * line1, city and postal_code filled.
  */
 export interface FullAddress {
   line1: string;
@@ -170,7 +167,7 @@ export interface AddressSuggestions {
 }
 
 /** Who pays, and where. Checkout copies the shipping name and address when they are the same. */
-export interface BillingAddress extends Address {
+export interface BillingAddress extends FullAddress {
   name: string;
 }
 
@@ -178,8 +175,36 @@ export interface CartCustomer {
   email?: string;
   phone?: string;
   name?: string;
-  address?: Address;
+  address?: FullAddress;
+  /** null: billing is the same as shipping. */
+  billing?: BillingAddress | null;
+  /** Signed in: save the shipping address to the address book at checkout. */
+  save_address?: boolean;
   note?: string;
+}
+
+export type ShippingMethod = "cod" | "ups";
+
+/** Why an option can't be chosen right now. */
+export type ShippingReason = "cod_unavailable" | "vendor_cod_only" | "no_ship_from" | "address_needed" | "ups_error";
+
+export interface ShippingOption {
+  method: ShippingMethod;
+  available: boolean;
+  reason?: ShippingReason;
+  /** Sum of the vendors' shares. */
+  total: Cents;
+  /** "UPS Ground" for UPS. */
+  service?: string;
+  vendors: { vendor_id: string; cents: Cents }[];
+  /** standard_package: the product has no weight or size, so the standard package was used. */
+  warnings?: { code: "standard_package"; product_id: string; title: string }[];
+}
+
+/** The cart's delivery choice. UPS is missing from options when the store has no UPS credentials. */
+export interface CartShipping {
+  method: ShippingMethod;
+  options: ShippingOption[];
 }
 
 export interface Cart {
@@ -189,8 +214,9 @@ export interface Cart {
   coupon: AppliedCoupon | null;
   totals: CartTotals;
   customer: CartCustomer;
-  /** Per-vendor breakdown: one checkout becomes one sub-order per vendor. */
-  vendors: { vendor: VendorRef; subtotal: Cents; item_count: number }[];
+  shipping: CartShipping;
+  /** Per-vendor breakdown: one checkout becomes one sub-order per vendor. shipping: its share for the chosen method. */
+  vendors: { vendor: VendorRef; subtotal: Cents; item_count: number; shipping: Cents }[];
   errors: CartError[];
 }
 
@@ -215,29 +241,26 @@ export interface Order {
   email: string | null;
   phone: string | null;
   customer_name: string;
-  shipping_address: Address;
+  shipping_address: FullAddress;
   billing_address: BillingAddress;
   note: string;
+  /** Every order is paid in cash; shipping_method is how it travels. */
   payment_method: "cod";
+  shipping_method: ShippingMethod;
   payment_status: "pending_collection" | "collected";
   coupon_code: string | null;
   totals: CartTotals;
   items: OrderItem[];
-  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; total: Cents }[];
+  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents }[];
   created_at: string;
   /** Returned only once, from checkout: lets a guest re-open their order. */
   access_key?: string;
 }
 
+/** POST /store/checkout. Contact, addresses, note and delivery come from the cart. */
 export interface CheckoutRequest {
-  email?: string;
-  phone?: string;
-  name: string;
-  address: Address;
-  /** Omit when billing is the same as shipping. */
-  billing?: BillingAddress;
-  note?: string;
-  payment_method: "cod";
+  /** The total the customer saw; if the server's differs, 409 total_changed with the fresh cart. */
+  expected_total: Cents;
 }
 
 export interface ApiError {
@@ -501,12 +524,15 @@ export interface AdminOrderDetail {
   customer_name: string;
   email: string | null;
   phone: string | null;
-  shipping_address: Address;
+  shipping_address: FullAddress;
   billing_address: BillingAddress;
   note: string;
   coupon_code: string | null;
+  shipping_method: ShippingMethod;
   subtotal_cents: Cents;
   discount_cents: Cents;
+  /** This vendor's share of shipping. Commission is on products only. */
+  shipping_cents: Cents;
   total_cents: Cents;
   commission_cents: Cents;
   created_at: string;

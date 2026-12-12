@@ -407,8 +407,10 @@ type OrderDetail struct {
 	BillingAddress  json.RawMessage `json:"billing_address"`
 	Note            string          `json:"note"`
 	CouponCode      *string         `json:"coupon_code"`
+	ShippingMethod  string          `json:"shipping_method"`
 	SubtotalCents   int64           `json:"subtotal_cents"`
 	DiscountCents   int64           `json:"discount_cents"`
+	ShippingCents   int64           `json:"shipping_cents"` // this vendor's share
 	TotalCents      int64           `json:"total_cents"`
 	CommissionCents int64           `json:"commission_cents"`
 	CreatedAt       time.Time       `json:"created_at"`
@@ -442,6 +444,7 @@ func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uui
 		VendorID: o.VendorID, VendorName: o.VendorName,
 		CustomerName: o.CustomerName, Email: o.Email, Phone: o.Phone,
 		ShippingAddress: o.ShippingAddress, BillingAddress: o.BillingAddress, Note: o.Note, CouponCode: o.CouponCode,
+		ShippingMethod: o.ShippingMethod, ShippingCents: o.ShippingCents,
 		SubtotalCents: o.SubtotalCents, DiscountCents: o.DiscountCents, TotalCents: o.TotalCents,
 		CommissionCents: o.CommissionCents, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
 		Items: make([]OrderLine, 0, len(items)),

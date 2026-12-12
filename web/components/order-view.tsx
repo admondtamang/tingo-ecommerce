@@ -5,7 +5,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { Banknote, Check } from "lucide-react";
 import { checkoutApi, errorMessage } from "@/lib/api";
-import { isRemote, money, sameBilling } from "@/lib/format";
+import { addressLines, isRemote, money, sameBilling, shippingMethodLabel } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import { TotalsList } from "./order-summary";
 import { Notice, cls } from "./ui";
@@ -64,10 +64,10 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
           <div>
             <h2 className={cls.label}>Shipping to</h2>
             <p>{order.customer_name}</p>
-            <p>{addr.line1}</p>
-            <p>
-              {addr.city}, {addr.postal_code}
-            </p>
+            {addressLines(addr).map((l) => (
+              <p key={l}>{l}</p>
+            ))}
+            <p className="mt-2 text-body-sm text-on-surface-variant">By {shippingMethodLabel(order.shipping_method)}</p>
           </div>
           <div>
             <h2 className={cls.label}>Billing</h2>
@@ -76,10 +76,9 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
             ) : (
               <>
                 <p>{bill.name}</p>
-                <p>{bill.line1}</p>
-                <p>
-                  {bill.city}, {bill.postal_code}
-                </p>
+                {addressLines(bill).map((l) => (
+                  <p key={l}>{l}</p>
+                ))}
               </>
             )}
           </div>
@@ -88,7 +87,8 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
             <p>Pending collection on delivery</p>
             {order.vendor_orders.length > 1 && (
               <p className="mt-2 text-body-sm text-on-surface-variant">
-                Arrives in {order.vendor_orders.length} packages from {order.vendor_orders.map((v) => v.vendor.name).join(", ").replace(/\.?$/, ".")}
+                Arrives in {order.vendor_orders.length} packages:{" "}
+                {order.vendor_orders.map((v) => `${v.vendor.name} (shipping ${v.shipping === 0 ? "free" : money(v.shipping)})`).join(", ")}.
               </p>
             )}
           </div>

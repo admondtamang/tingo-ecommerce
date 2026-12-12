@@ -129,6 +129,22 @@ func (a Address) Format() string {
 	return strings.Join(out, ", ")
 }
 
+// Lines is the address as display lines (street, locality, "City, ST 12345",
+// country code), empty parts left out. Same as addressLines in web/lib/format.ts.
+func (a Address) Lines() []string {
+	join := func(sep string, parts ...string) string {
+		out := parts[:0]
+		for _, p := range parts {
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		return strings.Join(out, sep)
+	}
+	return strings.Split(join("\n", join(", ", a.Line1, a.Line2), a.DependentLocality,
+		join(", ", a.City, join(" ", a.StateOrCode(), a.PostalCode)), a.CountryCode), "\n")
+}
+
 func (a Address) StateOrCode() string {
 	if a.StateCode != "" {
 		return a.StateCode

@@ -3,92 +3,119 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { Banknote, CircleCheck, Mail, Phone } from "lucide-react";
-import { ApiRequestError, checkoutApi, errorMessage } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Banknote, Mail, Phone, Truck } from "lucide-react";
+import { ApiRequestError, cartApi, checkoutApi, errorMessage } from "@/lib/api";
 import { isRemote, money } from "@/lib/format";
-import type { CheckoutRequest } from "@/lib/types";
+import type { BillingAddress, Cart, CartCustomer, FullAddress, ShippingMethod, ShippingOption, ShippingReason } from "@/lib/types";
+import { useAccount } from "./account-provider";
+import { AddressFields, emptyAddress } from "./address-fields";
 import { useCart } from "./cart-provider";
+import type { FieldErrors } from "./form";
+import { TextField } from "./form";
 import { TotalsList } from "./order-summary";
 import { Notice, cls } from "./ui";
 
-type Fields = {
+type Draft = {
   email: string;
   phone: string;
   name: string;
-  line1: string;
-  city: string;
-  postal_code: string;
-  billing_name: string;
-  billing_line1: string;
-  billing_city: string;
-  billing_postal_code: string;
-};
-/** Field errors use the API's keys; "contact" means both email and phone are empty. */
-type Errors = Partial<Record<keyof Fields | "contact", string>>;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^\+?[\d\s()-]{7,}$/;
-const blank: Fields = {
-  email: "",
-  phone: "",
-  name: "",
-  line1: "",
-  city: "",
-  postal_code: "",
-  billing_name: "",
-  billing_line1: "",
-  billing_city: "",
-  billing_postal_code: "",
+  address: FullAddress;
+  billingSame: boolean;
+  billing: BillingAddress;
+  saveAddress: boolean;
 };
 
-function validate(f: Fields, billingSame: boolean): Errors {
-  const errors: Errors = {};
-  const email = f.email.trim();
-  const phone = f.phone.trim();
-  if (!email && !phone) errors.contact = "Enter an email address or a phone number.";
-  if (email && !EMAIL.test(email)) errors.email = "Enter a valid email address.";
-  if (phone && !PHONE.test(phone)) errors.phone = "Enter a valid phone number.";
-  if (!f.name.trim()) errors.name = "Enter your full name.";
-  if (!f.line1.trim()) errors.line1 = "Enter a street address.";
-  if (!f.city.trim()) errors.city = "Enter a city.";
-  if (!f.postal_code.trim()) errors.postal_code = "Enter a postal code.";
-  if (!billingSame) {
-    if (!f.billing_name.trim()) errors.billing_name = "Enter the billing name.";
-    if (!f.billing_line1.trim()) errors.billing_line1 = "Enter a billing street address.";
-    if (!f.billing_city.trim()) errors.billing_city = "Enter a billing city.";
-    if (!f.billing_postal_code.trim()) errors.billing_postal_code = "Enter a billing postal code.";
+const SAVE_DELAY = 600;
+
+const REASONS: Record<ShippingReason, string> = {
+  cod_unavailable: "Some items in your cart can't be sent cash on delivery.",
+  vendor_cod_only: "A seller in your cart only delivers cash on delivery.",
+  no_ship_from: "A seller in your cart hasn't set up UPS yet.",
+  address_needed: "Enter your shipping address to see the UPS price.",
+  ups_error: "UPS prices are unavailable right now. Try again in a minute.",
+};
+
+function fromCart(c: CartCustomer): Draft {
+  return {
+    email: c.email ?? "",
+    phone: c.phone ?? "",
+    name: c.name ?? "",
+    address: c.address ?? emptyAddress(),
+    billingSame: !c.billing,
+    billing: c.billing ?? { name: "", ...emptyAddress() },
+    saveAddress: c.save_address ?? false,
+  };
+}
+
+function toCart(d: Draft): CartCustomer {
+  return {
+    email: d.email,
+    phone: d.phone,
+    name: d.name,
+    address: d.address,
+    billing: d.billingSame ? null : d.billing,
+    save_address: d.saveAddress,
+  };
+}
+
+/** Splits API field keys ("address.city", "billing.name") into the form's groups. */
+function splitErrors(fields: FieldErrors) {
+  const top: FieldErrors = {};
+  const address: FieldErrors = {};
+  const billing: FieldErrors = {};
+  for (const [k, msg] of Object.entries(fields)) {
+    if (k.startsWith("address.")) address[k.slice(8)] = msg;
+    else if (k.startsWith("billing.")) billing[k.slice(8)] = msg;
+    else top[k] = msg;
   }
-  return errors;
+  return { top, address, billing };
 }
 
 export function CheckoutView() {
   const router = useRouter();
-  const { cart, reload } = useCart();
-  const [fields, setFields] = useState<Fields>(blank);
-  const [billingSame, setBillingSame] = useState(true);
-  const [errors, setErrors] = useState<Errors>({});
+  const { cart, run, reload } = useCart();
+  const { account } = useAccount();
+  // null until the first edit: until then the form shows what the cart holds (it survives reloads).
+  const [edited, setDraft] = useState<Draft | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Prefill once from the cart's saved details (a signed-in account's cart
-  // starts with its email and name). Never overwrite what the shopper typed.
-  const prefilled = useRef(false);
-  useEffect(() => {
-    if (!cart || prefilled.current) return;
-    prefilled.current = true;
-    const c = cart.customer;
-    setFields((f) => ({
-      ...f,
-      email: f.email || c.email || "",
-      phone: f.phone || c.phone || "",
-      name: f.name || c.name || "",
-      line1: f.line1 || c.address?.line1 || "",
-      city: f.city || c.address?.city || "",
-      postal_code: f.postal_code || c.address?.postal_code || "",
-    }));
-  }, [cart]);
+  const draft = edited ?? (cart ? fromCart(cart.customer) : null);
 
-  if (!cart) return <div className="h-96 rounded-xl bg-surface-container animate-pulse" />;
+  // Every change is saved to the cart, so the delivery prices follow the address.
+  const save = useCallback(
+    (d: Draft) =>
+      run(async () => {
+        try {
+          const next = await cartApi.updateCustomer(toCart(d));
+          setErrors({});
+          return next;
+        } catch (err) {
+          if (err instanceof ApiRequestError && err.fields) setErrors(err.fields);
+          throw err;
+        }
+      }),
+    [run],
+  );
+  const update = (patch: Partial<Draft>) => {
+    if (!draft) return;
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void save(next);
+    }, SAVE_DELAY);
+  };
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  if (!cart || !draft) return <div className="h-96 rounded-xl bg-surface-container animate-pulse" />;
   if (cart.items.length === 0) {
     return (
       <Notice tone="info">
@@ -97,73 +124,43 @@ export function CheckoutView() {
     );
   }
 
-  const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement>) => setFields((f) => ({ ...f, [k]: e.target.value }));
-  const t = (k: keyof Fields) => fields[k].trim();
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const v = validate(fields, billingSame);
-    setErrors(v);
-    if (Object.keys(v).length) {
-      document.getElementById(Object.keys(v)[0] === "contact" ? "email" : Object.keys(v)[0])?.focus();
-      return;
-    }
-    const req: CheckoutRequest = {
-      ...(t("email") && { email: t("email") }),
-      ...(t("phone") && { phone: t("phone") }),
-      name: t("name"),
-      address: { line1: t("line1"), city: t("city"), postal_code: t("postal_code") },
-      ...(!billingSame && {
-        billing: { name: t("billing_name"), line1: t("billing_line1"), city: t("billing_city"), postal_code: t("billing_postal_code") },
-      }),
-      note: cart?.customer.note,
-      payment_method: "cod",
-    };
+    if (!draft) return;
     setSubmitting(true);
     setFailure(null);
+    // Save what was typed in the last moment before placing the order.
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    const saveFailed = await save(draft);
+    if (saveFailed) {
+      setFailure("Please fix the highlighted fields.");
+      setSubmitting(false);
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
+    const current = await cartApi.get();
     try {
-      const order = await checkoutApi.placeOrder(req);
+      const order = await checkoutApi.placeOrder({ expected_total: current.totals.total });
       await reload();
       router.push(`/orders/${order.number}`);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.fields) {
-        const server: Errors = {};
-        for (const [key, msg] of Object.entries(err.fields)) {
-          if (key === "contact" || key in fields) server[key as keyof Errors] = msg;
-        }
-        setErrors(server);
-      }
-      setFailure(errorMessage(err));
+      if (err instanceof ApiRequestError && err.fields) setErrors(err.fields);
+      setFailure(err instanceof ApiRequestError && err.fields ? "Please fix the highlighted fields." : errorMessage(err));
       setSubmitting(false);
-      // Stock or coupon may have changed: show the server's current cart.
+      // Stock, coupon, delivery or total may have changed: show the server's current cart.
       await reload();
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
     }
   }
 
-  const field = (k: keyof Fields, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <div>
-      <label htmlFor={k} className={cls.label}>
-        {label} <span aria-hidden="true">*</span>
-      </label>
-      <input
-        id={k}
-        value={fields[k]}
-        onChange={set(k)}
-        aria-invalid={!!errors[k]}
-        aria-describedby={errors[k] ? `${k}-err` : undefined}
-        className={cls.input}
-        {...props}
-      />
-      {errors[k] && (
-        <p id={`${k}-err`} className="mt-1 font-body text-body-sm text-error">
-          {errors[k]}
-        </p>
-      )}
-    </div>
-  );
+  const err = splitErrors(errors);
+  const missingContact = !!err.top.contact;
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
       <h1 className="text-headline-lg font-bold">Checkout</h1>
       <div className="grid gap-6 lg:grid-cols-[1fr_456px] items-start">
         <div className="min-w-0 flex flex-col gap-6">
@@ -172,71 +169,52 @@ export function CheckoutView() {
             <fieldset className="flex flex-col gap-2" aria-describedby="contact-hint">
               <legend className="sr-only">Email or phone number, at least one</legend>
               <div className="grid gap-4 sm:grid-cols-2">
-                <ContactInput id="email" label="Email" icon={Mail} type="email" autoComplete="email" inputMode="email" placeholder="alex@example.com" value={fields.email} onChange={set("email")} error={errors.email} missing={!!errors.contact} />
-                <ContactInput id="phone" label="Phone number" icon={Phone} type="tel" autoComplete="tel" inputMode="tel" placeholder="+1 555 234 5678" value={fields.phone} onChange={set("phone")} error={errors.phone} missing={!!errors.contact} />
+                <ContactInput id="email" label="Email" icon={Mail} type="email" autoComplete="email" inputMode="email" placeholder="alex@example.com" value={draft.email} onChange={(e) => update({ email: e.target.value })} error={err.top.email} missing={missingContact} />
+                <ContactInput id="phone" label="Phone number" icon={Phone} type="tel" autoComplete="tel" inputMode="tel" placeholder="+1 555 234 5678" value={draft.phone} onChange={(e) => update({ phone: e.target.value })} error={err.top.phone} missing={missingContact} />
               </div>
-              <p id="contact-hint" className={`font-body text-body-sm ${errors.contact ? "text-error" : "text-on-surface-variant"}`}>
-                {errors.contact ?? "Enter at least one. We use it for delivery confirmation and courier updates."}
+              <p id="contact-hint" className={`font-body text-body-sm ${missingContact ? "text-error" : "text-on-surface-variant"}`}>
+                {err.top.contact ?? "Enter at least one. We use it for delivery confirmation and courier updates."}
               </p>
             </fieldset>
           </section>
 
           <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
             <h2 className="text-headline-md font-semibold">Shipping address</h2>
-            {field("name", "Full name", { autoComplete: "shipping name" })}
-            {field("line1", "Street address", { autoComplete: "shipping street-address" })}
-            <div className="grid grid-cols-2 gap-4">
-              {field("city", "City", { autoComplete: "shipping address-level2" })}
-              {field("postal_code", "Postal code", { autoComplete: "shipping postal-code", inputMode: "numeric" })}
-            </div>
+            <TextField id="name" label="Full name" autoComplete="shipping name" value={draft.name} onChange={(v) => update({ name: v })} error={err.top.name} />
+            <AddressFields idPrefix="address" value={draft.address} onChange={(a) => update({ address: a })} errors={err.address} />
+            {account && (
+              <label htmlFor="save-address" className="flex items-center gap-3 font-body text-body-md cursor-pointer">
+                <input id="save-address" type="checkbox" checked={draft.saveAddress} onChange={(e) => update({ saveAddress: e.target.checked })} className="size-5 accent-primary" />
+                Save to my addresses
+              </label>
+            )}
           </section>
 
           <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
             <h2 className="text-headline-md font-semibold">Billing details</h2>
             <label htmlFor="billing-same" className="flex items-center gap-3 font-body text-body-md cursor-pointer">
-              <input
-                id="billing-same"
-                type="checkbox"
-                checked={billingSame}
-                onChange={(e) => {
-                  setBillingSame(e.target.checked);
-                  setErrors((errs) => Object.fromEntries(Object.entries(errs).filter(([k]) => !k.startsWith("billing_"))));
-                }}
-                className="size-5 accent-primary"
-              />
+              <input id="billing-same" type="checkbox" checked={draft.billingSame} onChange={(e) => update({ billingSame: e.target.checked })} className="size-5 accent-primary" />
               Same as shipping address
             </label>
-            {!billingSame && (
+            {!draft.billingSame && (
               <>
-                {field("billing_name", "Billing name", { autoComplete: "billing name" })}
-                {field("billing_line1", "Street address", { autoComplete: "billing street-address" })}
-                <div className="grid grid-cols-2 gap-4">
-                  {field("billing_city", "City", { autoComplete: "billing address-level2" })}
-                  {field("billing_postal_code", "Postal code", { autoComplete: "billing postal-code", inputMode: "numeric" })}
-                </div>
+                <TextField id="billing-name" label="Billing name" autoComplete="billing name" value={draft.billing.name} onChange={(v) => update({ billing: { ...draft.billing, name: v } })} error={err.billing.name} />
+                <AddressFields idPrefix="billing" value={draft.billing} onChange={(a) => update({ billing: { ...a, name: draft.billing.name } })} errors={err.billing} />
               </>
             )}
           </section>
 
-          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-headline-md font-semibold">Payment method</h2>
-              <span className="rounded-full bg-success-container px-2.5 py-0.5 font-body text-label-md font-semibold text-on-success-container">
-                Recommended
-              </span>
-            </div>
-            <label className="flex gap-3 rounded-lg border-2 border-primary bg-surface-container-low p-4 cursor-pointer">
-              <input type="radio" name="payment" value="cod" defaultChecked className="sr-only" />
+          <DeliverySection cart={cart} onChoose={(m) => run(() => cartApi.setShipping(m))} />
+
+          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-3`}>
+            <h2 className="text-headline-md font-semibold">Payment</h2>
+            <div className="flex gap-3 rounded-lg border border-outline-variant bg-surface-container-low p-4">
               <Banknote className="size-6 text-primary shrink-0" aria-hidden="true" />
-              <span className="flex-1">
-                <span className="block font-headline text-title-md font-semibold">Cash on Delivery</span>
-                <span className="block font-body text-body-md text-on-surface-variant">
-                  Pay in cash directly to the courier when your package arrives. No upfront payment required.
-                </span>
-              </span>
-              <CircleCheck className="size-5 text-primary shrink-0" aria-hidden="true" />
-            </label>
-            <p className="font-body text-body-sm text-on-surface-variant">Online card payments are not yet enabled for this store.</p>
+              <p className="font-body text-body-md text-on-surface-variant">
+                <span className="block font-headline text-title-md font-semibold text-on-surface">Cash on delivery</span>
+                Pay in cash when your package arrives, whichever way it is delivered.
+              </p>
+            </div>
           </section>
         </div>
 
@@ -263,11 +241,70 @@ export function CheckoutView() {
           </div>
           {failure && <Notice>{failure}</Notice>}
           <button type="submit" className={cls.btnPrimary} disabled={submitting}>
-            {submitting ? "Placing order…" : "Confirm Cash on Delivery order"}
+            {submitting ? "Placing order…" : `Place order · ${money(cart.totals.total)}`}
           </button>
         </aside>
       </div>
     </form>
+  );
+}
+
+/** The delivery options the cart offers, with each one's price; picking one saves it on the cart. */
+function DeliverySection({ cart, onChoose }: { cart: Cart; onChoose: (m: ShippingMethod) => void }) {
+  const changed = cart.errors.find((e) => e.code === "shipping_method_changed");
+  const vendorName = (id: string) => cart.vendors.find((v) => v.vendor.id === id)?.vendor.name ?? "Seller";
+  const label = (o: ShippingOption) => (o.method === "ups" ? (o.service ?? "UPS") : "Cash on delivery");
+  const price = (o: ShippingOption) => (o.total === 0 ? "Free" : money(o.total));
+  return (
+    <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
+      <h2 id="delivery-heading" className="text-headline-md font-semibold">Delivery</h2>
+      {changed && <Notice tone="info">{changed.message}</Notice>}
+      <div role="radiogroup" aria-labelledby="delivery-heading" className="flex flex-col gap-3">
+        {cart.shipping.options.map((o) => {
+          const checked = o.method === cart.shipping.method && o.available;
+          const Icon = o.method === "ups" ? Truck : Banknote;
+          return (
+            <label
+              key={o.method}
+              className={`flex gap-3 rounded-lg border-2 p-4 ${checked ? "border-primary bg-surface-container-low" : "border-outline-variant"} ${o.available ? "cursor-pointer" : "opacity-70"}`}
+            >
+              <input type="radio" name="delivery" value={o.method} checked={checked} disabled={!o.available} onChange={() => onChoose(o.method)} className="mt-1 size-5 accent-primary shrink-0" aria-describedby={`delivery-${o.method}-info`} />
+              <Icon className="size-6 text-primary shrink-0" aria-hidden="true" />
+              <span className="flex-1 min-w-0">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="font-headline text-title-md font-semibold">{label(o)}</span>
+                  {o.available && <span className="font-mono tabular-nums">{price(o)}</span>}
+                </span>
+                <span id={`delivery-${o.method}-info`} className="block font-body text-body-sm text-on-surface-variant">
+                  {!o.available && o.reason
+                    ? REASONS[o.reason]
+                    : o.method === "cod"
+                      ? "Local courier, delivered in 2–4 business days."
+                      : "Tracked delivery with UPS."}
+                </span>
+                {o.available && cart.vendors.length > 1 && (
+                  <span className="mt-2 block font-body text-body-sm">
+                    {o.vendors.map((v) => (
+                      <span key={v.vendor_id} className="flex justify-between gap-3">
+                        <span className="text-on-surface-variant truncate">{vendorName(v.vendor_id)}</span>
+                        <span className="font-mono tabular-nums">{v.cents === 0 ? "Free" : money(v.cents)}</span>
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {cart.shipping.options
+        .filter((o) => o.method === cart.shipping.method && o.warnings?.length)
+        .map((o) => (
+          <Notice key={o.method} tone="info">
+            Some products have no size or weight, so standard rates were used: {o.warnings!.map((w) => w.title).join(", ")}.
+          </Notice>
+        ))}
+    </section>
   );
 }
 

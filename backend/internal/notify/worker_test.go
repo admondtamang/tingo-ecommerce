@@ -153,7 +153,7 @@ func TestProcessBatchSendsBothEmails(t *testing.T) {
 		t.Errorf("customer subject %q", cust.Subject)
 	}
 	pay := "Pay " + cart.Money(o.Totals.Total) + " in cash on delivery"
-	for _, want := range []string{pay, "Everyday Pullover Hoodie", "Heavyweight Boxy Tee", "KnitLab Studio", "Base Loom Co.",
+	for _, want := range []string{"Shipping (Cash on delivery courier): Free", "Portland, OR 97201", pay, "Everyday Pullover Hoodie", "Heavyweight Boxy Tee", "KnitLab Studio", "Base Loom Co.",
 		cart.Money(o.Totals.Discount), "12 Analytical St"} {
 		if !strings.Contains(cust.Text, want) {
 			t.Errorf("customer text missing %q", want)

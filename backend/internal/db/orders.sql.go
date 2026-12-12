@@ -219,7 +219,7 @@ func (q *Queries) DecrementStock(ctx context.Context, arg DecrementStockParams) 
 
 const getAdminVendorOrder = `-- name: GetAdminVendorOrder :one
 SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
-       v.name AS vendor_name
+       o.shipping_method, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
@@ -252,6 +252,7 @@ type GetAdminVendorOrderRow struct {
 	BillingAddress  json.RawMessage `json:"billing_address"`
 	Note            string          `json:"note"`
 	CouponCode      *string         `json:"coupon_code"`
+	ShippingMethod  string          `json:"shipping_method"`
 	VendorName      string          `json:"vendor_name"`
 }
 
@@ -279,6 +280,7 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 		&i.BillingAddress,
 		&i.Note,
 		&i.CouponCode,
+		&i.ShippingMethod,
 		&i.VendorName,
 	)
 	return i, err

@@ -51,6 +51,7 @@ import type {
   ApiError,
   Cart,
   CartCustomer,
+  ShippingMethod,
   Category,
   CheckoutRequest,
   DevLoginUser,
@@ -167,6 +168,7 @@ export const cartApi = {
   applyCoupon: (code: string) => send<Cart>("POST", "/store/cart/coupon", { code }),
   removeCoupon: () => send<Cart>("DELETE", "/store/cart/coupon"),
   updateCustomer: (customer: CartCustomer) => send<Cart>("PATCH", "/store/cart/customer", customer),
+  setShipping: (method: ShippingMethod) => send<Cart>("PUT", "/store/cart/shipping", { method }),
 };
 
 function orderKeys(): Record<string, string> {
