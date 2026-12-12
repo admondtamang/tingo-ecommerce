@@ -1,6 +1,6 @@
 # F — Lists: pagination, sorting, filters, search (tech-lead review + plan)
 
-Status: **approved, in progress.** Builds on PR #8 (`e-admin-users`); start after it merges.
+Status: **approved, in progress.** F1–F5 and F8 done (API + admin web on TanStack Query/Table). F9 found work left (below). F6–F7 not started. Builds on PR #8 (`e-admin-users`).
 
 ## 1. Review: what we have today
 
@@ -103,3 +103,17 @@ Estimated size: F1–F5 and F8 are backend plus admin (about one PR). F6–F7 ar
 - 404 pages answer HTTP 200 (known gap): fix with F6, since the storefront routes are reworked there.
 - Rate-limit `q` on the storefront (cheap abuse vector once search exists): reuse the existing auth limiter.
 - CSV export for orders (vendors will ask): offset paging + streaming, after F3.
+
+## 6. F9 results so far (bench DB: 50k products, 200k orders, 20k users; best of 8 over HTTP)
+
+Done:
+- `plan_cache_mode=force_custom_plan` on the pool (`database.Connect`). pgx prepares statements, and after 5 runs
+  Postgres may switch to a generic plan that keeps every `(@x IS NULL OR ...)` branch and the CASE sort.
+  Searches went from 230–500 ms to 9–15 ms.
+
+Still over the 50 ms target (to do before merge):
+| List | Now | Cause | Fix |
+|---|---|---|---|
+| Vendor/platform orders, default | 66–76 ms | Two counts (total + by status), each joining `orders` | One count: total = sum of the status counts (or the selected status). Join `orders` only inside `EXISTS` when `q` is set. |
+| Orders deep page (`page=400`), sort by total/customer | 100–130 ms | Item counts and joins run for every skipped row; no index for total | Two-phase: pick the page's ids with only the sort keys, then decorate 25 rows. |
+| Products sort title/price/stock, platform products | 350–410 ms | `LATERAL` stock sum and category names run for all 42k candidate rows | Two-phase as above; stock sum only when sorting by stock. |

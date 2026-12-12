@@ -12,9 +12,19 @@
  * sign-in the server merges the guest cart into it, so we drop the token.
  */
 import type {
+  AdminAuditPage,
+  AdminAuditParams,
+  AdminCouponParams,
+  AdminOrderParams,
+  AdminPlatformOrderParams,
+  AdminPlatformProductParams,
+  AdminProductParams,
+  AdminUserParams,
+  AdminVendorParams,
+  ListParams,
+  ListResponse,
   Account,
   AccountOrder,
-  AdminAuditRow,
   AdminCategory,
   AdminCategoryInput,
   AdminCoupon,
@@ -28,7 +38,6 @@ import type {
   AdminProductForm,
   AdminProductInput,
   AdminUserDetail,
-  AdminUserKind,
   AdminUserList,
   AdminVendor,
   AdminVendorDetail,
@@ -49,9 +58,12 @@ import type {
   VendorSummary,
 } from "./types";
 
-function query(params: Record<string, string | undefined>): string {
+type QueryValue = string | number | boolean | null | undefined;
+
+/** Query string from params; empty, null and undefined values are left out. */
+export function query(params: object): string {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+  for (const [k, v] of Object.entries(params as Record<string, QueryValue>)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
   const s = q.toString();
   return s ? `?${s}` : "";
 }
@@ -227,16 +239,15 @@ export const adminApi = {
   devSignIn: (email: string) => send<AdminMe>("POST", "/admin/dev-login", { email }),
   signOut: () => authApi.logout(),
   me: () => browserFetch<AdminMe>("/admin/me"),
-  orders: (vendor: string, opts: { status?: VendorOrderStatus; q?: string } = {}) =>
-    browserFetch<AdminOrderList>(`${vendorPath(vendor)}/orders${query(opts)}`),
+  orders: (vendor: string, params: AdminOrderParams = {}) => browserFetch<AdminOrderList>(`${vendorPath(vendor)}/orders${query(params)}`),
   order: (vendor: string, id: string) =>
     browserFetch<AdminOrderDetail>(`${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`),
   setOrderStatus: (vendor: string, id: string, status: VendorOrderStatus) =>
     send<AdminOrderDetail>("PATCH", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`, { status }),
   vendor: (vendor: string) => browserFetch<AdminVendorDetail>(vendorPath(vendor)),
   updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
-  products: (vendor: string, opts: { q?: string; status?: string } = {}) =>
-    browserFetch<AdminProduct[]>(`${vendorPath(vendor)}/products${query(opts)}`),
+  products: (vendor: string, params: AdminProductParams = {}) =>
+    browserFetch<ListResponse<AdminProduct>>(`${vendorPath(vendor)}/products${query(params)}`),
   product: (vendor: string, id: string) => browserFetch<AdminProductForm>(productPath(vendor, id)),
   createProduct: (vendor: string, p: AdminProductInput) => send<AdminProductForm>("POST", `${vendorPath(vendor)}/products`, p),
   updateProduct: (vendor: string, id: string, p: AdminProductInput) => send<AdminProductForm>("PUT", productPath(vendor, id), p),
@@ -256,23 +267,22 @@ export const adminApi = {
     /** Act as this vendor: owner rights on its screens, every change audited. */
     actAs: (vendor: string) => send<AdminMe>("POST", `${platform}/vendors/${encodeURIComponent(vendor)}/act`),
     /** Every vendor's orders and products. Super admins change them through the vendor routes (audited). */
-    orders: (opts: { vendor_id?: string; status?: VendorOrderStatus; q?: string } = {}) =>
-      browserFetch<AdminOrderList>(`${platform}/orders${query(opts)}`),
-    products: (opts: { vendor_id?: string; q?: string } = {}) => browserFetch<AdminProduct[]>(`${platform}/products${query(opts)}`),
-    users: (opts: { q?: string; kind?: AdminUserKind; page?: number } = {}) =>
-      browserFetch<AdminUserList>(`${platform}/users${query({ ...opts, page: opts.page && opts.page > 1 ? String(opts.page) : undefined })}`),
+    orders: (params: AdminPlatformOrderParams = {}) => browserFetch<AdminOrderList>(`${platform}/orders${query(params)}`),
+    products: (params: AdminPlatformProductParams = {}) =>
+      browserFetch<ListResponse<AdminProduct>>(`${platform}/products${query(params)}`),
+    users: (params: AdminUserParams = {}) => browserFetch<AdminUserList>(`${platform}/users${query(params)}`),
     user: (id: string) => browserFetch<AdminUserDetail>(`${platform}/users/${encodeURIComponent(id)}`),
     updateUser: (id: string, u: { name: string; email: string }) =>
       send<AdminUserDetail>("PATCH", `${platform}/users/${encodeURIComponent(id)}`, u),
     /** Emails the user a one-time "set a new password" link. */
     sendPasswordReset: (id: string) => send<void>("POST", `${platform}/users/${encodeURIComponent(id)}/password-reset`),
-    audit: (vendor?: string) => browserFetch<AdminAuditRow[]>(`${platform}/audit${query({ vendor_id: vendor })}`),
-    orgs: () => browserFetch<AdminOrganization[]>(`${platform}/orgs`),
+    audit: (params: AdminAuditParams = {}) => browserFetch<AdminAuditPage>(`${platform}/audit${query(params)}`),
+    orgs: (params: ListParams = {}) => browserFetch<ListResponse<AdminOrganization>>(`${platform}/orgs${query(params)}`),
     createOrg: (name: string) => send<AdminOrganization>("POST", `${platform}/orgs`, { name }),
-    vendors: () => browserFetch<AdminVendor[]>(`${platform}/vendors`),
+    vendors: (params: AdminVendorParams = {}) => browserFetch<ListResponse<AdminVendor>>(`${platform}/vendors${query(params)}`),
     createVendor: (v: AdminVendorInput) => send<AdminVendor>("POST", `${platform}/vendors`, v),
     updateVendor: (id: string, v: AdminVendorInput) => send<AdminVendor>("PUT", `${platform}/vendors/${encodeURIComponent(id)}`, v),
-    coupons: () => browserFetch<AdminCoupon[]>(`${platform}/coupons`),
+    coupons: (params: AdminCouponParams = {}) => browserFetch<ListResponse<AdminCoupon>>(`${platform}/coupons${query(params)}`),
     createCoupon: (c: AdminCouponInput) => send<AdminCoupon>("POST", `${platform}/coupons`, c),
     updateCoupon: (id: string, c: AdminCouponInput) => send<AdminCoupon>("PUT", `${platform}/coupons/${encodeURIComponent(id)}`, c),
     /** Deletes an unused coupon; a used one is deactivated instead (deleted: false). */

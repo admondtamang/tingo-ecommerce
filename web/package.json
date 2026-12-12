@@ -9,6 +9,8 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-table": "^8.21.3",
     "lucide-react": "^1.90.0",
     "next": "16.5.1",
     "react": "19.3.1",

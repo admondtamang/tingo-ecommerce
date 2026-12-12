@@ -121,8 +121,9 @@ func TestPlatformListParams(t *testing.T) {
 	super := signIn(t, e, "admin@tingo.store")
 
 	type named struct {
-		Name string `json:"name"`
-		Code string `json:"code"`
+		Name          string  `json:"name"`
+		Code          string  `json:"code"`
+		FirstVendorID *string `json:"first_vendor_id"`
 	}
 	if v := testutil.Decode[page[named]](t, super.Do(http.MethodGet, "/admin/platform/vendors?sort=-name&per_page=1", nil)); v.Total != 4 || v.Items[0].Name != "Yangla Clothing" {
 		t.Fatalf("vendors = %+v", v)
@@ -130,7 +131,7 @@ func TestPlatformListParams(t *testing.T) {
 	if v := testutil.Decode[page[named]](t, super.Do(http.MethodGet, "/admin/platform/vendors?q=loom", nil)); v.Total != 1 {
 		t.Fatalf("vendors q = %+v", v)
 	}
-	if o := testutil.Decode[page[named]](t, super.Do(http.MethodGet, "/admin/platform/orgs?q=yang", nil)); o.Total != 1 || o.Items[0].Name != "Yangla" {
+	if o := testutil.Decode[page[named]](t, super.Do(http.MethodGet, "/admin/platform/orgs?q=yang", nil)); o.Total != 1 || o.Items[0].Name != "Yangla" || o.Items[0].FirstVendorID == nil {
 		t.Fatalf("orgs = %+v", o)
 	}
 	if c := testutil.Decode[page[named]](t, super.Do(http.MethodGet, "/admin/platform/coupons?q=win&active=true", nil)); c.Total != 1 || c.Items[0].Code != "WINTER20" {
@@ -144,6 +145,10 @@ func TestPlatformListParams(t *testing.T) {
 	// Audit feed: 3 rows, 2 per page through the cursor.
 	for _, name := range []string{"A", "B", "C"} {
 		testutil.Expect(t, super.Do(http.MethodPost, "/admin/platform/orgs", map[string]string{"name": "Org " + name}), http.StatusCreated)
+	}
+	// A new org has no vendor yet: its members screen can't be reached.
+	if o := testutil.Decode[page[named]](t, super.Do(http.MethodGet, "/admin/platform/orgs?q=Org+A", nil)); o.Total != 1 || o.Items[0].FirstVendorID != nil {
+		t.Fatalf("new org = %+v", o)
 	}
 	first := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit", nil))
 	if len(first.Items) != 3 || first.NextCursor != nil {

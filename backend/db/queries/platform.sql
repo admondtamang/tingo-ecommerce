@@ -6,8 +6,11 @@ INSERT INTO organizations (name, slug) VALUES ($1, $2) RETURNING *;
 -- name: ListOrganizations :many
 SELECT o.*,
        (SELECT count(*) FROM vendors v WHERE v.org_id = o.id)::int          AS vendor_count,
-       (SELECT count(*) FROM org_memberships m WHERE m.org_id = o.id)::int  AS member_count
+       (SELECT count(*) FROM org_memberships m WHERE m.org_id = o.id)::int  AS member_count,
+       fv.id AS first_vendor_id
 FROM organizations o
+-- Members belong to the org; screens reach them through any of its vendors.
+LEFT JOIN vendors fv ON fv.id = (SELECT v.id FROM vendors v WHERE v.org_id = o.id ORDER BY v.name, v.id LIMIT 1)
 WHERE (sqlc.narg(q)::text IS NULL OR o.name ILIKE '%' || sqlc.narg(q) || '%' OR o.slug ILIKE '%' || sqlc.narg(q) || '%')
 ORDER BY
   CASE WHEN @sort::text = 'name'        THEN o.name END ASC,

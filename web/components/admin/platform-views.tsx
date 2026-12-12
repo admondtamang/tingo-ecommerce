@@ -1,12 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useMemo, useState } from "react";
 import { Eye, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type {
+  AdminAuditParams,
   AdminAuditRow,
+  AdminCouponParams,
+  AdminVendorParams,
   AdminCategory,
   AdminCategoryInput,
   AdminCoupon,
@@ -17,32 +22,34 @@ import type {
 } from "@/lib/types";
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useActAs, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, useActAs } from "./admin-shell";
+import { DataTable, Pagination } from "./list/data-table";
+import { DateFilter, FilterSelect, SearchInput } from "./list/search-input";
+import { useListParams, type ListParamsState } from "./list/use-list-params";
+import { adminKeys } from "./query-keys";
+import { VendorFilter, useOrgOptions } from "./vendor-filter";
 
 // ── Shared ───────────────────────────────────────────────────────────
 
 const smallPrimary = cls.btnPrimary.replace("h-12", "h-10");
-const th = "px-4 py-3 font-semibold text-left";
-const td = "px-4 py-3";
+const iconBtn = "size-9 inline-grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low";
+const deleteBtn = "size-9 inline-grid place-items-center rounded-lg text-on-surface-variant hover:bg-error-container hover:text-on-error-container";
 
-/** Loads a list on mount and on demand; 401 goes to sign-in. */
-function useList<T>(load: () => Promise<T[]>) {
-  const onUnauthorized = useOnUnauthorized();
-  const [rows, setRows] = useState<T[] | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const reload = useCallback(async () => {
-    try {
-      setRows(await load());
-      setFailure(null);
-    } catch (err) {
-      if (!onUnauthorized(err)) setFailure(errorMessage(err));
-    }
-  }, [load, onUnauthorized]);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data on mount
-    reload();
-  }, [reload]);
-  return { rows, failure, setFailure, reload };
+/** One page of a platform list, kept while the next page loads. */
+function usePlatformList<P extends object, R>(list: string, params: P, load: (p: P) => Promise<R>) {
+  return useQuery({ queryKey: adminKeys.platform(list, params), queryFn: () => load(params), placeholderData: keepPreviousData });
+}
+
+function SortSelect({ id, lp, options }: { id: string; lp: Pick<ListParamsState, "sort" | "set">; options: { value: string; label: string }[] }) {
+  return (
+    <FilterSelect id={id} label="Sort" value={lp.sort} onChange={(v) => lp.set({ sort: v })} className="md:hidden">
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </FilterSelect>
+  );
 }
 
 /** A save handler that maps API field errors onto the form. */
@@ -83,31 +90,6 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-function Table({ head, children, empty }: { head: React.ReactNode; children: React.ReactNode; empty: boolean }) {
-  return (
-    <div className={`${cls.card} overflow-x-auto`}>
-      <table className="w-full min-w-[720px] font-body text-body-md">
-        <thead className="bg-surface-container-low text-label-md text-on-surface-variant">{head}</thead>
-        <tbody>
-          {empty ? (
-            <tr>
-              <td colSpan={10} className="px-6 py-10 text-center text-on-surface-variant">
-                Nothing here yet.
-              </td>
-            </tr>
-          ) : (
-            children
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Loading() {
-  return <div className="h-40 rounded-xl bg-surface-container animate-pulse" />;
-}
-
 function Check({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label htmlFor={id} className="inline-flex items-center gap-2 font-body text-body-md cursor-pointer">
@@ -131,7 +113,7 @@ function Pill({ on, yes, no }: { on: boolean; yes: string; no: string }) {
 
 function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} className="size-9 inline-grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low">
+    <button type="button" onClick={onClick} aria-label={label} className={iconBtn}>
       <Pencil className="size-[18px]" aria-hidden="true" />
     </button>
   );
@@ -139,9 +121,54 @@ function EditButton({ label, onClick }: { label: string; onClick: () => void }) 
 
 // ── Organizations ────────────────────────────────────────────────────
 
+const orgCol = createColumnHelper<AdminOrganization>();
+const orgColumns = [
+  orgCol.accessor("name", {
+    id: "name",
+    header: "Organization",
+    enableSorting: true,
+    cell: (c) => (
+      <>
+        <span className="font-semibold">{c.getValue()}</span>
+        <span className="block text-body-sm text-on-surface-variant">{c.row.original.slug}</span>
+      </>
+    ),
+  }),
+  orgCol.accessor("vendor_count", { header: "Vendors", meta: { align: "right", className: "tabular-nums" } }),
+  orgCol.accessor("member_count", { header: "Members", meta: { align: "right", className: "tabular-nums" } }),
+  orgCol.accessor("created_at", {
+    id: "created_at",
+    header: "Created",
+    enableSorting: true,
+    cell: (c) => shortDate.format(new Date(c.getValue())),
+    meta: { descFirst: true, className: "whitespace-nowrap tabular-nums" },
+  }),
+  orgCol.display({
+    id: "actions",
+    header: () => <span className="sr-only">Actions</span>,
+    cell: (c) => {
+      const o = c.row.original;
+      return o.first_vendor_id ? (
+        <Link href={`/admin/platform/v/${o.first_vendor_id}/members`} className={cls.btnSecondary}>
+          <Users className="size-[18px]" aria-hidden="true" />
+          Members
+        </Link>
+      ) : (
+        <button type="button" className={cls.btnSecondary} disabled title="Add a vendor first">
+          <Users className="size-[18px]" aria-hidden="true" />
+          Members
+        </button>
+      );
+    },
+    meta: { align: "right" },
+  }),
+];
+const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
 export function OrgsView() {
-  const list = useList(adminApi.platform.orgs);
-  const vendors = useList(adminApi.platform.vendors);
+  const qc = useQueryClient();
+  const lp = useListParams({ defaultSort: "name" });
+  const query = usePlatformList("orgs", lp.params, adminApi.platform.orgs);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const save = useSave();
@@ -151,11 +178,12 @@ export function OrgsView() {
     if (await save.run(() => adminApi.platform.createOrg(name.trim()))) {
       setName("");
       setCreating(false);
-      // Reload so every platform list (and the org choices in forms) picks it up.
-      window.location.reload();
+      // Every org list (and the org choices in forms) picks it up.
+      await qc.invalidateQueries({ queryKey: adminKeys.platform("orgs") });
     }
   }
 
+  const data = query.data;
   return (
     <>
       <AdminHeader title="Organizations">
@@ -166,7 +194,7 @@ export function OrgsView() {
           </button>
         )}
       </AdminHeader>
-      <div className="p-4 md:p-8 flex flex-col gap-6">
+      <div className="p-4 md:p-8 flex flex-col gap-4">
         {creating && (
           <Panel title="New organization" onClose={() => setCreating(false)}>
             <form onSubmit={submit} noValidate className="flex flex-col gap-4 max-w-md">
@@ -179,52 +207,29 @@ export function OrgsView() {
             </form>
           </Panel>
         )}
-        {list.failure && <Notice>{list.failure}</Notice>}
-        {list.rows === null ? (
-          !list.failure && <Loading />
-        ) : (
-          <Table
-            empty={list.rows.length === 0}
-            head={
-              <tr>
-                <th className={th}>Organization</th>
-                <th className={`${th} text-right`}>Vendors</th>
-                <th className={`${th} text-right`}>Members</th>
-                <th className={th}>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            }
-          >
-            {list.rows.map((o: AdminOrganization) => {
-              // Members belong to the org; manage them through any of its vendors.
-              const firstVendor = vendors.rows?.find((v) => v.org_id === o.id);
-              return (
-              <tr key={o.id} className="border-t border-outline-variant">
-                <td className={td}>
-                  <span className="font-semibold">{o.name}</span>
-                  <span className="block text-body-sm text-on-surface-variant">{o.slug}</span>
-                </td>
-                <td className={`${td} text-right tabular-nums`}>{o.vendor_count}</td>
-                <td className={`${td} text-right tabular-nums`}>{o.member_count}</td>
-                <td className={`${td} text-right`}>
-                  {firstVendor ? (
-                    <Link href={`/admin/platform/v/${firstVendor.id}/members`} className={cls.btnSecondary}>
-                      <Users className="size-[18px]" aria-hidden="true" />
-                      Members
-                    </Link>
-                  ) : (
-                    <button type="button" className={cls.btnSecondary} disabled title="Add a vendor first">
-                      <Users className="size-[18px]" aria-hidden="true" />
-                      Members
-                    </button>
-                  )}
-                </td>
-              </tr>
-              );
-            })}
-          </Table>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search organizations" placeholder="Search organizations…" className="w-full sm:w-72" />
+          <SortSelect
+            id="org-sort"
+            lp={lp}
+            options={[
+              { value: "name", label: "Name A–Z" },
+              { value: "-created_at", label: "Newest first" },
+            ]}
+          />
+        </div>
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
+        <DataTable
+          columns={orgColumns}
+          data={data?.items}
+          sort={lp.sort}
+          onSort={(sort) => lp.set({ sort })}
+          loading={query.isFetching}
+          empty={lp.q ? `No organizations matching “${lp.q}”.` : "No organizations yet."}
+          getRowId={(o) => o.id}
+          caption="Organizations"
+        />
+        {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
       </div>
     </>
   );
@@ -243,17 +248,22 @@ const blankVendor = (orgId = ""): AdminVendorInput => ({
   active: true,
 });
 
+const vendorCol = createColumnHelper<AdminVendor>();
+
 export function VendorsView() {
-  const list = useList(adminApi.platform.vendors);
-  const orgs = useList(adminApi.platform.orgs);
+  const qc = useQueryClient();
+  const lp = useListParams({ defaultSort: "org", filters: ["org_id", "active"] as const });
+  const query = usePlatformList("vendors", lp.params as AdminVendorParams, adminApi.platform.vendors);
+  const orgs = useOrgOptions();
   const actAs = useActAs();
+  const [actFailure, setActFailure] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id?: string; v: AdminVendorInput; commission: string } | null>(null);
   const save = useSave();
 
   function open(v?: AdminVendor) {
     save.setErrors({});
     if (!v) {
-      const input = blankVendor(orgs.rows?.[0]?.id);
+      const input = blankVendor(lp.filters.org_id ?? orgs.data?.[0]?.id);
       setEditing({ v: input, commission: String(input.commission_bps / 100) });
       return;
     }
@@ -284,10 +294,63 @@ export function VendorsView() {
     const ok = await save.run(() => (editing.id ? adminApi.platform.updateVendor(editing.id, input) : adminApi.platform.createVendor(input)));
     if (ok) {
       setEditing(null);
-      await list.reload();
+      // Vendor names and counts show on many screens.
+      await qc.invalidateQueries({ queryKey: adminKeys.all });
     }
   }
 
+  // Rebuilt each render: the actions read the current filters and org options.
+  const columns = [
+      vendorCol.accessor("name", {
+        id: "name",
+        header: "Vendor",
+        enableSorting: true,
+        cell: (c) => (
+          <>
+            <span className="font-semibold">{c.getValue()}</span>
+            <span className="block text-body-sm text-on-surface-variant">{c.row.original.location || "—"}</span>
+          </>
+        ),
+      }),
+      vendorCol.accessor("org_name", { id: "org", header: "Organization", enableSorting: true }),
+      vendorCol.accessor("notification_email", {
+        header: "Notifications",
+        cell: (c) => c.getValue() ?? <span className="text-on-surface-variant">Off</span>,
+        meta: { className: "text-body-sm" },
+      }),
+      vendorCol.accessor("product_count", { id: "products", header: "Products", enableSorting: true, meta: { align: "right", descFirst: true, className: "tabular-nums" } }),
+      vendorCol.accessor("commission_bps", {
+        header: "Commission",
+        cell: (c) => `${(c.getValue() / 100).toFixed(c.getValue() % 100 ? 2 : 0)}%`,
+        meta: { align: "right", className: "tabular-nums" },
+      }),
+      vendorCol.accessor("active", { header: "Status", cell: (c) => <Pill on={c.getValue()} yes="Active" no="Inactive" /> }),
+      vendorCol.display({
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        cell: (c) => {
+          const v = c.row.original;
+          return (
+            <span className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                className={cls.btnSecondary.replace("px-4 h-10", "px-3 h-9")}
+                onClick={() => actAs(v.id).catch((err) => setActFailure(errorMessage(err)))}
+                title={`Use ${v.name}'s screens as its owner. Changes are logged.`}
+              >
+                <Eye className="size-[18px]" aria-hidden="true" />
+                Act as
+              </button>
+              <EditButton label={`Edit ${v.name}`} onClick={() => open(v)} />
+            </span>
+          );
+        },
+        meta: { align: "right", className: "whitespace-nowrap" },
+      }),
+  ];
+
+  const data = query.data;
+  const filtered = !!(lp.q || lp.filters.org_id || lp.filters.active);
   const set = <K extends keyof AdminVendorInput>(k: K) => (val: AdminVendorInput[K]) =>
     setEditing((s) => (s ? { ...s, v: { ...s.v, [k]: val } } : s));
 
@@ -295,20 +358,20 @@ export function VendorsView() {
     <>
       <AdminHeader title="Vendors">
         {!editing && (
-          <button type="button" className={smallPrimary} onClick={() => open()} disabled={!orgs.rows?.length}>
+          <button type="button" className={smallPrimary} onClick={() => open()} disabled={!orgs.data?.length}>
             <Plus className="size-[18px]" aria-hidden="true" />
             New vendor
           </button>
         )}
       </AdminHeader>
-      <div className="p-4 md:p-8 flex flex-col gap-6">
+      <div className="p-4 md:p-8 flex flex-col gap-4">
         {editing && (
           <Panel title={editing.id ? `Edit ${editing.v.name}` : "New vendor"} onClose={() => setEditing(null)}>
             <form onSubmit={submit} noValidate className="flex flex-col gap-4">
               <div className="grid gap-4 md:grid-cols-2">
                 {!editing.id && (
                   <SelectField id="v-org" label="Organization" value={editing.v.org_id ?? ""} onChange={set("org_id")} error={save.errors.org_id}>
-                    {orgs.rows?.map((o) => (
+                    {orgs.data?.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.name}
                       </option>
@@ -352,55 +415,46 @@ export function VendorsView() {
             </form>
           </Panel>
         )}
-        {list.failure && <Notice>{list.failure}</Notice>}
-        {list.rows === null ? (
-          !list.failure && <Loading />
-        ) : (
-          <Table
-            empty={list.rows.length === 0}
-            head={
-              <tr>
-                <th className={th}>Vendor</th>
-                <th className={th}>Organization</th>
-                <th className={th}>Notifications</th>
-                <th className={`${th} text-right`}>Commission</th>
-                <th className={th}>Status</th>
-                <th className={th}>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            }
-          >
-            {list.rows.map((v) => (
-              <tr key={v.id} className="border-t border-outline-variant">
-                <td className={td}>
-                  <span className="font-semibold">{v.name}</span>
-                  <span className="block text-body-sm text-on-surface-variant">
-                    {v.location || "—"} · {v.product_count} product{v.product_count === 1 ? "" : "s"}
-                  </span>
-                </td>
-                <td className={td}>{v.org_name}</td>
-                <td className={`${td} text-body-sm`}>{v.notification_email ?? <span className="text-on-surface-variant">Off</span>}</td>
-                <td className={`${td} text-right tabular-nums`}>{(v.commission_bps / 100).toFixed(v.commission_bps % 100 ? 2 : 0)}%</td>
-                <td className={td}>
-                  <Pill on={v.active} yes="Active" no="Inactive" />
-                </td>
-                <td className={`${td} text-right whitespace-nowrap`}>
-                  <button
-                    type="button"
-                    className={cls.btnSecondary.replace("px-4 h-10", "px-3 h-9")}
-                    onClick={() => actAs(v.id).catch((err) => list.setFailure(errorMessage(err)))}
-                    title={`Use ${v.name}'s screens as its owner. Changes are logged.`}
-                  >
-                    <Eye className="size-[18px]" aria-hidden="true" />
-                    Act as
-                  </button>
-                  <EditButton label={`Edit ${v.name}`} onClick={() => open(v)} />
-                </td>
-              </tr>
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search vendors" placeholder="Search vendors…" className="w-full sm:w-72" />
+          <FilterSelect id="vendor-org" label="Organization" value={lp.filters.org_id ?? ""} onChange={(v) => lp.set({ org_id: v })}>
+            <option value="">All</option>
+            {orgs.data?.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
             ))}
-          </Table>
-        )}
+          </FilterSelect>
+          <FilterSelect id="vendor-active" label="Status" value={lp.filters.active ?? ""} onChange={(v) => lp.set({ active: v })}>
+            <option value="">All</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </FilterSelect>
+          <SortSelect
+            id="vendor-sort"
+            lp={lp}
+            options={[
+              { value: "org", label: "Organization" },
+              { value: "name", label: "Name A–Z" },
+              { value: "-products", label: "Most products" },
+              { value: "-created_at", label: "Newest first" },
+            ]}
+          />
+        </div>
+        {actFailure && <Notice>{actFailure}</Notice>}
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
+        <DataTable
+          columns={columns}
+          data={data?.items}
+          sort={lp.sort}
+          onSort={(sort) => lp.set({ sort })}
+          loading={query.isFetching}
+          empty={filtered ? "No vendors match these filters." : "No vendors yet."}
+          getRowId={(v) => v.id}
+          minWidth={960}
+          caption="Vendors"
+        />
+        {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
       </div>
     </>
   );
@@ -464,12 +518,18 @@ function describeCoupon(c: AdminCoupon): string {
   return c.min_subtotal_cents ? `${off} orders over ${money(c.min_subtotal_cents)}` : off;
 }
 
+const couponCol = createColumnHelper<AdminCoupon>();
+const couponDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
 export function CouponsView() {
-  const list = useList(adminApi.platform.coupons);
+  const qc = useQueryClient();
+  const lp = useListParams({ defaultSort: "-created_at", filters: ["active"] as const });
+  const query = usePlatformList("coupons", lp.params as AdminCouponParams, adminApi.platform.coupons);
+  const reload = () => qc.invalidateQueries({ queryKey: adminKeys.platform("coupons") });
   const [editing, setEditing] = useState<{ id?: string; d: CouponDraft; used: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const save = useSave();
-  const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -482,22 +542,74 @@ export function CouponsView() {
     const ok = await save.run(() => (editing.id ? adminApi.platform.updateCoupon(editing.id, input) : adminApi.platform.createCoupon(input)));
     if (ok) {
       setEditing(null);
-      await list.reload();
+      await reload();
     }
   }
 
   async function remove(c: AdminCoupon) {
     if (!window.confirm(`Delete coupon ${c.code}? A coupon that was already used is deactivated instead.`)) return;
+    setFailure(null);
     try {
       const r = await adminApi.platform.deleteCoupon(c.id);
       setNote(r.deleted ? `${c.code} deleted.` : `${c.code} was used before, so it was deactivated instead of deleted.`);
-      await list.reload();
+      await reload();
     } catch (err) {
-      list.setFailure(errorMessage(err));
+      setFailure(errorMessage(err));
     }
   }
 
   const set = <K extends keyof CouponDraft>(k: K) => (v: CouponDraft[K]) => setEditing((s) => (s ? { ...s, d: { ...s.d, [k]: v } } : s));
+
+  const columns = [
+    couponCol.accessor("code", { id: "code", header: "Code", enableSorting: true, meta: { className: "font-mono font-semibold" } }),
+    couponCol.display({ id: "discount", header: "Discount", cell: (c) => describeCoupon(c.row.original) }),
+    couponCol.accessor("used_count", {
+      id: "used",
+      header: "Used",
+      enableSorting: true,
+      cell: (c) => `${c.getValue()}${c.row.original.max_uses != null ? ` / ${c.row.original.max_uses}` : ""}`,
+      meta: { align: "right", descFirst: true, className: "tabular-nums" },
+    }),
+    couponCol.accessor("expires_at", {
+      id: "expires_at",
+      header: "Expires",
+      enableSorting: true,
+      cell: (c) => (c.getValue() ? couponDate.format(new Date(c.getValue()!)) : "Never"),
+      meta: { className: "whitespace-nowrap" },
+    }),
+    couponCol.display({
+      id: "status",
+      header: "Status",
+      cell: (c) => {
+        const expired = c.row.original.expires_at !== null && new Date(c.row.original.expires_at) < new Date();
+        return <Pill on={c.row.original.active && !expired} yes="Active" no={expired ? "Expired" : "Inactive"} />;
+      },
+    }),
+    couponCol.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (c) => {
+        const cp = c.row.original;
+        return (
+          <span className="inline-flex">
+            <EditButton
+              label={`Edit ${cp.code}`}
+              onClick={() => {
+                save.setErrors({});
+                setEditing({ id: cp.id, d: couponDraft(cp), used: cp.used_count });
+              }}
+            />
+            <button type="button" onClick={() => remove(cp)} aria-label={`Delete ${cp.code}`} className={deleteBtn}>
+              <Trash2 className="size-[18px]" aria-hidden="true" />
+            </button>
+          </span>
+        );
+      },
+      meta: { align: "right", className: "whitespace-nowrap" },
+    }),
+  ];
+  const data = query.data;
+  const filtered = !!(lp.q || lp.filters.active);
 
   return (
     <>
@@ -556,62 +668,38 @@ export function CouponsView() {
             </form>
           </Panel>
         )}
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search coupons" placeholder="Search codes…" className="w-full sm:w-64" />
+          <FilterSelect id="coupon-active" label="Status" value={lp.filters.active ?? ""} onChange={(v) => lp.set({ active: v })}>
+            <option value="">All</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </FilterSelect>
+          <SortSelect
+            id="coupon-sort"
+            lp={lp}
+            options={[
+              { value: "-created_at", label: "Newest first" },
+              { value: "code", label: "Code A–Z" },
+              { value: "-used", label: "Most used" },
+              { value: "expires_at", label: "Expires soonest" },
+            ]}
+          />
+        </div>
         {note && <Notice tone="info">{note}</Notice>}
-        {list.failure && <Notice>{list.failure}</Notice>}
-        {list.rows === null ? (
-          !list.failure && <Loading />
-        ) : (
-          <Table
-            empty={list.rows.length === 0}
-            head={
-              <tr>
-                <th className={th}>Code</th>
-                <th className={th}>Discount</th>
-                <th className={`${th} text-right`}>Used</th>
-                <th className={th}>Expires</th>
-                <th className={th}>Status</th>
-                <th className={th}>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            }
-          >
-            {list.rows.map((c) => {
-              const expired = c.expires_at !== null && new Date(c.expires_at) < new Date();
-              return (
-                <tr key={c.id} className="border-t border-outline-variant">
-                  <td className={`${td} font-mono font-semibold`}>{c.code}</td>
-                  <td className={td}>{describeCoupon(c)}</td>
-                  <td className={`${td} text-right tabular-nums`}>
-                    {c.used_count}
-                    {c.max_uses != null && ` / ${c.max_uses}`}
-                  </td>
-                  <td className={td}>{c.expires_at ? dateFmt.format(new Date(c.expires_at)) : "Never"}</td>
-                  <td className={td}>
-                    <Pill on={c.active && !expired} yes="Active" no={expired ? "Expired" : "Inactive"} />
-                  </td>
-                  <td className={`${td} text-right whitespace-nowrap`}>
-                    <EditButton
-                      label={`Edit ${c.code}`}
-                      onClick={() => {
-                        save.setErrors({});
-                        setEditing({ id: c.id, d: couponDraft(c), used: c.used_count });
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => remove(c)}
-                      aria-label={`Delete ${c.code}`}
-                      className="size-9 inline-grid place-items-center rounded-lg text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
-                    >
-                      <Trash2 className="size-[18px]" aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </Table>
-        )}
+        {failure && <Notice>{failure}</Notice>}
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
+        <DataTable
+          columns={columns}
+          data={data?.items}
+          sort={lp.sort}
+          onSort={(sort) => lp.set({ sort })}
+          loading={query.isFetching}
+          empty={filtered ? "No coupons match these filters." : "No coupons yet."}
+          getRowId={(c) => c.id}
+          caption="Coupons"
+        />
+        {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
       </div>
     </>
   );
@@ -619,9 +707,15 @@ export function CouponsView() {
 
 // ── Categories ───────────────────────────────────────────────────────
 
+const catCol = createColumnHelper<AdminCategory>();
+
 export function CategoriesView() {
-  const list = useList(adminApi.platform.categories);
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: adminKeys.platform("categories"), queryFn: adminApi.platform.categories });
+  // Category names and counts also show in product filters and forms.
+  const reload = () => qc.invalidateQueries({ queryKey: adminKeys.all });
   const [editing, setEditing] = useState<{ id?: string; c: AdminCategoryInput; position: string } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const save = useSave();
 
   async function submit(e: React.FormEvent) {
@@ -635,24 +729,67 @@ export function CategoriesView() {
     const ok = await save.run(() => (editing.id ? adminApi.platform.updateCategory(editing.id, input) : adminApi.platform.createCategory(input)));
     if (ok) {
       setEditing(null);
-      await list.reload();
+      await reload();
     }
   }
 
   async function remove(c: AdminCategory) {
     if (!window.confirm(`Delete category ${c.name}?`)) return;
+    setFailure(null);
     try {
       await adminApi.platform.deleteCategory(c.id);
-      await list.reload();
+      await reload();
     } catch (err) {
-      list.setFailure(errorMessage(err));
+      setFailure(errorMessage(err));
     }
   }
 
-  const rows = list.rows ?? [];
+  const rows = query.data ?? [];
   const tops = rows.filter((c) => !c.parent_id);
   const ordered = tops.flatMap((t) => [t, ...rows.filter((c) => c.parent_id === t.id)]);
   const set = <K extends keyof AdminCategoryInput>(k: K) => (v: AdminCategoryInput[K]) => setEditing((s) => (s ? { ...s, c: { ...s.c, [k]: v } } : s));
+
+  const columns = [
+    catCol.accessor("name", {
+      header: "Category",
+      cell: (c) =>
+        c.row.original.parent_id ? (
+          <span className="pl-6">
+            <span className="text-on-surface-variant mr-1" aria-hidden="true">
+              ↳
+            </span>
+            {c.getValue()}
+          </span>
+        ) : (
+          <span className="font-semibold">{c.getValue()}</span>
+        ),
+    }),
+    catCol.accessor("slug", { header: "Slug", meta: { className: "font-mono text-mono-md" } }),
+    catCol.accessor("product_count", { header: "Products", meta: { align: "right", className: "tabular-nums" } }),
+    catCol.accessor("position", { header: "Position", meta: { align: "right", className: "tabular-nums" } }),
+    catCol.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (cell) => {
+        const c = cell.row.original;
+        return (
+          <span className="inline-flex">
+            <EditButton
+              label={`Edit ${c.name}`}
+              onClick={() => {
+                save.setErrors({});
+                setEditing({ id: c.id, c: { name: c.name, slug: c.slug, parent_id: c.parent_id, position: c.position }, position: String(c.position) });
+              }}
+            />
+            <button type="button" onClick={() => remove(c)} aria-label={`Delete ${c.name}`} className={deleteBtn}>
+              <Trash2 className="size-[18px]" aria-hidden="true" />
+            </button>
+          </span>
+        );
+      },
+      meta: { align: "right", className: "whitespace-nowrap" },
+    }),
+  ];
 
   return (
     <>
@@ -705,54 +842,9 @@ export function CategoriesView() {
             </form>
           </Panel>
         )}
-        {list.failure && <Notice>{list.failure}</Notice>}
-        {list.rows === null ? (
-          !list.failure && <Loading />
-        ) : (
-          <Table
-            empty={rows.length === 0}
-            head={
-              <tr>
-                <th className={th}>Category</th>
-                <th className={th}>Slug</th>
-                <th className={`${th} text-right`}>Products</th>
-                <th className={`${th} text-right`}>Position</th>
-                <th className={th}>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            }
-          >
-            {ordered.map((c) => (
-              <tr key={c.id} className="border-t border-outline-variant">
-                <td className={`${td} ${c.parent_id ? "pl-10" : "font-semibold"}`}>
-                  {c.parent_id && <span className="text-on-surface-variant mr-1" aria-hidden="true">↳</span>}
-                  {c.name}
-                </td>
-                <td className={`${td} font-mono text-mono-md`}>{c.slug}</td>
-                <td className={`${td} text-right tabular-nums`}>{c.product_count}</td>
-                <td className={`${td} text-right tabular-nums`}>{c.position}</td>
-                <td className={`${td} text-right whitespace-nowrap`}>
-                  <EditButton
-                    label={`Edit ${c.name}`}
-                    onClick={() => {
-                      save.setErrors({});
-                      setEditing({ id: c.id, c: { name: c.name, slug: c.slug, parent_id: c.parent_id, position: c.position }, position: String(c.position) });
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => remove(c)}
-                    aria-label={`Delete ${c.name}`}
-                    className="size-9 inline-grid place-items-center rounded-lg text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
-                  >
-                    <Trash2 className="size-[18px]" aria-hidden="true" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </Table>
-        )}
+        {failure && <Notice>{failure}</Notice>}
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
+        <DataTable columns={columns} data={query.data && ordered} loading={query.isFetching} empty="No categories yet." getRowId={(c) => c.id} caption="Categories" />
       </div>
     </>
   );
@@ -768,61 +860,96 @@ function auditAction(r: AdminAuditRow): string {
   return `${r.method} ${r.route.replace("/admin/vendors/:vendor", "") || "/"}`;
 }
 
-/** What super admins changed, and their masquerades (newest 200). */
+const auditCol = createColumnHelper<AdminAuditRow>();
+const auditColumns = [
+  auditCol.accessor("created_at", {
+    header: "When",
+    cell: (c) => auditTime.format(new Date(c.getValue())),
+    meta: { className: "whitespace-nowrap tabular-nums" },
+  }),
+  auditCol.accessor("actor_email", { header: "Who", meta: { className: "text-body-sm" } }),
+  auditCol.accessor("vendor_name", { header: "Vendor", cell: (c) => c.getValue() || "—" }),
+  auditCol.display({
+    id: "action",
+    header: "Action",
+    cell: (c) => {
+      const r = c.row.original;
+      return (
+        <>
+          <span className={r.action === "request" ? "font-mono text-body-sm" : "font-semibold"}>{auditAction(r)}</span>
+          {r.action === "request" && <span className="block text-body-sm text-on-surface-variant break-all">{r.path}</span>}
+        </>
+      );
+    },
+  }),
+  auditCol.accessor("status", {
+    header: "Result",
+    cell: (c) => (c.row.original.action === "request" ? <Pill on={c.getValue() < 400} yes={String(c.getValue())} no={String(c.getValue())} /> : "—"),
+    meta: { align: "right" },
+  }),
+];
+
+/** What super admins changed (including refused changes), and their masquerades. Newest first, 50 at a time. */
 export function AuditView() {
-  const [vendor, setVendor] = useState("");
-  const vendors = useList(adminApi.platform.vendors);
-  const load = useCallback(() => adminApi.platform.audit(vendor || undefined), [vendor]);
-  const list = useList(load);
+  const lp = useListParams({ defaultSort: "", filters: ["vendor_id", "action", "failed", "from", "to"] as const });
+  const params = { q: lp.q || undefined, ...lp.filters } as Omit<AdminAuditParams, "cursor">;
+  const query = useInfiniteQuery({
+    queryKey: adminKeys.platform("audit", params),
+    queryFn: ({ pageParam }) => adminApi.platform.audit({ ...params, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+  const rows = useMemo(() => query.data?.pages.flatMap((p) => p.items), [query.data]);
+  const filtered = !!(lp.q || Object.keys(lp.filters).length);
+
   return (
     <>
       <AdminHeader title="Audit log" />
-      <div className="p-4 md:p-8 flex flex-col gap-6">
+      <div className="p-4 md:p-8 flex flex-col gap-4">
         <p className="font-body text-body-md text-on-surface-variant max-w-2xl">
           Every change a super admin makes, including ones that were refused, and when they start and stop acting as a
           vendor.
         </p>
-        <div className="max-w-xs">
-          <SelectField id="audit-vendor" label="Vendor" value={vendor} onChange={setVendor}>
-            <option value="">All vendors</option>
-            {vendors.rows?.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </SelectField>
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search by admin email" placeholder="Admin email…" className="w-full sm:w-64" />
+          <VendorFilter value={lp.filters.vendor_id ?? ""} onChange={(v) => lp.set({ vendor_id: v })} />
+          <FilterSelect id="audit-action" label="Action" value={lp.filters.action ?? ""} onChange={(v) => lp.set({ action: v })}>
+            <option value="">All</option>
+            <option value="request">Changes</option>
+            <option value="act.start">Started acting</option>
+            <option value="act.exit">Stopped acting</option>
+          </FilterSelect>
+          <FilterSelect id="audit-failed" label="Result" value={lp.filters.failed ?? ""} onChange={(v) => lp.set({ failed: v })}>
+            <option value="">All</option>
+            <option value="true">Refused</option>
+            <option value="false">Succeeded</option>
+          </FilterSelect>
+          <DateFilter id="audit-from" label="From" value={lp.filters.from ?? ""} onChange={(v) => lp.set({ from: v })} />
+          <DateFilter id="audit-to" label="To" value={lp.filters.to ?? ""} onChange={(v) => lp.set({ to: v })} />
+          {filtered && (
+            <button
+              type="button"
+              onClick={() => lp.set({ q: undefined, vendor_id: undefined, action: undefined, failed: undefined, from: undefined, to: undefined })}
+              className="inline-flex items-center gap-1 h-9 px-3 rounded-lg font-body text-label-md font-semibold text-primary hover:bg-primary/10"
+            >
+              <X className="size-4" aria-hidden="true" />
+              Clear filters
+            </button>
+          )}
         </div>
-        {list.failure && <Notice>{list.failure}</Notice>}
-        {list.rows === null ? (
-          !list.failure && <Loading />
-        ) : (
-          <Table
-            empty={list.rows.length === 0}
-            head={
-              <tr>
-                <th className={th}>When</th>
-                <th className={th}>Who</th>
-                <th className={th}>Vendor</th>
-                <th className={th}>Action</th>
-                <th className={`${th} text-right`}>Result</th>
-              </tr>
-            }
-          >
-            {list.rows.map((r) => (
-              <tr key={r.id} className="border-t border-outline-variant">
-                <td className={`${td} whitespace-nowrap tabular-nums`}>{auditTime.format(new Date(r.created_at))}</td>
-                <td className={`${td} text-body-sm`}>{r.actor_email}</td>
-                <td className={td}>{r.vendor_name || "—"}</td>
-                <td className={td}>
-                  <span className={r.action === "request" ? "font-mono text-body-sm" : "font-semibold"}>{auditAction(r)}</span>
-                  {r.action === "request" && <span className="block text-body-sm text-on-surface-variant break-all">{r.path}</span>}
-                </td>
-                <td className={`${td} text-right`}>
-                  {r.action === "request" ? <Pill on={r.status < 400} yes={String(r.status)} no={String(r.status)} /> : "—"}
-                </td>
-              </tr>
-            ))}
-          </Table>
+        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
+        <DataTable
+          columns={auditColumns}
+          data={rows}
+          loading={query.isFetching && !query.isFetchingNextPage}
+          empty={filtered ? "Nothing matches these filters." : "Nothing logged yet."}
+          getRowId={(r) => String(r.id)}
+          caption="Audit log"
+        />
+        {query.hasNextPage && (
+          <button type="button" className={`${cls.btnSecondary} self-center`} onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? "Loading…" : "Load older entries"}
+          </button>
         )}
       </div>
     </>

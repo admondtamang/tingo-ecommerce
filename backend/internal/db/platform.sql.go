@@ -610,8 +610,10 @@ func (q *Queries) ListMembers(ctx context.Context, orgID uuid.UUID) ([]ListMembe
 const listOrganizations = `-- name: ListOrganizations :many
 SELECT o.id, o.name, o.slug, o.created_at,
        (SELECT count(*) FROM vendors v WHERE v.org_id = o.id)::int          AS vendor_count,
-       (SELECT count(*) FROM org_memberships m WHERE m.org_id = o.id)::int  AS member_count
+       (SELECT count(*) FROM org_memberships m WHERE m.org_id = o.id)::int  AS member_count,
+       fv.id AS first_vendor_id
 FROM organizations o
+LEFT JOIN vendors fv ON fv.id = (SELECT v.id FROM vendors v WHERE v.org_id = o.id ORDER BY v.name, v.id LIMIT 1)
 WHERE ($1::text IS NULL OR o.name ILIKE '%' || $1 || '%' OR o.slug ILIKE '%' || $1 || '%')
 ORDER BY
   CASE WHEN $2::text = 'name'        THEN o.name END ASC,
@@ -630,14 +632,16 @@ type ListOrganizationsParams struct {
 }
 
 type ListOrganizationsRow struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	Slug        string    `json:"slug"`
-	CreatedAt   time.Time `json:"created_at"`
-	VendorCount int32     `json:"vendor_count"`
-	MemberCount int32     `json:"member_count"`
+	ID            uuid.UUID     `json:"id"`
+	Name          string        `json:"name"`
+	Slug          string        `json:"slug"`
+	CreatedAt     time.Time     `json:"created_at"`
+	VendorCount   int32         `json:"vendor_count"`
+	MemberCount   int32         `json:"member_count"`
+	FirstVendorID uuid.NullUUID `json:"first_vendor_id"`
 }
 
+// Members belong to the org; screens reach them through any of its vendors.
 func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsParams) ([]ListOrganizationsRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizations,
 		arg.Q,
@@ -659,6 +663,7 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 			&i.CreatedAt,
 			&i.VendorCount,
 			&i.MemberCount,
+			&i.FirstVendorID,
 		); err != nil {
 			return nil, err
 		}

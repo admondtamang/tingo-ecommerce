@@ -99,3 +99,10 @@ copied off the host.
 - Containers run as non-root with read-only filesystems and `no-new-privileges`. The API image is distroless and
   has no shell.
 - The password-less dev sign-in does not exist in production: the API refuses to start with `DEV_LOGIN=true`.
+
+## Search indexes (migration 00006)
+
+Migration 00006 enables `pg_trgm` (the database user needs the right to create extensions, or create it once as a superuser)
+and builds trigram and list indexes. Goose runs it in a transaction, so the tables are locked while the indexes build:
+seconds at today's size. On a large database, create those indexes by hand first with `CREATE INDEX CONCURRENTLY ... IF NOT
+EXISTS` using the same names; the migration then skips them (all but `vendor_orders_vendor_idx`, which it rebuilds with new columns).
