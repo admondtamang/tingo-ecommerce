@@ -128,6 +128,11 @@ export interface Address {
   postal_code: string;
 }
 
+/** Who pays, and where. Checkout copies the shipping name and address when they are the same. */
+export interface BillingAddress extends Address {
+  name: string;
+}
+
 export interface CartCustomer {
   email?: string;
   phone?: string;
@@ -170,6 +175,7 @@ export interface Order {
   phone: string | null;
   customer_name: string;
   shipping_address: Address;
+  billing_address: BillingAddress;
   note: string;
   payment_method: "cod";
   payment_status: "pending_collection" | "collected";
@@ -187,6 +193,8 @@ export interface CheckoutRequest {
   phone?: string;
   name: string;
   address: Address;
+  /** Omit when billing is the same as shipping. */
+  billing?: BillingAddress;
   note?: string;
   payment_method: "cod";
 }
@@ -434,6 +442,7 @@ export interface AdminOrderDetail {
   email: string | null;
   phone: string | null;
   shipping_address: Address;
+  billing_address: BillingAddress;
   note: string;
   coupon_code: string | null;
   subtotal_cents: Cents;

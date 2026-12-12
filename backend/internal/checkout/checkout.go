@@ -135,6 +135,10 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	if err != nil {
 		return Order{}, fmt.Errorf("encode address: %w", err)
 	}
+	billing, err := json.Marshal(req.billing())
+	if err != nil {
+		return Order{}, fmt.Errorf("encode billing: %w", err)
+	}
 	order, err := q.InsertOrder(ctx, db.InsertOrderParams{
 		UserID:          uuid.NullUUID{UUID: owner.UserID, Valid: owner.SignedIn()},
 		AccessKeyHash:   accessHash,
@@ -142,6 +146,7 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		Phone:           optional(req.Phone),
 		CustomerName:    req.Name,
 		ShippingAddress: addr,
+		BillingAddress:  billing,
 		Note:            req.Note,
 		CouponCode:      couponCode,
 		SubtotalCents:   view.Totals.Subtotal,

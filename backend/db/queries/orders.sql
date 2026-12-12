@@ -13,9 +13,9 @@ WHERE id = $1 AND active
   AND (expires_at IS NULL OR expires_at > now());
 
 -- name: InsertOrder :one
-INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, note,
-                    coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 RETURNING *;
 
 -- name: InsertVendorOrder :one
@@ -117,7 +117,7 @@ WHERE id = @id AND vendor_id = @vendor_id
 FOR UPDATE;
 
 -- name: GetAdminVendorOrder :one
-SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.note, o.coupon_code,
+SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
        v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id

@@ -82,6 +82,7 @@ type Order struct {
 	ShippingCents   int64           `json:"shipping_cents"`
 	TotalCents      int64           `json:"total_cents"`
 	CreatedAt       time.Time       `json:"created_at"`
+	BillingAddress  json.RawMessage `json:"billing_address"`
 }
 
 type OrderItem struct {

@@ -293,6 +293,39 @@ func TestCheckoutPhoneOnly(t *testing.T) {
 	}
 }
 
+func TestCheckoutBillingAddress(t *testing.T) {
+	d := testutil.NewDeps(t)
+	e := server.New(d)
+
+	// Default: billing is the shipping name and address.
+	token, _ := newCart(t, d, "", line{"everyday-pullover-hoodie", "M", 1})
+	res := checkoutReq(e, token, validBody())
+	if res.status != http.StatusCreated {
+		t.Fatalf("status %d: %s", res.status, res.body)
+	}
+	same := res.order(t)
+	want := checkout.Billing{Name: same.CustomerName, Line1: same.ShippingAddress.Line1, City: same.ShippingAddress.City, PostalCode: same.ShippingAddress.PostalCode}
+	if same.BillingAddress != want {
+		t.Errorf("same-as-shipping billing = %+v, want %+v", same.BillingAddress, want)
+	}
+
+	// Separate billing details are stored as given (trimmed).
+	token, _ = newCart(t, d, "", line{"everyday-pullover-hoodie", "M", 1})
+	body := validBody()
+	body["billing"] = map[string]string{"name": " Pat Payer ", "line1": "9 Ledger Rd", "city": "Salem", "postal_code": "97301"}
+	res = checkoutReq(e, token, body)
+	if res.status != http.StatusCreated {
+		t.Fatalf("status %d: %s", res.status, res.body)
+	}
+	got := res.order(t).BillingAddress
+	if got != (checkout.Billing{Name: "Pat Payer", Line1: "9 Ledger Rd", City: "Salem", PostalCode: "97301"}) {
+		t.Errorf("billing = %+v", got)
+	}
+	if n := count(t, d, `SELECT count(*) FROM orders WHERE billing_address->>'city' = 'Salem' AND shipping_address->>'city' = 'Portland'`); n != 1 {
+		t.Errorf("stored separate billing rows = %d", n)
+	}
+}
+
 func TestCheckoutLastUnitConcurrent(t *testing.T) {
 	d := testutil.NewDeps(t)
 	e := server.New(d)
@@ -418,6 +451,9 @@ func TestCheckoutValidationAndEmptyCart(t *testing.T) {
 			b["name"] = "   "
 			b["address"] = map[string]string{"line1": " ", "city": "", "postal_code": ""}
 		}, []string{"name", "line1", "city", "postal_code"}},
+		{"blank billing", func(b map[string]any) {
+			b["billing"] = map[string]string{"name": " ", "line1": "", "city": "", "postal_code": ""}
+		}, []string{"billing_name", "billing_line1", "billing_city", "billing_postal_code"}},
 		{"payment", func(b map[string]any) { b["payment_method"] = "card" }, []string{"payment_method"}},
 		{"long note", func(b map[string]any) { b["note"] = strings.Repeat("x", 501) }, []string{"note"}},
 	}

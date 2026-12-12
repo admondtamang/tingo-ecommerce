@@ -10,12 +10,31 @@ import (
 
 // Request is the body of POST /store/checkout (CheckoutRequest in web/lib/types.ts).
 type Request struct {
-	Email         string       `json:"email"`
-	Phone         string       `json:"phone"`
-	Name          string       `json:"name"`
-	Address       cart.Address `json:"address"`
-	Note          string       `json:"note"`
-	PaymentMethod string       `json:"payment_method"`
+	Email   string       `json:"email"`
+	Phone   string       `json:"phone"`
+	Name    string       `json:"name"`
+	Address cart.Address `json:"address"`
+	// Billing is nil when billing is the same as shipping (the default).
+	Billing       *Billing `json:"billing"`
+	Note          string   `json:"note"`
+	PaymentMethod string   `json:"payment_method"`
+}
+
+// Billing is who pays and where (orders.billing_address).
+type Billing struct {
+	Name       string `json:"name"`
+	Line1      string `json:"line1"`
+	City       string `json:"city"`
+	PostalCode string `json:"postal_code"`
+}
+
+// billing is what the order stores: the billing details given, or the
+// shipping name and address when billing is the same.
+func (r *Request) billing() Billing {
+	if r.Billing != nil {
+		return *r.Billing
+	}
+	return Billing{Name: r.Name, Line1: r.Address.Line1, City: r.Address.City, PostalCode: r.Address.PostalCode}
 }
 
 const (
@@ -40,13 +59,20 @@ func (r *Request) normalize() {
 	r.Address.Line1 = strings.TrimSpace(r.Address.Line1)
 	r.Address.City = strings.TrimSpace(r.Address.City)
 	r.Address.PostalCode = strings.TrimSpace(r.Address.PostalCode)
+	if b := r.Billing; b != nil {
+		b.Name = strings.TrimSpace(b.Name)
+		b.Line1 = strings.TrimSpace(b.Line1)
+		b.City = strings.TrimSpace(b.City)
+		b.PostalCode = strings.TrimSpace(b.PostalCode)
+	}
 	r.Note = strings.TrimSpace(r.Note)
 	r.PaymentMethod = strings.TrimSpace(r.PaymentMethod)
 }
 
 // validate returns per-field messages, or nil when the request is valid.
 // Field keys are flat and match the checkout form: contact, email, phone,
-// name, line1, city, postal_code, note, payment_method.
+// name, line1, city, postal_code, billing_name, billing_line1, billing_city,
+// billing_postal_code, note, payment_method.
 func (r *Request) validate() map[string]string {
 	f := map[string]string{}
 	if r.Email == "" && r.Phone == "" {
@@ -66,6 +92,17 @@ func (r *Request) validate() map[string]string {
 		{"line1", r.Address.Line1, "Enter a street address.", maxLine1},
 		{"city", r.Address.City, "Enter a city.", maxCity},
 		{"postal_code", r.Address.PostalCode, "Enter a postal code.", maxPostalCode},
+	}
+	if b := r.Billing; b != nil {
+		required = append(required, []struct {
+			key, val, msg string
+			max           int
+		}{
+			{"billing_name", b.Name, "Enter the billing name.", maxName},
+			{"billing_line1", b.Line1, "Enter a billing street address.", maxLine1},
+			{"billing_city", b.City, "Enter a billing city.", maxCity},
+			{"billing_postal_code", b.PostalCode, "Enter a billing postal code.", maxPostalCode},
+		}...)
 	}
 	for _, x := range required {
 		switch {

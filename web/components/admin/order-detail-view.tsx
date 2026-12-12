@@ -6,7 +6,7 @@ import { use } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, CircleCheck, Truck } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
-import { isRemote, money } from "@/lib/format";
+import { isRemote, money, sameBilling } from "@/lib/format";
 import type { VendorOrderStatus } from "@/lib/types";
 import { Notice, cls } from "../ui";
 import { AdminHeader, StatusBadge, useVendor, useVendorLinks } from "./admin-shell";
@@ -127,11 +127,30 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                 {order.email && <p className="text-on-surface-variant break-all">{order.email}</p>}
                 {order.phone && <p className="text-on-surface-variant">{order.phone}</p>}
                 {a && (
-                  <p className="mt-2">
-                    {a.line1}
-                    <br />
-                    {a.city}, {a.postal_code}
-                  </p>
+                  <>
+                    <h3 className="mt-3 text-label-md font-semibold text-on-surface-variant">Shipping</h3>
+                    <p>
+                      {a.line1}
+                      <br />
+                      {a.city}, {a.postal_code}
+                    </p>
+                  </>
+                )}
+                {a && order.billing_address && (
+                  <>
+                    <h3 className="mt-3 text-label-md font-semibold text-on-surface-variant">Billing</h3>
+                    {sameBilling(order.customer_name, a, order.billing_address) ? (
+                      <p className="text-on-surface-variant">Same as shipping</p>
+                    ) : (
+                      <p>
+                        {order.billing_address.name}
+                        <br />
+                        {order.billing_address.line1}
+                        <br />
+                        {order.billing_address.city}, {order.billing_address.postal_code}
+                      </p>
+                    )}
+                  </>
                 )}
                 {order.note && (
                   <p className="mt-2 rounded-lg bg-surface-container-low px-3 py-2 text-body-sm">
