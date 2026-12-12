@@ -1,6 +1,6 @@
 # F — Lists: pagination, sorting, filters, search (tech-lead review + plan)
 
-Status: **plan, awaiting approval.** Builds on PR #8 (`e-admin-users`); start after it merges.
+Status: **approved, in progress.** Builds on PR #8 (`e-admin-users`); start after it merges.
 
 ## 1. Review: what we have today
 
@@ -81,18 +81,22 @@ Lists may add extra fields; for example, orders keeps `counts` for the status ch
 | F5 | Platform lists: users (`sort` name, email, created), vendors and coupons (paging + `q` + active filter), audit (keyset "Load more" + actor, action and date filters) | Removes the audit 200-row gap. |
 | F6 | Storefront: server-side `q`, `sort` (newest, price ↑↓, name), filters (category, vendor, price min/max, size, in stock), 24 per page with "Load more"; state in the URL; result counts | The client-side sort goes away. Keep Cache Components caching per query string. |
 | F7 | Customer order history: paging (keyset) | |
-| F8 | Web: shared `<Pagination>`, `<SortSelect>`, URL-state hook `useListParams()`; move every admin table to it | |
+| F8 | Web: TanStack Query provider + query keys; TanStack Table `<DataTable>`; shared `<Pagination>`, `<SortSelect>`, URL-state hook `useListParams()`; move every admin table to it | |
 | F9 | Perf check: `make bench-seed` (e.g. 50k products, 200k orders, 20k users) + `EXPLAIN ANALYZE` on each list query; target < 50 ms p95 locally | Gate before merge. |
 | F10 | Docs (CLAUDE.md rule: "every list uses httpx.ParseList, allow-listed sort, id tie-breaker"), PLAN.md, screenshots, PR | |
 
 Estimated size: F1–F5 and F8 are backend plus admin (about one PR). F6–F7 are the storefront (a second PR). F9 runs on both.
 
-## 4. Decisions needed
+## 4. Decisions (approved)
 
-1. **Breaking response shape.** Lists move to `{items, total, …}`. The web is the only client, so this is safe, but say if any outside client uses the API.
-2. **Storefront paging style.** Recommendation: "Load more" (keyset), which is better on phones; numbered pages are better for SEO. Or do both: numbered `?page=` links for crawlers, and the button for people.
-3. **Search engine.** Recommendation: Postgres `pg_trgm` now (no new service). Meilisearch or OpenSearch only when we need typo tolerance, facets at scale, or more than ~1M products.
-4. **Default page sizes:** 25 for admin, 24 for the store, max 100. Change these if you prefer other numbers.
+1. **Response shape:** every paged list answers `{items, total, page, per_page, sort}` (the audit feed: `{items, next_cursor}`).
+2. **Storefront:** "Load more" for people plus numbered `?page=` links for crawlers, and a **search box** in the header.
+3. **Search engine:** Postgres `pg_trgm`.
+4. **Page sizes:** 25 (admin) / 24 (store), max 100.
+5. **Web data layer:** **TanStack Query** (React Query v5) for all client fetching and mutations: query keys per list and
+   params, `placeholderData: keepPreviousData` while paging, invalidation after changes, one global 401 → sign-in handler.
+6. **Tables:** **TanStack Table** (React Table v8), headless, with manual (server-side) pagination and sorting; one
+   shared `<DataTable>` renders the desktop table, phones keep their card lists.
 
 ## 5. Other practices reviewed (not lists; tracked for later)
 

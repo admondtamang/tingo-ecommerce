@@ -14,10 +14,11 @@ import (
 
 const countPlatformUsers = `-- name: CountPlatformUsers :one
 SELECT count(*) FROM users u
-WHERE ($1::text IS NULL OR u.email ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
+WHERE ($1::text IS NULL OR u.email::text ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
   AND CASE $2::text
         WHEN 'admin' THEN u.is_super_admin OR EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = u.id)
         WHEN 'customer' THEN NOT u.is_super_admin AND NOT EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = u.id)
+        WHEN 'super_admin' THEN u.is_super_admin
         ELSE true
       END
 `
@@ -46,19 +47,28 @@ SELECT u.id, u.email, u.name, u.is_super_admin, u.created_at,
                  FROM org_memberships m JOIN vendors v ON v.org_id = m.org_id
                  WHERE m.user_id = u.id), '')::text AS vendor_names
 FROM users u
-WHERE ($1::text IS NULL OR u.email ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
+WHERE ($1::text IS NULL OR u.email::text ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
   AND CASE $2::text
         WHEN 'admin' THEN u.is_super_admin OR EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = u.id)
         WHEN 'customer' THEN NOT u.is_super_admin AND NOT EXISTS (SELECT 1 FROM org_memberships m WHERE m.user_id = u.id)
+        WHEN 'super_admin' THEN u.is_super_admin
         ELSE true
       END
-ORDER BY u.is_super_admin DESC, u.email
-LIMIT $4 OFFSET $3
+ORDER BY
+  CASE WHEN $3::text = 'email'       THEN u.email::text END ASC,
+  CASE WHEN $3::text = '-email'      THEN u.email::text END DESC,
+  CASE WHEN $3::text = 'name'        THEN u.name END ASC,
+  CASE WHEN $3::text = '-name'       THEN u.name END DESC,
+  CASE WHEN $3::text = 'created_at'  THEN u.created_at END ASC,
+  CASE WHEN $3::text = '-created_at' THEN u.created_at END DESC,
+  u.email::text, u.id
+LIMIT $5 OFFSET $4
 `
 
 type ListPlatformUsersParams struct {
 	Q    *string `json:"q"`
 	Kind string  `json:"kind"`
+	Sort string  `json:"sort"`
 	Off  int32   `json:"off"`
 	Lim  int32   `json:"lim"`
 }
@@ -76,11 +86,12 @@ type ListPlatformUsersRow struct {
 }
 
 // Platform user directory (super admins only).
-// kind: ” (everyone), 'admin' (super admins and org members), 'customer' (neither).
+// kind: ” (everyone), 'admin' (super admins and org members), 'customer' (neither), 'super_admin'.
 func (q *Queries) ListPlatformUsers(ctx context.Context, arg ListPlatformUsersParams) ([]ListPlatformUsersRow, error) {
 	rows, err := q.db.Query(ctx, listPlatformUsers,
 		arg.Q,
 		arg.Kind,
+		arg.Sort,
 		arg.Off,
 		arg.Lim,
 	)

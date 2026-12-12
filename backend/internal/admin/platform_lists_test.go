@@ -44,10 +44,10 @@ func TestPlatformLists(t *testing.T) {
 	type product struct {
 		VendorID uuid.UUID `json:"vendor_id"`
 	}
-	if ps := testutil.Decode[[]product](t, super.Do(http.MethodGet, "/admin/platform/products", nil)); len(ps) != total {
-		t.Fatalf("products = %d, want %d", len(ps), total)
+	if ps := testutil.Decode[page[product]](t, super.Do(http.MethodGet, "/admin/platform/products?per_page=100", nil)); ps.Total != total || len(ps.Items) != total {
+		t.Fatalf("products = %d (total %d), want %d", len(ps.Items), ps.Total, total)
 	}
-	for _, p := range testutil.Decode[[]product](t, super.Do(http.MethodGet, "/admin/platform/products?vendor_id="+knitlab.String(), nil)) {
+	for _, p := range testutil.Decode[page[product]](t, super.Do(http.MethodGet, "/admin/platform/products?vendor_id="+knitlab.String(), nil)).Items {
 		if p.VendorID != knitlab {
 			t.Fatalf("filtered list has vendor %s", p.VendorID)
 		}

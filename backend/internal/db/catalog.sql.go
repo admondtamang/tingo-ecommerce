@@ -77,6 +77,35 @@ func (q *Queries) ClearProductCategories(ctx context.Context, productID uuid.UUI
 	return err
 }
 
+const countAdminProducts = `-- name: CountAdminProducts :one
+SELECT count(*) FROM products p
+WHERE p.vendor_id = $1
+  AND ($2::text IS NULL OR p.status = $2)
+  AND ($3::text IS NULL OR p.title ILIKE '%' || $3 || '%')
+  AND ($4::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = $4 OR c.parent_id = $4)))
+`
+
+type CountAdminProductsParams struct {
+	VendorID   uuid.UUID     `json:"vendor_id"`
+	Status     *string       `json:"status"`
+	Q          *string       `json:"q"`
+	CategoryID uuid.NullUUID `json:"category_id"`
+}
+
+func (q *Queries) CountAdminProducts(ctx context.Context, arg CountAdminProductsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAdminProducts,
+		arg.VendorID,
+		arg.Status,
+		arg.Q,
+		arg.CategoryID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countCategories = `-- name: CountCategories :one
 SELECT count(*)::int FROM categories WHERE id = ANY($1::uuid[])
 `
@@ -86,6 +115,35 @@ func (q *Queries) CountCategories(ctx context.Context, ids []uuid.UUID) (int32, 
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countPlatformProducts = `-- name: CountPlatformProducts :one
+SELECT count(*) FROM products p
+WHERE ($1::uuid IS NULL OR p.vendor_id = $1)
+  AND ($2::text IS NULL OR p.status = $2)
+  AND ($3::text IS NULL OR p.title ILIKE '%' || $3 || '%')
+  AND ($4::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = $4 OR c.parent_id = $4)))
+`
+
+type CountPlatformProductsParams struct {
+	VendorID   uuid.NullUUID `json:"vendor_id"`
+	Status     *string       `json:"status"`
+	Q          *string       `json:"q"`
+	CategoryID uuid.NullUUID `json:"category_id"`
+}
+
+func (q *Queries) CountPlatformProducts(ctx context.Context, arg CountPlatformProductsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPlatformProducts,
+		arg.VendorID,
+		arg.Status,
+		arg.Q,
+		arg.CategoryID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createProduct = `-- name: CreateProduct :one
@@ -308,23 +366,41 @@ func (q *Queries) InsertVariant(ctx context.Context, arg InsertVariantParams) er
 const listAdminProducts = `-- name: ListAdminProducts :many
 
 SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
-       v.id AS vendor_id, v.name AS vendor_name,
-       COALESCE((SELECT sum(pv.stock) FROM product_variants pv WHERE pv.product_id = p.id), 0)::int AS total_stock,
+       v.id AS vendor_id, v.name AS vendor_name, st.total_stock,
        COALESCE((SELECT array_agg(c.name ORDER BY c.position)
                  FROM product_categories pc JOIN categories c ON c.id = pc.category_id
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
+CROSS JOIN LATERAL (SELECT COALESCE(sum(pv.stock), 0)::int AS total_stock
+                    FROM product_variants pv WHERE pv.product_id = p.id) st
 WHERE p.vendor_id = $1
   AND ($2::text IS NULL OR p.status = $2)
   AND ($3::text IS NULL OR p.title ILIKE '%' || $3 || '%')
-ORDER BY p.updated_at DESC
+  AND ($4::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = $4 OR c.parent_id = $4)))
+ORDER BY
+  CASE WHEN $5::text = 'updated_at'  THEN p.updated_at END ASC,
+  CASE WHEN $5::text = '-updated_at' THEN p.updated_at END DESC,
+  CASE WHEN $5::text = 'title'       THEN p.title END ASC,
+  CASE WHEN $5::text = '-title'      THEN p.title END DESC,
+  CASE WHEN $5::text = 'price'       THEN p.price_cents END ASC,
+  CASE WHEN $5::text = '-price'      THEN p.price_cents END DESC,
+  CASE WHEN $5::text = 'stock'       THEN st.total_stock END ASC,
+  CASE WHEN $5::text = '-stock'      THEN st.total_stock END DESC,
+  p.updated_at DESC, p.id DESC
+LIMIT $7 OFFSET $6
 `
 
 type ListAdminProductsParams struct {
-	VendorID uuid.UUID `json:"vendor_id"`
-	Status   *string   `json:"status"`
-	Q        *string   `json:"q"`
+	VendorID   uuid.UUID     `json:"vendor_id"`
+	Status     *string       `json:"status"`
+	Q          *string       `json:"q"`
+	CategoryID uuid.NullUUID `json:"category_id"`
+	Sort       string        `json:"sort"`
+	Off        int32         `json:"off"`
+	Lim        int32         `json:"lim"`
 }
 
 type ListAdminProductsRow struct {
@@ -342,8 +418,17 @@ type ListAdminProductsRow struct {
 }
 
 // ── Vendor admin: one vendor's catalog ────────────────────────────
+// One vendor's products, paged; sort is validated by httpx.ParseList.
 func (q *Queries) ListAdminProducts(ctx context.Context, arg ListAdminProductsParams) ([]ListAdminProductsRow, error) {
-	rows, err := q.db.Query(ctx, listAdminProducts, arg.VendorID, arg.Status, arg.Q)
+	rows, err := q.db.Query(ctx, listAdminProducts,
+		arg.VendorID,
+		arg.Status,
+		arg.Q,
+		arg.CategoryID,
+		arg.Sort,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -456,24 +541,41 @@ func (q *Queries) ListCategoriesForProduct(ctx context.Context, productID uuid.U
 const listPlatformProducts = `-- name: ListPlatformProducts :many
 
 SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
-       v.id AS vendor_id, v.name AS vendor_name,
-       COALESCE((SELECT sum(pv.stock) FROM product_variants pv WHERE pv.product_id = p.id), 0)::int AS total_stock,
+       v.id AS vendor_id, v.name AS vendor_name, st.total_stock,
        COALESCE((SELECT array_agg(c.name ORDER BY c.position)
                  FROM product_categories pc JOIN categories c ON c.id = pc.category_id
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
+CROSS JOIN LATERAL (SELECT COALESCE(sum(pv.stock), 0)::int AS total_stock
+                    FROM product_variants pv WHERE pv.product_id = p.id) st
 WHERE ($1::uuid IS NULL OR p.vendor_id = $1)
   AND ($2::text IS NULL OR p.status = $2)
   AND ($3::text IS NULL OR p.title ILIKE '%' || $3 || '%')
-ORDER BY p.updated_at DESC
-LIMIT 500
+  AND ($4::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
+        WHERE pc.product_id = p.id AND (c.id = $4 OR c.parent_id = $4)))
+ORDER BY
+  CASE WHEN $5::text = 'updated_at'  THEN p.updated_at END ASC,
+  CASE WHEN $5::text = '-updated_at' THEN p.updated_at END DESC,
+  CASE WHEN $5::text = 'title'       THEN p.title END ASC,
+  CASE WHEN $5::text = '-title'      THEN p.title END DESC,
+  CASE WHEN $5::text = 'price'       THEN p.price_cents END ASC,
+  CASE WHEN $5::text = '-price'      THEN p.price_cents END DESC,
+  CASE WHEN $5::text = 'stock'       THEN st.total_stock END ASC,
+  CASE WHEN $5::text = '-stock'      THEN st.total_stock END DESC,
+  p.updated_at DESC, p.id DESC
+LIMIT $7 OFFSET $6
 `
 
 type ListPlatformProductsParams struct {
-	VendorID uuid.NullUUID `json:"vendor_id"`
-	Status   *string       `json:"status"`
-	Q        *string       `json:"q"`
+	VendorID   uuid.NullUUID `json:"vendor_id"`
+	Status     *string       `json:"status"`
+	Q          *string       `json:"q"`
+	CategoryID uuid.NullUUID `json:"category_id"`
+	Sort       string        `json:"sort"`
+	Off        int32         `json:"off"`
+	Lim        int32         `json:"lim"`
 }
 
 type ListPlatformProductsRow struct {
@@ -492,7 +594,15 @@ type ListPlatformProductsRow struct {
 
 // ── Platform: every vendor's products (read-only) ─────────────────
 func (q *Queries) ListPlatformProducts(ctx context.Context, arg ListPlatformProductsParams) ([]ListPlatformProductsRow, error) {
-	rows, err := q.db.Query(ctx, listPlatformProducts, arg.VendorID, arg.Status, arg.Q)
+	rows, err := q.db.Query(ctx, listPlatformProducts,
+		arg.VendorID,
+		arg.Status,
+		arg.Q,
+		arg.CategoryID,
+		arg.Sort,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

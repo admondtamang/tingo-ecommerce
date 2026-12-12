@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const categorySlugTaken = `-- name: CategorySlugTaken :one
@@ -26,6 +27,56 @@ func (q *Queries) CategorySlugTaken(ctx context.Context, arg CategorySlugTakenPa
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countAllVendors = `-- name: CountAllVendors :one
+SELECT count(*) FROM vendors v
+WHERE ($1::text IS NULL OR v.name ILIKE '%' || $1 || '%' OR v.slug ILIKE '%' || $1 || '%')
+  AND ($2::uuid IS NULL OR v.org_id = $2)
+  AND ($3::bool IS NULL OR v.active = $3)
+`
+
+type CountAllVendorsParams struct {
+	Q      *string       `json:"q"`
+	OrgID  uuid.NullUUID `json:"org_id"`
+	Active pgtype.Bool   `json:"active"`
+}
+
+func (q *Queries) CountAllVendors(ctx context.Context, arg CountAllVendorsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAllVendors, arg.Q, arg.OrgID, arg.Active)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countCoupons = `-- name: CountCoupons :one
+SELECT count(*) FROM coupons c
+WHERE ($1::text IS NULL OR c.code::text ILIKE '%' || $1 || '%')
+  AND ($2::bool IS NULL OR c.active = $2)
+`
+
+type CountCouponsParams struct {
+	Q      *string     `json:"q"`
+	Active pgtype.Bool `json:"active"`
+}
+
+func (q *Queries) CountCoupons(ctx context.Context, arg CountCouponsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countCoupons, arg.Q, arg.Active)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOrganizations = `-- name: CountOrganizations :one
+SELECT count(*) FROM organizations o
+WHERE ($1::text IS NULL OR o.name ILIKE '%' || $1 || '%' OR o.slug ILIKE '%' || $1 || '%')
+`
+
+func (q *Queries) CountOrganizations(ctx context.Context, q_ *string) (int64, error) {
+	row := q.db.QueryRow(ctx, countOrganizations, q_)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createCategory = `-- name: CreateCategory :one
@@ -355,12 +406,35 @@ func (q *Queries) GetVendor(ctx context.Context, id uuid.UUID) (Vendor, error) {
 }
 
 const listAllVendors = `-- name: ListAllVendors :many
-SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at, v.description, v.logo_url, v.banner_url, o.name AS org_name,
-       (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status <> 'archived')::int AS product_count
+SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at, v.description, v.logo_url, v.banner_url, o.name AS org_name, pc.product_count
 FROM vendors v
 JOIN organizations o ON o.id = v.org_id
-ORDER BY o.name, v.name
+CROSS JOIN LATERAL (SELECT count(*)::int AS product_count FROM products p
+                    WHERE p.vendor_id = v.id AND p.status <> 'archived') pc
+WHERE ($1::text IS NULL OR v.name ILIKE '%' || $1 || '%' OR v.slug ILIKE '%' || $1 || '%')
+  AND ($2::uuid IS NULL OR v.org_id = $2)
+  AND ($3::bool IS NULL OR v.active = $3)
+ORDER BY
+  CASE WHEN $4::text = 'name'        THEN v.name END ASC,
+  CASE WHEN $4::text = '-name'       THEN v.name END DESC,
+  CASE WHEN $4::text = 'org'         THEN o.name END ASC,
+  CASE WHEN $4::text = '-org'        THEN o.name END DESC,
+  CASE WHEN $4::text = 'products'    THEN pc.product_count END ASC,
+  CASE WHEN $4::text = '-products'   THEN pc.product_count END DESC,
+  CASE WHEN $4::text = 'created_at'  THEN v.created_at END ASC,
+  CASE WHEN $4::text = '-created_at' THEN v.created_at END DESC,
+  o.name, v.name, v.id
+LIMIT $6 OFFSET $5
 `
+
+type ListAllVendorsParams struct {
+	Q      *string       `json:"q"`
+	OrgID  uuid.NullUUID `json:"org_id"`
+	Active pgtype.Bool   `json:"active"`
+	Sort   string        `json:"sort"`
+	Off    int32         `json:"off"`
+	Lim    int32         `json:"lim"`
+}
 
 type ListAllVendorsRow struct {
 	ID                uuid.UUID `json:"id"`
@@ -381,8 +455,15 @@ type ListAllVendorsRow struct {
 	ProductCount      int32     `json:"product_count"`
 }
 
-func (q *Queries) ListAllVendors(ctx context.Context) ([]ListAllVendorsRow, error) {
-	rows, err := q.db.Query(ctx, listAllVendors)
+func (q *Queries) ListAllVendors(ctx context.Context, arg ListAllVendorsParams) ([]ListAllVendorsRow, error) {
+	rows, err := q.db.Query(ctx, listAllVendors,
+		arg.Q,
+		arg.OrgID,
+		arg.Active,
+		arg.Sort,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -420,12 +501,39 @@ func (q *Queries) ListAllVendors(ctx context.Context) ([]ListAllVendorsRow, erro
 
 const listCoupons = `-- name: ListCoupons :many
 
-SELECT id, code, kind, value, min_subtotal_cents, max_uses, used_count, expires_at, active, created_at FROM coupons ORDER BY created_at DESC
+SELECT id, code, kind, value, min_subtotal_cents, max_uses, used_count, expires_at, active, created_at FROM coupons c
+WHERE ($1::text IS NULL OR c.code::text ILIKE '%' || $1 || '%')
+  AND ($2::bool IS NULL OR c.active = $2)
+ORDER BY
+  CASE WHEN $3::text = 'code'        THEN c.code END ASC,
+  CASE WHEN $3::text = '-code'       THEN c.code END DESC,
+  CASE WHEN $3::text = 'used'        THEN c.used_count END ASC,
+  CASE WHEN $3::text = '-used'       THEN c.used_count END DESC,
+  CASE WHEN $3::text = 'expires_at'  THEN c.expires_at END ASC NULLS LAST,
+  CASE WHEN $3::text = '-expires_at' THEN c.expires_at END DESC NULLS LAST,
+  CASE WHEN $3::text = 'created_at'  THEN c.created_at END ASC,
+  CASE WHEN $3::text = '-created_at' THEN c.created_at END DESC,
+  c.created_at DESC, c.id
+LIMIT $5 OFFSET $4
 `
 
+type ListCouponsParams struct {
+	Q      *string     `json:"q"`
+	Active pgtype.Bool `json:"active"`
+	Sort   string      `json:"sort"`
+	Off    int32       `json:"off"`
+	Lim    int32       `json:"lim"`
+}
+
 // ── Coupons ────────────────────────────────────────────────────────
-func (q *Queries) ListCoupons(ctx context.Context) ([]Coupon, error) {
-	rows, err := q.db.Query(ctx, listCoupons)
+func (q *Queries) ListCoupons(ctx context.Context, arg ListCouponsParams) ([]Coupon, error) {
+	rows, err := q.db.Query(ctx, listCoupons,
+		arg.Q,
+		arg.Active,
+		arg.Sort,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -504,8 +612,22 @@ SELECT o.id, o.name, o.slug, o.created_at,
        (SELECT count(*) FROM vendors v WHERE v.org_id = o.id)::int          AS vendor_count,
        (SELECT count(*) FROM org_memberships m WHERE m.org_id = o.id)::int  AS member_count
 FROM organizations o
-ORDER BY o.name
+WHERE ($1::text IS NULL OR o.name ILIKE '%' || $1 || '%' OR o.slug ILIKE '%' || $1 || '%')
+ORDER BY
+  CASE WHEN $2::text = 'name'        THEN o.name END ASC,
+  CASE WHEN $2::text = '-name'       THEN o.name END DESC,
+  CASE WHEN $2::text = 'created_at'  THEN o.created_at END ASC,
+  CASE WHEN $2::text = '-created_at' THEN o.created_at END DESC,
+  o.name, o.id
+LIMIT $4 OFFSET $3
 `
+
+type ListOrganizationsParams struct {
+	Q    *string `json:"q"`
+	Sort string  `json:"sort"`
+	Off  int32   `json:"off"`
+	Lim  int32   `json:"lim"`
+}
 
 type ListOrganizationsRow struct {
 	ID          uuid.UUID `json:"id"`
@@ -516,8 +638,13 @@ type ListOrganizationsRow struct {
 	MemberCount int32     `json:"member_count"`
 }
 
-func (q *Queries) ListOrganizations(ctx context.Context) ([]ListOrganizationsRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizations)
+func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsParams) ([]ListOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizations,
+		arg.Q,
+		arg.Sort,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

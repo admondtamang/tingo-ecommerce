@@ -121,14 +121,26 @@ func placeOrder(t *testing.T, e *echo.Echo, variant uuid.UUID, qty int) string {
 	return decode[struct{ Number string }](t, r).Number
 }
 
+// page is the envelope of every list endpoint (the audit feed uses NextCursor).
+type page[T any] struct {
+	Items      []T     `json:"items"`
+	Total      int     `json:"total"`
+	Page       int     `json:"page"`
+	PerPage    int     `json:"per_page"`
+	Sort       string  `json:"sort"`
+	NextCursor *string `json:"next_cursor"`
+}
+
 type orderList struct {
+	Total  int    `json:"total"`
+	Sort   string `json:"sort"`
 	Orders []struct {
 		ID         uuid.UUID `json:"id"`
 		Number     string    `json:"number"`
 		Status     string    `json:"status"`
 		VendorName string    `json:"vendor_name"`
 		ItemCount  int       `json:"item_count"`
-	} `json:"orders"`
+	} `json:"items"`
 	Counts map[string]int `json:"counts"`
 }
 
@@ -203,9 +215,9 @@ func TestSignInAndScoping(t *testing.T) {
 
 	// Each vendor screen lists only that vendor's products.
 	for _, id := range []uuid.UUID{knitlab, northline} {
-		products := decode[[]struct {
+		products := decode[page[struct {
 			VendorID uuid.UUID `json:"vendor_id"`
-		}](t, owner.do(http.MethodGet, vendorPath(id)+"/products", nil))
+		}]](t, owner.do(http.MethodGet, vendorPath(id)+"/products", nil)).Items
 		if len(products) == 0 {
 			t.Fatalf("vendor %s has no products", id)
 		}

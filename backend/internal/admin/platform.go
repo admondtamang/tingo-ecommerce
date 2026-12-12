@@ -61,14 +61,6 @@ func isUnique(err error) bool {
 
 // ── Organizations ────────────────────────────────────────────────────
 
-func (h *handler) listOrgs(c echo.Context) error {
-	rows, err := h.q.ListOrganizations(c.Request().Context())
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
-}
-
 func (h *handler) createOrg(c echo.Context) error {
 	var req struct {
 		Name string `json:"name"`
@@ -137,14 +129,6 @@ func (in vendorInput) email() *string {
 		return nil
 	}
 	return &in.NotificationEmail
-}
-
-func (h *handler) listAllVendors(c echo.Context) error {
-	rows, err := h.q.ListAllVendors(c.Request().Context())
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
 }
 
 func (h *handler) createVendor(c echo.Context) error {
@@ -245,14 +229,6 @@ func (in *couponInput) validate() map[string]string {
 		f["max_uses"] = "Enter 1 or more, or leave empty for unlimited."
 	}
 	return f
-}
-
-func (h *handler) listCoupons(c echo.Context) error {
-	rows, err := h.q.ListCoupons(c.Request().Context())
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
 }
 
 func (h *handler) createCoupon(c echo.Context) error {

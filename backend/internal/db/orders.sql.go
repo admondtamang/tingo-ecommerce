@@ -29,20 +29,72 @@ func (q *Queries) ConsumeCoupon(ctx context.Context, id uuid.UUID) (int64, error
 	return result.RowsAffected(), nil
 }
 
+const countAdminVendorOrders = `-- name: CountAdminVendorOrders :one
+SELECT count(*) FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
+WHERE vo.vendor_id = $1
+  AND ($2::text IS NULL OR vo.status = $2)
+  AND ($3::text IS NULL
+       OR o.number ILIKE '%' || $3 || '%'
+       OR o.customer_name ILIKE '%' || $3 || '%'
+       OR o.email::text ILIKE '%' || $3 || '%')
+  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
+  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
+`
+
+type CountAdminVendorOrdersParams struct {
+	VendorID    uuid.UUID  `json:"vendor_id"`
+	Status      *string    `json:"status"`
+	Q           *string    `json:"q"`
+	CreatedFrom *time.Time `json:"created_from"`
+	CreatedTo   *time.Time `json:"created_to"`
+}
+
+func (q *Queries) CountAdminVendorOrders(ctx context.Context, arg CountAdminVendorOrdersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAdminVendorOrders,
+		arg.VendorID,
+		arg.Status,
+		arg.Q,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countAdminVendorOrdersByStatus = `-- name: CountAdminVendorOrdersByStatus :many
 SELECT vo.status, count(*)::int AS n
-FROM vendor_orders vo
+FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
 WHERE vo.vendor_id = $1
+  AND ($2::text IS NULL
+       OR o.number ILIKE '%' || $2 || '%'
+       OR o.customer_name ILIKE '%' || $2 || '%'
+       OR o.email::text ILIKE '%' || $2 || '%')
+  AND ($3::timestamptz IS NULL OR vo.created_at >= $3)
+  AND ($4::timestamptz IS NULL OR vo.created_at < $4)
 GROUP BY vo.status
 `
+
+type CountAdminVendorOrdersByStatusParams struct {
+	VendorID    uuid.UUID  `json:"vendor_id"`
+	Q           *string    `json:"q"`
+	CreatedFrom *time.Time `json:"created_from"`
+	CreatedTo   *time.Time `json:"created_to"`
+}
 
 type CountAdminVendorOrdersByStatusRow struct {
 	Status string `json:"status"`
 	N      int32  `json:"n"`
 }
 
-func (q *Queries) CountAdminVendorOrdersByStatus(ctx context.Context, vendorID uuid.UUID) ([]CountAdminVendorOrdersByStatusRow, error) {
-	rows, err := q.db.Query(ctx, countAdminVendorOrdersByStatus, vendorID)
+// Status chip counts: follow the search and dates, not the status filter.
+func (q *Queries) CountAdminVendorOrdersByStatus(ctx context.Context, arg CountAdminVendorOrdersByStatusParams) ([]CountAdminVendorOrdersByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countAdminVendorOrdersByStatus,
+		arg.VendorID,
+		arg.Q,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -61,20 +113,71 @@ func (q *Queries) CountAdminVendorOrdersByStatus(ctx context.Context, vendorID u
 	return items, nil
 }
 
-const countPlatformVendorOrdersByStatus = `-- name: CountPlatformVendorOrdersByStatus :many
-SELECT status, count(*)::int AS n
-FROM vendor_orders
-WHERE $1::uuid IS NULL OR vendor_id = $1
-GROUP BY status
+const countPlatformVendorOrders = `-- name: CountPlatformVendorOrders :one
+SELECT count(*) FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
+WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
+  AND ($2::text IS NULL OR vo.status = $2)
+  AND ($3::text IS NULL
+       OR o.number ILIKE '%' || $3 || '%'
+       OR o.customer_name ILIKE '%' || $3 || '%'
+       OR o.email::text ILIKE '%' || $3 || '%')
+  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
+  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
 `
+
+type CountPlatformVendorOrdersParams struct {
+	VendorID    uuid.NullUUID `json:"vendor_id"`
+	Status      *string       `json:"status"`
+	Q           *string       `json:"q"`
+	CreatedFrom *time.Time    `json:"created_from"`
+	CreatedTo   *time.Time    `json:"created_to"`
+}
+
+func (q *Queries) CountPlatformVendorOrders(ctx context.Context, arg CountPlatformVendorOrdersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPlatformVendorOrders,
+		arg.VendorID,
+		arg.Status,
+		arg.Q,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPlatformVendorOrdersByStatus = `-- name: CountPlatformVendorOrdersByStatus :many
+SELECT vo.status, count(*)::int AS n
+FROM vendor_orders vo JOIN orders o ON o.id = vo.order_id
+WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
+  AND ($2::text IS NULL
+       OR o.number ILIKE '%' || $2 || '%'
+       OR o.customer_name ILIKE '%' || $2 || '%'
+       OR o.email::text ILIKE '%' || $2 || '%')
+  AND ($3::timestamptz IS NULL OR vo.created_at >= $3)
+  AND ($4::timestamptz IS NULL OR vo.created_at < $4)
+GROUP BY vo.status
+`
+
+type CountPlatformVendorOrdersByStatusParams struct {
+	VendorID    uuid.NullUUID `json:"vendor_id"`
+	Q           *string       `json:"q"`
+	CreatedFrom *time.Time    `json:"created_from"`
+	CreatedTo   *time.Time    `json:"created_to"`
+}
 
 type CountPlatformVendorOrdersByStatusRow struct {
 	Status string `json:"status"`
 	N      int32  `json:"n"`
 }
 
-func (q *Queries) CountPlatformVendorOrdersByStatus(ctx context.Context, vendorID uuid.NullUUID) ([]CountPlatformVendorOrdersByStatusRow, error) {
-	rows, err := q.db.Query(ctx, countPlatformVendorOrdersByStatus, vendorID)
+func (q *Queries) CountPlatformVendorOrdersByStatus(ctx context.Context, arg CountPlatformVendorOrdersByStatusParams) ([]CountPlatformVendorOrdersByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countPlatformVendorOrdersByStatus,
+		arg.VendorID,
+		arg.Q,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -385,17 +488,31 @@ WHERE vo.vendor_id = $1
   AND ($3::text IS NULL
        OR o.number ILIKE '%' || $3 || '%'
        OR o.customer_name ILIKE '%' || $3 || '%'
-       OR o.email ILIKE '%' || $3 || '%')
-ORDER BY vo.created_at DESC
-LIMIT $5 OFFSET $4
+       OR o.email::text ILIKE '%' || $3 || '%')
+  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
+  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
+ORDER BY
+  CASE WHEN $6::text = 'created_at'  THEN vo.created_at END ASC,
+  CASE WHEN $6::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN $6::text = 'total'       THEN vo.total_cents END ASC,
+  CASE WHEN $6::text = '-total'      THEN vo.total_cents END DESC,
+  CASE WHEN $6::text = 'number'      THEN o.number END ASC,
+  CASE WHEN $6::text = '-number'     THEN o.number END DESC,
+  CASE WHEN $6::text = 'customer'    THEN o.customer_name END ASC,
+  CASE WHEN $6::text = '-customer'   THEN o.customer_name END DESC,
+  vo.created_at DESC, vo.id DESC
+LIMIT $8 OFFSET $7
 `
 
 type ListAdminVendorOrdersParams struct {
-	VendorID uuid.UUID `json:"vendor_id"`
-	Status   *string   `json:"status"`
-	Q        *string   `json:"q"`
-	Off      int32     `json:"off"`
-	Lim      int32     `json:"lim"`
+	VendorID    uuid.UUID  `json:"vendor_id"`
+	Status      *string    `json:"status"`
+	Q           *string    `json:"q"`
+	CreatedFrom *time.Time `json:"created_from"`
+	CreatedTo   *time.Time `json:"created_to"`
+	Sort        string     `json:"sort"`
+	Off         int32      `json:"off"`
+	Lim         int32      `json:"lim"`
 }
 
 type ListAdminVendorOrdersRow struct {
@@ -414,11 +531,15 @@ type ListAdminVendorOrdersRow struct {
 }
 
 // ── Vendor admin: one vendor's orders ─────────────────────────────
+// One vendor's orders, paged; sort is validated by httpx.ParseList.
 func (q *Queries) ListAdminVendorOrders(ctx context.Context, arg ListAdminVendorOrdersParams) ([]ListAdminVendorOrdersRow, error) {
 	rows, err := q.db.Query(ctx, listAdminVendorOrders,
 		arg.VendorID,
 		arg.Status,
 		arg.Q,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.Sort,
 		arg.Off,
 		arg.Lim,
 	)
@@ -505,17 +626,31 @@ WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
   AND ($3::text IS NULL
        OR o.number ILIKE '%' || $3 || '%'
        OR o.customer_name ILIKE '%' || $3 || '%'
-       OR o.email ILIKE '%' || $3 || '%')
-ORDER BY vo.created_at DESC
-LIMIT $5 OFFSET $4
+       OR o.email::text ILIKE '%' || $3 || '%')
+  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
+  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
+ORDER BY
+  CASE WHEN $6::text = 'created_at'  THEN vo.created_at END ASC,
+  CASE WHEN $6::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN $6::text = 'total'       THEN vo.total_cents END ASC,
+  CASE WHEN $6::text = '-total'      THEN vo.total_cents END DESC,
+  CASE WHEN $6::text = 'number'      THEN o.number END ASC,
+  CASE WHEN $6::text = '-number'     THEN o.number END DESC,
+  CASE WHEN $6::text = 'customer'    THEN o.customer_name END ASC,
+  CASE WHEN $6::text = '-customer'   THEN o.customer_name END DESC,
+  vo.created_at DESC, vo.id DESC
+LIMIT $8 OFFSET $7
 `
 
 type ListPlatformVendorOrdersParams struct {
-	VendorID uuid.NullUUID `json:"vendor_id"`
-	Status   *string       `json:"status"`
-	Q        *string       `json:"q"`
-	Off      int32         `json:"off"`
-	Lim      int32         `json:"lim"`
+	VendorID    uuid.NullUUID `json:"vendor_id"`
+	Status      *string       `json:"status"`
+	Q           *string       `json:"q"`
+	CreatedFrom *time.Time    `json:"created_from"`
+	CreatedTo   *time.Time    `json:"created_to"`
+	Sort        string        `json:"sort"`
+	Off         int32         `json:"off"`
+	Lim         int32         `json:"lim"`
 }
 
 type ListPlatformVendorOrdersRow struct {
@@ -539,6 +674,9 @@ func (q *Queries) ListPlatformVendorOrders(ctx context.Context, arg ListPlatform
 		arg.VendorID,
 		arg.Status,
 		arg.Q,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.Sort,
 		arg.Off,
 		arg.Lim,
 	)

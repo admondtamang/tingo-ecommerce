@@ -8,7 +8,18 @@ SELECT o.*,
        (SELECT count(*) FROM vendors v WHERE v.org_id = o.id)::int          AS vendor_count,
        (SELECT count(*) FROM org_memberships m WHERE m.org_id = o.id)::int  AS member_count
 FROM organizations o
-ORDER BY o.name;
+WHERE (sqlc.narg(q)::text IS NULL OR o.name ILIKE '%' || sqlc.narg(q) || '%' OR o.slug ILIKE '%' || sqlc.narg(q) || '%')
+ORDER BY
+  CASE WHEN @sort::text = 'name'        THEN o.name END ASC,
+  CASE WHEN @sort::text = '-name'       THEN o.name END DESC,
+  CASE WHEN @sort::text = 'created_at'  THEN o.created_at END ASC,
+  CASE WHEN @sort::text = '-created_at' THEN o.created_at END DESC,
+  o.name, o.id
+LIMIT @lim OFFSET @off;
+
+-- name: CountOrganizations :one
+SELECT count(*) FROM organizations o
+WHERE (sqlc.narg(q)::text IS NULL OR o.name ILIKE '%' || sqlc.narg(q) || '%' OR o.slug ILIKE '%' || sqlc.narg(q) || '%');
 
 -- ── Members ────────────────────────────────────────────────────────
 
@@ -68,16 +79,54 @@ WHERE m.user_id = $1
 ORDER BY o.name, v.name;
 
 -- name: ListAllVendors :many
-SELECT v.*, o.name AS org_name,
-       (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status <> 'archived')::int AS product_count
+SELECT v.*, o.name AS org_name, pc.product_count
 FROM vendors v
 JOIN organizations o ON o.id = v.org_id
-ORDER BY o.name, v.name;
+CROSS JOIN LATERAL (SELECT count(*)::int AS product_count FROM products p
+                    WHERE p.vendor_id = v.id AND p.status <> 'archived') pc
+WHERE (sqlc.narg(q)::text IS NULL OR v.name ILIKE '%' || sqlc.narg(q) || '%' OR v.slug ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(org_id)::uuid IS NULL OR v.org_id = sqlc.narg(org_id))
+  AND (sqlc.narg(active)::bool IS NULL OR v.active = sqlc.narg(active))
+ORDER BY
+  CASE WHEN @sort::text = 'name'        THEN v.name END ASC,
+  CASE WHEN @sort::text = '-name'       THEN v.name END DESC,
+  CASE WHEN @sort::text = 'org'         THEN o.name END ASC,
+  CASE WHEN @sort::text = '-org'        THEN o.name END DESC,
+  CASE WHEN @sort::text = 'products'    THEN pc.product_count END ASC,
+  CASE WHEN @sort::text = '-products'   THEN pc.product_count END DESC,
+  CASE WHEN @sort::text = 'created_at'  THEN v.created_at END ASC,
+  CASE WHEN @sort::text = '-created_at' THEN v.created_at END DESC,
+  o.name, v.name, v.id
+LIMIT @lim OFFSET @off;
+
+-- name: CountAllVendors :one
+SELECT count(*) FROM vendors v
+WHERE (sqlc.narg(q)::text IS NULL OR v.name ILIKE '%' || sqlc.narg(q) || '%' OR v.slug ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(org_id)::uuid IS NULL OR v.org_id = sqlc.narg(org_id))
+  AND (sqlc.narg(active)::bool IS NULL OR v.active = sqlc.narg(active));
 
 -- ── Coupons ────────────────────────────────────────────────────────
 
 -- name: ListCoupons :many
-SELECT * FROM coupons ORDER BY created_at DESC;
+SELECT * FROM coupons c
+WHERE (sqlc.narg(q)::text IS NULL OR c.code::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(active)::bool IS NULL OR c.active = sqlc.narg(active))
+ORDER BY
+  CASE WHEN @sort::text = 'code'        THEN c.code END ASC,
+  CASE WHEN @sort::text = '-code'       THEN c.code END DESC,
+  CASE WHEN @sort::text = 'used'        THEN c.used_count END ASC,
+  CASE WHEN @sort::text = '-used'       THEN c.used_count END DESC,
+  CASE WHEN @sort::text = 'expires_at'  THEN c.expires_at END ASC NULLS LAST,
+  CASE WHEN @sort::text = '-expires_at' THEN c.expires_at END DESC NULLS LAST,
+  CASE WHEN @sort::text = 'created_at'  THEN c.created_at END ASC,
+  CASE WHEN @sort::text = '-created_at' THEN c.created_at END DESC,
+  c.created_at DESC, c.id
+LIMIT @lim OFFSET @off;
+
+-- name: CountCoupons :one
+SELECT count(*) FROM coupons c
+WHERE (sqlc.narg(q)::text IS NULL OR c.code::text ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(active)::bool IS NULL OR c.active = sqlc.narg(active));
 
 -- name: CreateCoupon :one
 INSERT INTO coupons (code, kind, value, min_subtotal_cents, max_uses, expires_at, active)

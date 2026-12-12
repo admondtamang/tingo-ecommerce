@@ -189,17 +189,6 @@ func (h *handler) listCategories(c echo.Context) error {
 	return c.JSON(http.StatusOK, rows)
 }
 
-func (h *handler) listProducts(c echo.Context) error {
-	rows, err := h.q.ListAdminProducts(c.Request().Context(), db.ListAdminProductsParams{
-		VendorID: currentVendor(c).ID,
-		Status:   optional(c.QueryParam("status")), Q: optional(c.QueryParam("q")),
-	})
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, rows)
-}
-
 func productID(c echo.Context) (uuid.UUID, error) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {

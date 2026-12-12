@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,15 +19,6 @@ import (
 // it can work in. Super admins can fix a name or email and send a password
 // reset link; they never see or set a password themselves.
 
-const usersPerPage = 50
-
-type UserList struct {
-	Users   []db.ListPlatformUsersRow `json:"users"`
-	Total   int64                     `json:"total"`
-	Page    int                       `json:"page"`
-	PerPage int                       `json:"per_page"`
-}
-
 // UserDetail is one account and the organizations (with their vendors) it belongs to.
 type UserDetail struct {
 	ID           uuid.UUID  `json:"id"`
@@ -39,30 +29,6 @@ type UserDetail struct {
 	LockedUntil  *time.Time `json:"locked_until"`
 	CreatedAt    time.Time  `json:"created_at"`
 	Orgs         []OrgRef   `json:"orgs"`
-}
-
-func (h *handler) listUsers(c echo.Context) error {
-	kind := c.QueryParam("kind")
-	if kind != "" && kind != "admin" && kind != "customer" {
-		return httpx.Validation(map[string]string{"kind": "Unknown filter."})
-	}
-	page, _ := strconv.Atoi(c.QueryParam("page"))
-	if page < 1 {
-		page = 1
-	}
-	ctx := c.Request().Context()
-	q := optional(c.QueryParam("q"))
-	rows, err := h.q.ListPlatformUsers(ctx, db.ListPlatformUsersParams{
-		Q: q, Kind: kind, Lim: usersPerPage, Off: int32((page - 1) * usersPerPage),
-	})
-	if err != nil {
-		return err
-	}
-	total, err := h.q.CountPlatformUsers(ctx, db.CountPlatformUsersParams{Q: q, Kind: kind})
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, UserList{Users: rows, Total: total, Page: page, PerPage: usersPerPage})
 }
 
 func (h *handler) loadUser(c echo.Context) (db.User, error) {
