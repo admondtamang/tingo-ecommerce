@@ -182,9 +182,26 @@ export interface ApiError {
 
 export type AdminRole = "super_admin" | "owner" | "staff";
 
+/** One entry of the vendor switcher. */
+export interface AdminVendorRef {
+  id: string;
+  name: string;
+  slug: string;
+  active: boolean;
+}
+
+/** An organization the user works in, with its vendors (role is per organization). */
 export interface AdminOrgRef {
   id: string;
   name: string;
+  role: AdminRole;
+  vendors: AdminVendorRef[];
+}
+
+/** The vendor the vendor screens work in (GET /admin/vendors/:vendor, trimmed). */
+export interface AdminCurrentVendor extends AdminVendorRef {
+  org_id: string;
+  org_name: string;
   role: AdminRole;
 }
 
@@ -350,8 +367,8 @@ export interface AdminProductForm {
   updated_at: string;
 }
 
+/** Always saved for the vendor in the path. */
 export interface AdminProductInput {
-  vendor_id: string;
   title: string;
   summary: string;
   description: string;

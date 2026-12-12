@@ -57,15 +57,14 @@ RETURNING *;
 -- name: GetVendor :one
 SELECT * FROM vendors WHERE id = $1;
 
--- name: GetVendorInOrg :one
-SELECT * FROM vendors WHERE id = $1 AND org_id = $2;
-
--- name: ListVendorsByOrg :many
-SELECT v.*,
-       (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status <> 'archived')::int AS product_count
-FROM vendors v
-WHERE v.org_id = $1
-ORDER BY v.name;
+-- name: ListVendorsForUser :many
+-- The vendor switcher: every vendor of every organization the user belongs to.
+SELECT v.id, v.name, v.slug, v.active, o.id AS org_id, o.name AS org_name, m.role
+FROM org_memberships m
+JOIN organizations o ON o.id = m.org_id
+JOIN vendors v ON v.org_id = o.id
+WHERE m.user_id = $1
+ORDER BY o.name, v.name;
 
 -- name: ListAllVendors :many
 SELECT v.*, o.name AS org_name,

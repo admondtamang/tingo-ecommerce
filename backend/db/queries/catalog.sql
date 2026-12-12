@@ -37,7 +37,7 @@ JOIN product_categories pc ON pc.category_id = c.id
 WHERE pc.product_id = $1
 ORDER BY c.position, c.name;
 
--- ── Org admin ──────────────────────────────────────────────────────
+-- ── Vendor admin: one vendor's catalog ────────────────────────────
 
 -- name: ListAdminProducts :many
 SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
@@ -48,16 +48,13 @@ SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
-WHERE v.org_id = @org_id
-  AND (sqlc.narg(vendor_id)::uuid IS NULL OR v.id = sqlc.narg(vendor_id))
+WHERE p.vendor_id = @vendor_id
   AND (sqlc.narg(status)::text IS NULL OR p.status = sqlc.narg(status))
   AND (sqlc.narg(q)::text IS NULL OR p.title ILIKE '%' || sqlc.narg(q) || '%')
 ORDER BY p.updated_at DESC;
 
--- name: GetProductInOrg :one
-SELECT p.* FROM products p
-JOIN vendors v ON v.id = p.vendor_id
-WHERE p.id = @id AND v.org_id = @org_id;
+-- name: GetProductForVendor :one
+SELECT * FROM products WHERE id = @id AND vendor_id = @vendor_id;
 
 -- name: CreateProduct :one
 INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status,
@@ -68,17 +65,15 @@ RETURNING *;
 -- name: UpdateProduct :one
 -- Optimistic: 0 rows when someone saved the product since @expected_updated_at was read.
 UPDATE products SET
-    vendor_id = @vendor_id, title = @title, summary = @summary, description = @description, color = @color,
+    title = @title, summary = @summary, description = @description, color = @color,
     image_url = @image_url, status = @status, price_cents = @price_cents, compare_at_cents = @compare_at_cents,
     updated_at = now()
 WHERE id = @id AND updated_at = @expected_updated_at
 RETURNING *;
 
--- name: LockProductInOrg :one
-SELECT p.* FROM products p
-JOIN vendors v ON v.id = p.vendor_id
-WHERE p.id = @id AND v.org_id = @org_id
-FOR UPDATE OF p;
+-- name: LockProductForVendor :one
+SELECT * FROM products WHERE id = @id AND vendor_id = @vendor_id
+FOR UPDATE;
 
 -- name: ProductSlugTaken :one
 SELECT EXISTS (SELECT 1 FROM products WHERE slug = $1)::bool;
@@ -99,9 +94,8 @@ WHERE product_id = @product_id AND size = @size AND stock + @delta::int >= 0;
 SELECT count(*)::int FROM categories WHERE id = ANY(@ids::uuid[]);
 
 -- name: ArchiveProduct :execrows
-UPDATE products p SET status = 'archived', updated_at = now()
-FROM vendors v
-WHERE p.id = @id AND v.id = p.vendor_id AND v.org_id = @org_id;
+UPDATE products SET status = 'archived', updated_at = now()
+WHERE id = @id AND vendor_id = @vendor_id;
 
 -- name: ClearProductCategories :exec
 DELETE FROM product_categories WHERE product_id = $1;

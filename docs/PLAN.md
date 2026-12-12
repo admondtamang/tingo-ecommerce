@@ -117,7 +117,7 @@ Original requirements vs. what shipped (verified Dec 2026).
 Not done yet: an actual production deploy (needs accounts), analytics (see Next).
 
 ## Milestone D — in progress ([spec](plans/D-vendor-pages-masquerade.md))
-- [ ] 1. Admin works inside one vendor (vendor switcher)
+- [x] 1. Admin works inside one vendor (vendor switcher)
 - [ ] 2. Masquerade + audit log
 - [ ] 3. Platform-wide orders and products
 - [ ] 4. Vendor pages (`/vendors/[slug]`)

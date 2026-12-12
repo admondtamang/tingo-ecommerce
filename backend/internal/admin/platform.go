@@ -19,8 +19,7 @@ import (
 
 // Platform administration, super admins only (/admin/platform; others get
 // 404): organizations, vendors, coupons and categories. Members are managed
-// per org under /admin/orgs/:org/members, which super admins can reach for
-// every org.
+// on the vendor screens (/admin/vendors/:vendor/members).
 
 func registerPlatform(g *echo.Group, h *handler) {
 	g.GET("/orgs", h.listOrgs)

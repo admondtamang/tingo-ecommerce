@@ -32,8 +32,7 @@ func (q *Queries) ConsumeCoupon(ctx context.Context, id uuid.UUID) (int64, error
 const countAdminVendorOrdersByStatus = `-- name: CountAdminVendorOrdersByStatus :many
 SELECT vo.status, count(*)::int AS n
 FROM vendor_orders vo
-JOIN vendors v ON v.id = vo.vendor_id
-WHERE v.org_id = $1
+WHERE vo.vendor_id = $1
 GROUP BY vo.status
 `
 
@@ -42,8 +41,8 @@ type CountAdminVendorOrdersByStatusRow struct {
 	N      int32  `json:"n"`
 }
 
-func (q *Queries) CountAdminVendorOrdersByStatus(ctx context.Context, orgID uuid.UUID) ([]CountAdminVendorOrdersByStatusRow, error) {
-	rows, err := q.db.Query(ctx, countAdminVendorOrdersByStatus, orgID)
+func (q *Queries) CountAdminVendorOrdersByStatus(ctx context.Context, vendorID uuid.UUID) ([]CountAdminVendorOrdersByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countAdminVendorOrdersByStatus, vendorID)
 	if err != nil {
 		return nil, err
 	}
@@ -89,12 +88,12 @@ SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discou
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
-WHERE vo.id = $1 AND v.org_id = $2
+WHERE vo.id = $1 AND vo.vendor_id = $2
 `
 
 type GetAdminVendorOrderParams struct {
-	ID    uuid.UUID `json:"id"`
-	OrgID uuid.UUID `json:"org_id"`
+	ID       uuid.UUID `json:"id"`
+	VendorID uuid.UUID `json:"vendor_id"`
 }
 
 type GetAdminVendorOrderRow struct {
@@ -119,7 +118,7 @@ type GetAdminVendorOrderRow struct {
 }
 
 func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrderParams) (GetAdminVendorOrderRow, error) {
-	row := q.db.QueryRow(ctx, getAdminVendorOrder, arg.ID, arg.OrgID)
+	row := q.db.QueryRow(ctx, getAdminVendorOrder, arg.ID, arg.VendorID)
 	var i GetAdminVendorOrderRow
 	err := row.Scan(
 		&i.ID,
@@ -349,7 +348,7 @@ SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
-WHERE v.org_id = $1
+WHERE vo.vendor_id = $1
   AND ($2::text IS NULL OR vo.status = $2)
   AND ($3::text IS NULL
        OR o.number ILIKE '%' || $3 || '%'
@@ -360,11 +359,11 @@ LIMIT $5 OFFSET $4
 `
 
 type ListAdminVendorOrdersParams struct {
-	OrgID  uuid.UUID `json:"org_id"`
-	Status *string   `json:"status"`
-	Q      *string   `json:"q"`
-	Off    int32     `json:"off"`
-	Lim    int32     `json:"lim"`
+	VendorID uuid.UUID `json:"vendor_id"`
+	Status   *string   `json:"status"`
+	Q        *string   `json:"q"`
+	Off      int32     `json:"off"`
+	Lim      int32     `json:"lim"`
 }
 
 type ListAdminVendorOrdersRow struct {
@@ -382,10 +381,10 @@ type ListAdminVendorOrdersRow struct {
 	ItemCount    int32     `json:"item_count"`
 }
 
-// ── Org admin: vendor orders ───────────────────────────────────────
+// ── Vendor admin: one vendor's orders ─────────────────────────────
 func (q *Queries) ListAdminVendorOrders(ctx context.Context, arg ListAdminVendorOrdersParams) ([]ListAdminVendorOrdersRow, error) {
 	rows, err := q.db.Query(ctx, listAdminVendorOrders,
-		arg.OrgID,
+		arg.VendorID,
 		arg.Status,
 		arg.Q,
 		arg.Off,
@@ -631,20 +630,19 @@ func (q *Queries) ListVendorOrdersForOrder(ctx context.Context, orderID uuid.UUI
 	return items, nil
 }
 
-const lockVendorOrderInOrg = `-- name: LockVendorOrderInOrg :one
-SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at FROM vendor_orders vo
-JOIN vendors v ON v.id = vo.vendor_id
-WHERE vo.id = $1 AND v.org_id = $2
-FOR UPDATE OF vo
+const lockVendorOrderForVendor = `-- name: LockVendorOrderForVendor :one
+SELECT id, order_id, vendor_id, status, subtotal_cents, discount_cents, total_cents, commission_cents, created_at, updated_at FROM vendor_orders
+WHERE id = $1 AND vendor_id = $2
+FOR UPDATE
 `
 
-type LockVendorOrderInOrgParams struct {
-	ID    uuid.UUID `json:"id"`
-	OrgID uuid.UUID `json:"org_id"`
+type LockVendorOrderForVendorParams struct {
+	ID       uuid.UUID `json:"id"`
+	VendorID uuid.UUID `json:"vendor_id"`
 }
 
-func (q *Queries) LockVendorOrderInOrg(ctx context.Context, arg LockVendorOrderInOrgParams) (VendorOrder, error) {
-	row := q.db.QueryRow(ctx, lockVendorOrderInOrg, arg.ID, arg.OrgID)
+func (q *Queries) LockVendorOrderForVendor(ctx context.Context, arg LockVendorOrderForVendorParams) (VendorOrder, error) {
+	row := q.db.QueryRow(ctx, lockVendorOrderForVendor, arg.ID, arg.VendorID)
 	var i VendorOrder
 	err := row.Scan(
 		&i.ID,

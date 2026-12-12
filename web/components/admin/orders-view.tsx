@@ -7,12 +7,12 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { AdminOrderList, VendorOrderStatus } from "@/lib/types";
 import { Notice } from "../ui";
-import { AdminHeader, StatusBadge, statusLabel, useOrg, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, StatusBadge, statusLabel, useVendor, useOnUnauthorized } from "./admin-shell";
 
 const tabs: (VendorOrderStatus | "all")[] = ["all", "pending", "out_for_delivery", "collected", "cancelled"];
 
 export function OrdersView() {
-  const org = useOrg();
+  const vendor = useVendor();
   const onUnauthorized = useOnUnauthorized();
   const [status, setStatus] = useState<VendorOrderStatus | "all">("all");
   const [search, setSearch] = useState("");
@@ -29,7 +29,7 @@ export function OrdersView() {
   useEffect(() => {
     let alive = true;
     adminApi
-      .orders(org.id, { status: status === "all" ? undefined : status, q: q || undefined })
+      .orders(vendor.id, { status: status === "all" ? undefined : status, q: q || undefined })
       .then((d) => {
         if (!alive) return;
         setData(d);
@@ -39,7 +39,7 @@ export function OrdersView() {
     return () => {
       alive = false;
     };
-  }, [org.id, status, q, onUnauthorized]);
+  }, [vendor.id, status, q, onUnauthorized]);
 
   return (
     <>

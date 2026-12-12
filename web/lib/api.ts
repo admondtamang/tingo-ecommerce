@@ -190,7 +190,8 @@ export const authApi = {
 
 // ── Admin (browser; the session is an HttpOnly cookie on this origin) ──
 
-const orgPath = (org: string) => `/admin/orgs/${encodeURIComponent(org)}`;
+/** Vendor screens: every call is scoped to one vendor. */
+const vendorPath = (vendor: string) => `/admin/vendors/${encodeURIComponent(vendor)}`;
 
 function query(params: Record<string, string | undefined>): string {
   const q = new URLSearchParams();
@@ -199,8 +200,8 @@ function query(params: Record<string, string | undefined>): string {
   return s ? `?${s}` : "";
 }
 
-const productPath = (org: string, id: string) => `${orgPath(org)}/products/${encodeURIComponent(id)}`;
-const memberPath = (org: string, user: string) => `${orgPath(org)}/members/${encodeURIComponent(user)}`;
+const productPath = (vendor: string, id: string) => `${vendorPath(vendor)}/products/${encodeURIComponent(id)}`;
+const memberPath = (vendor: string, user: string) => `${vendorPath(vendor)}/members/${encodeURIComponent(user)}`;
 const platform = "/admin/platform";
 
 export const adminApi = {
@@ -209,26 +210,25 @@ export const adminApi = {
   devSignIn: (email: string) => send<AdminMe>("POST", "/admin/dev-login", { email }),
   signOut: () => authApi.logout(),
   me: () => browserFetch<AdminMe>("/admin/me"),
-  orders: (org: string, opts: { status?: VendorOrderStatus; q?: string } = {}) =>
-    browserFetch<AdminOrderList>(`${orgPath(org)}/orders${query(opts)}`),
-  order: (org: string, id: string) =>
-    browserFetch<AdminOrderDetail>(`${orgPath(org)}/orders/${encodeURIComponent(id)}`),
-  setOrderStatus: (org: string, id: string, status: VendorOrderStatus) =>
-    send<AdminOrderDetail>("PATCH", `${orgPath(org)}/orders/${encodeURIComponent(id)}`, { status }),
-  products: (org: string, opts: { q?: string; status?: string } = {}) =>
-    browserFetch<AdminProduct[]>(`${orgPath(org)}/products${query(opts)}`),
-  product: (org: string, id: string) => browserFetch<AdminProductForm>(productPath(org, id)),
-  createProduct: (org: string, p: AdminProductInput) => send<AdminProductForm>("POST", `${orgPath(org)}/products`, p),
-  updateProduct: (org: string, id: string, p: AdminProductInput) => send<AdminProductForm>("PUT", productPath(org, id), p),
-  archiveProduct: (org: string, id: string) => send<void>("DELETE", productPath(org, id)),
-  vendors: (org: string) => browserFetch<AdminVendor[]>(`${orgPath(org)}/vendors`),
+  orders: (vendor: string, opts: { status?: VendorOrderStatus; q?: string } = {}) =>
+    browserFetch<AdminOrderList>(`${vendorPath(vendor)}/orders${query(opts)}`),
+  order: (vendor: string, id: string) =>
+    browserFetch<AdminOrderDetail>(`${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`),
+  setOrderStatus: (vendor: string, id: string, status: VendorOrderStatus) =>
+    send<AdminOrderDetail>("PATCH", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`, { status }),
+  products: (vendor: string, opts: { q?: string; status?: string } = {}) =>
+    browserFetch<AdminProduct[]>(`${vendorPath(vendor)}/products${query(opts)}`),
+  product: (vendor: string, id: string) => browserFetch<AdminProductForm>(productPath(vendor, id)),
+  createProduct: (vendor: string, p: AdminProductInput) => send<AdminProductForm>("POST", `${vendorPath(vendor)}/products`, p),
+  updateProduct: (vendor: string, id: string, p: AdminProductInput) => send<AdminProductForm>("PUT", productPath(vendor, id), p),
+  archiveProduct: (vendor: string, id: string) => send<void>("DELETE", productPath(vendor, id)),
   categories: () => browserFetch<AdminCategory[]>("/admin/categories"),
 
-  members: (org: string) => browserFetch<AdminMember[]>(`${orgPath(org)}/members`),
-  addMember: (org: string, m: { email: string; name: string; role: MemberRole }) =>
-    send<AdminMember>("POST", `${orgPath(org)}/members`, m),
-  setMemberRole: (org: string, user: string, role: MemberRole) => send<AdminMember>("PATCH", memberPath(org, user), { role }),
-  removeMember: (org: string, user: string) => send<void>("DELETE", memberPath(org, user)),
+  members: (vendor: string) => browserFetch<AdminMember[]>(`${vendorPath(vendor)}/members`),
+  addMember: (vendor: string, m: { email: string; name: string; role: MemberRole }) =>
+    send<AdminMember>("POST", `${vendorPath(vendor)}/members`, m),
+  setMemberRole: (vendor: string, user: string, role: MemberRole) => send<AdminMember>("PATCH", memberPath(vendor, user), { role }),
+  removeMember: (vendor: string, user: string) => send<void>("DELETE", memberPath(vendor, user)),
 
   platform: {
     orgs: () => browserFetch<AdminOrganization[]>(`${platform}/orgs`),

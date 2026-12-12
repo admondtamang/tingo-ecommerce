@@ -83,6 +83,18 @@ func orgID(t *testing.T, d app.Deps, slug string) uuid.UUID {
 	return id
 }
 
+func vendorID(t *testing.T, d app.Deps, slug string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := d.Pool.QueryRow(context.Background(), "SELECT id FROM vendors WHERE slug = $1", slug).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// vendorPath is the base of a vendor screen's API.
+func vendorPath(id uuid.UUID) string { return "/admin/vendors/" + id.String() }
+
 func variantStock(t *testing.T, d app.Deps, sku string) (uuid.UUID, int) {
 	t.Helper()
 	var id uuid.UUID
@@ -139,7 +151,8 @@ func TestDevLoginDisabled(t *testing.T) {
 
 func TestSignInAndScoping(t *testing.T) {
 	d, e := setup(t, true)
-	northwind, baseLoom := orgID(t, d, "northwind"), orgID(t, d, "base-loom")
+	northwind := orgID(t, d, "northwind")
+	knitlab, northline, baseLoom := vendorID(t, d, "knitlab"), vendorID(t, d, "northline"), vendorID(t, d, "base-loom")
 
 	anon := &client{t: t, e: e}
 	expect(t, anon.do(http.MethodGet, "/admin/me", nil), http.StatusUnauthorized)
@@ -156,29 +169,50 @@ func TestSignInAndScoping(t *testing.T) {
 	type me struct {
 		IsSuperAdmin bool `json:"is_super_admin"`
 		Orgs         []struct {
-			ID   uuid.UUID `json:"id"`
-			Role string    `json:"role"`
+			ID      uuid.UUID `json:"id"`
+			Role    string    `json:"role"`
+			Vendors []struct {
+				ID   uuid.UUID `json:"id"`
+				Slug string    `json:"slug"`
+			} `json:"vendors"`
 		} `json:"orgs"`
 	}
 
 	owner := &client{t: t, e: e}
 	expect(t, owner.do(http.MethodPost, "/admin/dev-login", map[string]string{"email": "owner@knitlab.co"}), http.StatusOK)
 	m := decode[me](t, owner.do(http.MethodGet, "/admin/me", nil))
-	if m.IsSuperAdmin || len(m.Orgs) != 1 || m.Orgs[0].ID != northwind || m.Orgs[0].Role != "owner" {
+	// The switcher lists both vendors of the owner's one organization.
+	if m.IsSuperAdmin || len(m.Orgs) != 1 || m.Orgs[0].ID != northwind || m.Orgs[0].Role != "owner" ||
+		len(m.Orgs[0].Vendors) != 2 || m.Orgs[0].Vendors[0].Slug != "knitlab" || m.Orgs[0].Vendors[1].Slug != "northline" {
 		t.Fatalf("owner me = %+v", m)
 	}
-	expect(t, owner.do(http.MethodGet, "/admin/orgs/"+northwind.String()+"/products", nil), http.StatusOK)
-	// Another org's data is invisible, not forbidden.
-	expect(t, owner.do(http.MethodGet, "/admin/orgs/"+baseLoom.String()+"/products", nil), http.StatusNotFound)
-	expect(t, owner.do(http.MethodGet, "/admin/orgs/not-a-uuid/orders", nil), http.StatusNotFound)
+	v := decode[struct {
+		Slug    string `json:"slug"`
+		OrgName string `json:"org_name"`
+		Role    string `json:"role"`
+	}](t, owner.do(http.MethodGet, vendorPath(knitlab), nil))
+	if v.Slug != "knitlab" || v.OrgName != "Northwind Collective" || v.Role != "owner" {
+		t.Fatalf("vendor = %+v", v)
+	}
+	expect(t, owner.do(http.MethodGet, vendorPath(northline)+"/products", nil), http.StatusOK)
+	// Another org's vendor is invisible, not forbidden.
+	expect(t, owner.do(http.MethodGet, vendorPath(baseLoom), nil), http.StatusNotFound)
+	expect(t, owner.do(http.MethodGet, vendorPath(baseLoom)+"/products", nil), http.StatusNotFound)
+	expect(t, owner.do(http.MethodGet, "/admin/vendors/not-a-uuid/orders", nil), http.StatusNotFound)
+	expect(t, owner.do(http.MethodGet, vendorPath(uuid.New())+"/orders", nil), http.StatusNotFound)
 
-	products := decode[[]struct {
-		VendorName string `json:"vendor_name"`
-	}](t,
-		owner.do(http.MethodGet, "/admin/orgs/"+northwind.String()+"/products", nil))
-	for _, p := range products {
-		if p.VendorName == "Base Loom Co." {
-			t.Fatalf("owner sees another org's product: %+v", p)
+	// Each vendor screen lists only that vendor's products.
+	for _, id := range []uuid.UUID{knitlab, northline} {
+		products := decode[[]struct {
+			VendorID uuid.UUID `json:"vendor_id"`
+		}](t, owner.do(http.MethodGet, vendorPath(id)+"/products", nil))
+		if len(products) == 0 {
+			t.Fatalf("vendor %s has no products", id)
+		}
+		for _, p := range products {
+			if p.VendorID != id {
+				t.Fatalf("vendor %s lists another vendor's product: %+v", id, p)
+			}
 		}
 	}
 
@@ -187,7 +221,7 @@ func TestSignInAndScoping(t *testing.T) {
 	if m := decode[me](t, super.do(http.MethodGet, "/admin/me", nil)); !m.IsSuperAdmin || len(m.Orgs) != 2 {
 		t.Fatalf("super me = %+v", m)
 	}
-	expect(t, super.do(http.MethodGet, "/admin/orgs/"+baseLoom.String()+"/products", nil), http.StatusOK)
+	expect(t, super.do(http.MethodGet, vendorPath(baseLoom)+"/products", nil), http.StatusOK)
 
 	expect(t, owner.do(http.MethodPost, "/auth/logout", nil), http.StatusNoContent)
 	expect(t, owner.do(http.MethodGet, "/admin/me", nil), http.StatusUnauthorized)
@@ -195,7 +229,7 @@ func TestSignInAndScoping(t *testing.T) {
 
 func TestOrderLifecycleAndRestock(t *testing.T) {
 	d, e := setup(t, true)
-	northwind, baseLoom := orgID(t, d, "northwind"), orgID(t, d, "base-loom")
+	knitlab, northline, baseLoom := vendorID(t, d, "knitlab"), vendorID(t, d, "northline"), vendorID(t, d, "base-loom")
 	crewM, before := variantStock(t, d, "TG-CR-FT-OAT-M") // KnitLab (Northwind), stock 1
 	number := placeOrder(t, e, crewM, 1)
 	if _, n := variantStock(t, d, "TG-CR-FT-OAT-M"); n != before-1 {
@@ -204,7 +238,7 @@ func TestOrderLifecycleAndRestock(t *testing.T) {
 
 	owner := &client{t: t, e: e}
 	expect(t, owner.do(http.MethodPost, "/admin/dev-login", map[string]string{"email": "owner@knitlab.co"}), http.StatusOK)
-	base := "/admin/orgs/" + northwind.String() + "/orders"
+	base := vendorPath(knitlab) + "/orders"
 
 	list := decode[orderList](t, owner.do(http.MethodGet, base, nil))
 	if len(list.Orders) != 1 || list.Orders[0].Number != number || list.Orders[0].ItemCount != 1 ||
@@ -226,10 +260,16 @@ func TestOrderLifecycleAndRestock(t *testing.T) {
 		t.Fatalf("detail = %+v", det)
 	}
 
-	// The super admin opening the wrong org cannot reach it either.
+	// The order lives under its own vendor only: not under the org's other
+	// vendor, and not under another org's vendor even for the super admin.
+	expect(t, owner.do(http.MethodGet, vendorPath(northline)+"/orders/"+id, nil), http.StatusNotFound)
+	expect(t, owner.do(http.MethodPatch, vendorPath(northline)+"/orders/"+id, map[string]string{"status": "cancelled"}), http.StatusNotFound)
+	if l := decode[orderList](t, owner.do(http.MethodGet, vendorPath(northline)+"/orders", nil)); len(l.Orders) != 0 || l.Counts["all"] != 0 {
+		t.Fatalf("other vendor's list = %+v", l)
+	}
 	super := &client{t: t, e: e}
 	expect(t, super.do(http.MethodPost, "/admin/dev-login", map[string]string{"email": "admin@tingo.store"}), http.StatusOK)
-	expect(t, super.do(http.MethodGet, "/admin/orgs/"+baseLoom.String()+"/orders/"+id, nil), http.StatusNotFound)
+	expect(t, super.do(http.MethodGet, vendorPath(baseLoom)+"/orders/"+id, nil), http.StatusNotFound)
 
 	// pending → collected skips a step.
 	expect(t, owner.do(http.MethodPatch, base+"/"+id, map[string]string{"status": "collected"}), http.StatusConflict)
@@ -258,13 +298,13 @@ func TestOrderLifecycleAndRestock(t *testing.T) {
 
 func TestConcurrentCancelRestocksOnce(t *testing.T) {
 	d, e := setup(t, true)
-	northwind := orgID(t, d, "northwind")
+	knitlab := vendorID(t, d, "knitlab")
 	hoodie, before := variantStock(t, d, "TG-HD-420-CBL-M")
 	placeOrder(t, e, hoodie, 2)
 
 	owner := &client{t: t, e: e}
 	expect(t, owner.do(http.MethodPost, "/admin/dev-login", map[string]string{"email": "owner@knitlab.co"}), http.StatusOK)
-	base := "/admin/orgs/" + northwind.String() + "/orders"
+	base := vendorPath(knitlab) + "/orders"
 	id := decode[orderList](t, owner.do(http.MethodGet, base, nil)).Orders[0].ID.String()
 
 	const n = 10

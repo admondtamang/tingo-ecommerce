@@ -140,7 +140,7 @@ function EditButton({ label, onClick }: { label: string; onClick: () => void }) 
 
 export function OrgsView() {
   const router = useRouter();
-  const { selectOrg } = useAdmin();
+  const { me, selectVendor } = useAdmin();
   const list = useList(adminApi.platform.orgs);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -196,7 +196,10 @@ export function OrgsView() {
               </tr>
             }
           >
-            {list.rows.map((o: AdminOrganization) => (
+            {list.rows.map((o: AdminOrganization) => {
+              // Members live on the vendor screens: open the org's first vendor.
+              const firstVendor = me.orgs.find((m) => m.id === o.id)?.vendors[0];
+              return (
               <tr key={o.id} className="border-t border-outline-variant">
                 <td className={td}>
                   <span className="font-semibold">{o.name}</span>
@@ -208,8 +211,11 @@ export function OrgsView() {
                   <button
                     type="button"
                     className={cls.btnSecondary}
+                    disabled={!firstVendor}
+                    title={firstVendor ? undefined : "Add a vendor first"}
                     onClick={() => {
-                      selectOrg(o.id);
+                      if (!firstVendor) return;
+                      selectVendor(firstVendor.id);
                       router.push("/admin/members");
                     }}
                   >
@@ -218,7 +224,8 @@ export function OrgsView() {
                   </button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </Table>
         )}
       </div>

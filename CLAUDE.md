@@ -18,8 +18,9 @@ Read `docs/PLAN.md` first: it is the checklist of what is done and what is next.
   restocks its items, inside a transaction that first locks the vendor order row (so it restocks once). Admin stock edits
   apply a delta (`AdjustVariantStock ... WHERE stock + delta >= 0`), never an absolute value.
 - Emails go through the `outbox` table, written in the same transaction as the order. Send only to addresses that are set.
-- Admin queries are always scoped to the caller's vendor/org. Admin routes live under `/admin/orgs/:org/...`;
-  `requireOrg` checks access, and an org the caller cannot see answers 404.
+- Admin queries are always scoped to one vendor. Vendor screens live under `/admin/vendors/:vendor/...`;
+  `requireVendor` checks access (members of the vendor's org), and a vendor the caller cannot see answers 404.
+  Queries there filter by `vendor_id`, never by org alone; products are always created for the vendor in the path.
 - Auth is built in (`backend/internal/auth`): argon2id passwords, sessions in Postgres (cookie `tingo_session`, only the
   token's SHA-256 stored). Use `auth.RequireUser` / `auth.CurrentUser`; never trust user ids from the request body.
 - Unsafe requests must come from `STORE_URL`/`CORS_ORIGIN` (Origin check in `server.sameOrigin`); keep it when adding routes.

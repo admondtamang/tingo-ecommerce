@@ -8,7 +8,7 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote, money } from "@/lib/format";
 import type { AdminProduct } from "@/lib/types";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useOrg, useOnUnauthorized } from "./admin-shell";
+import { AdminHeader, useVendor, useOnUnauthorized } from "./admin-shell";
 
 const productStatus = {
   active: "bg-success-container text-on-success-container",
@@ -17,7 +17,7 @@ const productStatus = {
 } as const;
 
 export function ProductsView() {
-  const org = useOrg();
+  const vendor = useVendor();
   const onUnauthorized = useOnUnauthorized();
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
@@ -32,7 +32,7 @@ export function ProductsView() {
   useEffect(() => {
     let alive = true;
     adminApi
-      .products(org.id, { q: q || undefined })
+      .products(vendor.id, { q: q || undefined })
       .then((r) => {
         if (!alive) return;
         setRows(r);
@@ -42,7 +42,7 @@ export function ProductsView() {
     return () => {
       alive = false;
     };
-  }, [org.id, q, onUnauthorized]);
+  }, [vendor.id, q, onUnauthorized]);
 
   return (
     <>

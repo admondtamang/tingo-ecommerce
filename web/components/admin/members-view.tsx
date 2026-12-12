@@ -6,10 +6,10 @@ import { adminApi, errorMessage } from "@/lib/api";
 import type { AdminMember, MemberRole } from "@/lib/types";
 import { SelectField, TextField, apiFailure, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useAdmin, useCanManageMembers, useOnUnauthorized, useOrg } from "./admin-shell";
+import { AdminHeader, useAdmin, useCanManageMembers, useOnUnauthorized, useVendor } from "./admin-shell";
 
 export function MembersView() {
-  const org = useOrg();
+  const vendor = useVendor();
   const { me } = useAdmin();
   const canManage = useCanManageMembers();
   const onUnauthorized = useOnUnauthorized();
@@ -20,11 +20,11 @@ export function MembersView() {
 
   const load = useCallback(async () => {
     try {
-      setRows(await adminApi.members(org.id));
+      setRows(await adminApi.members(vendor.id));
     } catch (err) {
       if (!onUnauthorized(err)) setFailure(errorMessage(err));
     }
-  }, [org.id, onUnauthorized]);
+  }, [vendor.id, onUnauthorized]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data on mount
@@ -32,13 +32,13 @@ export function MembersView() {
   }, [load]);
 
   async function change(m: AdminMember, role: MemberRole | null) {
-    if (role === null && !window.confirm(`Remove ${m.email} from ${org.name}?`)) return;
+    if (role === null && !window.confirm(`Remove ${m.email} from ${vendor.org_name}?`)) return;
     setBusy(m.user_id);
     setFailure(null);
     setNotice(null);
     try {
-      if (role) await adminApi.setMemberRole(org.id, m.user_id, role);
-      else await adminApi.removeMember(org.id, m.user_id);
+      if (role) await adminApi.setMemberRole(vendor.id, m.user_id, role);
+      else await adminApi.removeMember(vendor.id, m.user_id);
       await load();
     } catch (err) {
       if (!onUnauthorized(err)) setFailure(errorMessage(err));
@@ -53,7 +53,7 @@ export function MembersView() {
       <div className="p-4 md:p-8 flex flex-col gap-6 max-w-[960px]">
         {canManage && (
           <AddMember
-            orgId={org.id}
+            vendorId={vendor.id}
             onAdded={async (m) => {
               setNotice(`Invitation sent to ${m.email}.`);
               await load();
@@ -123,7 +123,7 @@ export function MembersView() {
   );
 }
 
-function AddMember({ orgId, onAdded }: { orgId: string; onAdded: (m: AdminMember) => Promise<void> }) {
+function AddMember({ vendorId, onAdded }: { vendorId: string; onAdded: (m: AdminMember) => Promise<void> }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<MemberRole>("staff");
@@ -137,7 +137,7 @@ function AddMember({ orgId, onAdded }: { orgId: string; onAdded: (m: AdminMember
     setFailure(null);
     setErrors({});
     try {
-      const m = await adminApi.addMember(orgId, { email: email.trim(), name: name.trim(), role });
+      const m = await adminApi.addMember(vendorId, { email: email.trim(), name: name.trim(), role });
       setEmail("");
       setName("");
       await onAdded(m);
