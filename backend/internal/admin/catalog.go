@@ -32,6 +32,8 @@ const (
 	maxVariants   = 20
 	maxStock      = 100_000
 	maxPriceCents = 100_000_000 // $1,000,000
+	maxWeightG    = 1_000_000   // 1,000 kg
+	maxDimMM      = 5_000       // 5 m
 )
 
 var skuPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -60,6 +62,55 @@ type ProductForm struct {
 	CategoryIDs    []uuid.UUID   `json:"category_ids"`
 	Variants       []VariantForm `json:"variants"`
 	UpdatedAt      time.Time     `json:"updated_at"`
+	Shipping
+}
+
+// Shipping is the optional shipping section of the product form, stored in
+// grams and millimetres. The units only remember what the vendor typed in.
+type Shipping struct {
+	WeightG      *int32 `json:"weight_g"`
+	LengthMM     *int32 `json:"length_mm"`
+	WidthMM      *int32 `json:"width_mm"`
+	HeightMM     *int32 `json:"height_mm"`
+	WeightUnit   string `json:"weight_unit"` // oz | kg
+	DimUnit      string `json:"dim_unit"`    // mm | cm
+	FreeShipping bool   `json:"free_shipping"`
+}
+
+func (s *Shipping) validate(f map[string]string) {
+	if s.WeightUnit == "" {
+		s.WeightUnit = "oz"
+	}
+	if s.DimUnit == "" {
+		s.DimUnit = "mm"
+	}
+	if s.WeightUnit != "oz" && s.WeightUnit != "kg" {
+		f["weight_unit"] = "Choose oz or kg."
+	}
+	if s.DimUnit != "mm" && s.DimUnit != "cm" {
+		f["dim_unit"] = "Choose mm or cm."
+	}
+	if s.WeightG != nil && (*s.WeightG <= 0 || *s.WeightG > maxWeightG) {
+		f["weight_g"] = "Enter a weight above 0 and up to 1,000 kg."
+	}
+	dims := map[string]*int32{"length_mm": s.LengthMM, "width_mm": s.WidthMM, "height_mm": s.HeightMM}
+	set := 0
+	for k, v := range dims {
+		if v == nil {
+			continue
+		}
+		set++
+		if *v <= 0 || *v > maxDimMM {
+			f[k] = "Enter a size above 0 and up to 5 m."
+		}
+	}
+	if set != 0 && set != 3 {
+		for k, v := range dims {
+			if v == nil {
+				f[k] = "Enter length, width and height, or leave all three empty."
+			}
+		}
+	}
 }
 
 type variantInput struct {
@@ -84,6 +135,7 @@ type productInput struct {
 	Variants       []variantInput `json:"variants"`
 	// UpdatedAt (updates only) is the product's updated_at when the form was loaded.
 	UpdatedAt *time.Time `json:"updated_at"`
+	Shipping
 }
 
 func (in *productInput) normalize() {
@@ -176,6 +228,7 @@ func (in *productInput) validate() map[string]string {
 			f[key("stock")] = fmt.Sprintf("Enter 0–%d.", maxStock)
 		}
 	}
+	in.Shipping.validate(f)
 	return f
 }
 
@@ -210,6 +263,10 @@ func loadProductForm(ctx context.Context, q *db.Queries, p db.Product) (ProductF
 		ID: p.ID, Slug: p.Slug, VendorID: p.VendorID, Title: p.Title, Summary: p.Summary,
 		Description: p.Description, Color: p.Color, ImageURL: p.ImageUrl, Status: p.Status,
 		PriceCents: p.PriceCents, CompareAtCents: p.CompareAtCents, UpdatedAt: p.UpdatedAt,
+		Shipping: Shipping{
+			WeightG: p.WeightG, LengthMM: p.LengthMm, WidthMM: p.WidthMm, HeightMM: p.HeightMm,
+			WeightUnit: p.WeightUnit, DimUnit: p.DimUnit, FreeShipping: p.FreeShipping,
+		},
 		CategoryIDs: make([]uuid.UUID, 0, len(cats)), Variants: make([]VariantForm, 0, len(vs)),
 	}
 	for _, c := range cats {
@@ -353,6 +410,8 @@ func (h *handler) createProduct(c echo.Context) error {
 		VendorID: vendorID, Title: in.Title, Slug: slug, Summary: in.Summary, Description: in.Description,
 		Color: in.Color, ImageUrl: in.ImageURL, Status: in.Status, CodEligible: true,
 		PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents, Attributes: []byte("{}"),
+		WeightG: in.WeightG, LengthMm: in.LengthMM, WidthMm: in.WidthMM, HeightMm: in.HeightMM,
+		WeightUnit: in.WeightUnit, DimUnit: in.DimUnit, FreeShipping: in.FreeShipping,
 	})
 	if err != nil {
 		return fmt.Errorf("create product: %w", err)
@@ -427,6 +486,8 @@ func (h *handler) updateProduct(c echo.Context) error {
 		Title: in.Title, Summary: in.Summary, Description: in.Description,
 		Color: in.Color, ImageUrl: in.ImageURL, Status: in.Status,
 		PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents,
+		WeightG: in.WeightG, LengthMm: in.LengthMM, WidthMm: in.WidthMM, HeightMm: in.HeightMM,
+		WeightUnit: in.WeightUnit, DimUnit: in.DimUnit, FreeShipping: in.FreeShipping,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errProductChanged()

@@ -100,8 +100,11 @@ SELECT * FROM products WHERE id = @id AND vendor_id = @vendor_id;
 
 -- name: CreateProduct :one
 INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status,
-                      cod_eligible, price_cents, compare_at_cents, attributes)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                      cod_eligible, price_cents, compare_at_cents, attributes,
+                      weight_g, length_mm, width_mm, height_mm, weight_unit, dim_unit, free_shipping)
+VALUES (@vendor_id, @title, @slug, @summary, @description, @color, @image_url, @status,
+        @cod_eligible, @price_cents, @compare_at_cents, @attributes,
+        @weight_g, @length_mm, @width_mm, @height_mm, @weight_unit, @dim_unit, @free_shipping)
 RETURNING *;
 
 -- name: UpdateProduct :one
@@ -109,6 +112,8 @@ RETURNING *;
 UPDATE products SET
     title = @title, summary = @summary, description = @description, color = @color,
     image_url = @image_url, status = @status, price_cents = @price_cents, compare_at_cents = @compare_at_cents,
+    weight_g = @weight_g, length_mm = @length_mm, width_mm = @width_mm, height_mm = @height_mm,
+    weight_unit = @weight_unit, dim_unit = @dim_unit, free_shipping = @free_shipping,
     updated_at = now()
 WHERE id = @id AND updated_at = @expected_updated_at
 RETURNING *;

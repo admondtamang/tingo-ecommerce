@@ -148,9 +148,12 @@ func (q *Queries) CountPlatformProducts(ctx context.Context, arg CountPlatformPr
 
 const createProduct = `-- name: CreateProduct :one
 INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status,
-                      cod_eligible, price_cents, compare_at_cents, attributes)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at
+                      cod_eligible, price_cents, compare_at_cents, attributes,
+                      weight_g, length_mm, width_mm, height_mm, weight_unit, dim_unit, free_shipping)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12,
+        $13, $14, $15, $16, $17, $18, $19)
+RETURNING id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at, weight_g, length_mm, width_mm, height_mm, weight_unit, dim_unit, free_shipping
 `
 
 type CreateProductParams struct {
@@ -166,6 +169,13 @@ type CreateProductParams struct {
 	PriceCents     int64           `json:"price_cents"`
 	CompareAtCents *int64          `json:"compare_at_cents"`
 	Attributes     json.RawMessage `json:"attributes"`
+	WeightG        *int32          `json:"weight_g"`
+	LengthMm       *int32          `json:"length_mm"`
+	WidthMm        *int32          `json:"width_mm"`
+	HeightMm       *int32          `json:"height_mm"`
+	WeightUnit     string          `json:"weight_unit"`
+	DimUnit        string          `json:"dim_unit"`
+	FreeShipping   bool            `json:"free_shipping"`
 }
 
 func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (Product, error) {
@@ -182,6 +192,13 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (P
 		arg.PriceCents,
 		arg.CompareAtCents,
 		arg.Attributes,
+		arg.WeightG,
+		arg.LengthMm,
+		arg.WidthMm,
+		arg.HeightMm,
+		arg.WeightUnit,
+		arg.DimUnit,
+		arg.FreeShipping,
 	)
 	var i Product
 	err := row.Scan(
@@ -200,6 +217,13 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (P
 		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WeightG,
+		&i.LengthMm,
+		&i.WidthMm,
+		&i.HeightMm,
+		&i.WeightUnit,
+		&i.DimUnit,
+		&i.FreeShipping,
 	)
 	return i, err
 }
@@ -219,7 +243,7 @@ func (q *Queries) DeleteVariantsExcept(ctx context.Context, arg DeleteVariantsEx
 }
 
 const getProductForVendor = `-- name: GetProductForVendor :one
-SELECT id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at FROM products WHERE id = $1 AND vendor_id = $2
+SELECT id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at, weight_g, length_mm, width_mm, height_mm, weight_unit, dim_unit, free_shipping FROM products WHERE id = $1 AND vendor_id = $2
 `
 
 type GetProductForVendorParams struct {
@@ -246,12 +270,19 @@ func (q *Queries) GetProductForVendor(ctx context.Context, arg GetProductForVend
 		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WeightG,
+		&i.LengthMm,
+		&i.WidthMm,
+		&i.HeightMm,
+		&i.WeightUnit,
+		&i.DimUnit,
+		&i.FreeShipping,
 	)
 	return i, err
 }
 
 const getStoreProductBySlug = `-- name: GetStoreProductBySlug :one
-SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at, v.name AS vendor_name, v.slug AS vendor_slug
+SELECT p.id, p.vendor_id, p.title, p.slug, p.summary, p.description, p.color, p.image_url, p.status, p.cod_eligible, p.price_cents, p.compare_at_cents, p.attributes, p.created_at, p.updated_at, p.weight_g, p.length_mm, p.width_mm, p.height_mm, p.weight_unit, p.dim_unit, p.free_shipping, v.name AS vendor_name, v.slug AS vendor_slug
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.slug = $1 AND p.status = 'active' AND v.active
@@ -273,6 +304,13 @@ type GetStoreProductBySlugRow struct {
 	Attributes     json.RawMessage `json:"attributes"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
+	WeightG        *int32          `json:"weight_g"`
+	LengthMm       *int32          `json:"length_mm"`
+	WidthMm        *int32          `json:"width_mm"`
+	HeightMm       *int32          `json:"height_mm"`
+	WeightUnit     string          `json:"weight_unit"`
+	DimUnit        string          `json:"dim_unit"`
+	FreeShipping   bool            `json:"free_shipping"`
 	VendorName     string          `json:"vendor_name"`
 	VendorSlug     string          `json:"vendor_slug"`
 }
@@ -296,6 +334,13 @@ func (q *Queries) GetStoreProductBySlug(ctx context.Context, slug string) (GetSt
 		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WeightG,
+		&i.LengthMm,
+		&i.WidthMm,
+		&i.HeightMm,
+		&i.WeightUnit,
+		&i.DimUnit,
+		&i.FreeShipping,
 		&i.VendorName,
 		&i.VendorSlug,
 	)
@@ -786,7 +831,7 @@ func (q *Queries) ListVariantsByProduct(ctx context.Context, productID uuid.UUID
 }
 
 const lockProductForVendor = `-- name: LockProductForVendor :one
-SELECT id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at FROM products WHERE id = $1 AND vendor_id = $2
+SELECT id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at, weight_g, length_mm, width_mm, height_mm, weight_unit, dim_unit, free_shipping FROM products WHERE id = $1 AND vendor_id = $2
 FOR UPDATE
 `
 
@@ -814,6 +859,13 @@ func (q *Queries) LockProductForVendor(ctx context.Context, arg LockProductForVe
 		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WeightG,
+		&i.LengthMm,
+		&i.WidthMm,
+		&i.HeightMm,
+		&i.WeightUnit,
+		&i.DimUnit,
+		&i.FreeShipping,
 	)
 	return i, err
 }
@@ -833,9 +885,11 @@ const updateProduct = `-- name: UpdateProduct :one
 UPDATE products SET
     title = $1, summary = $2, description = $3, color = $4,
     image_url = $5, status = $6, price_cents = $7, compare_at_cents = $8,
+    weight_g = $9, length_mm = $10, width_mm = $11, height_mm = $12,
+    weight_unit = $13, dim_unit = $14, free_shipping = $15,
     updated_at = now()
-WHERE id = $9 AND updated_at = $10
-RETURNING id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at
+WHERE id = $16 AND updated_at = $17
+RETURNING id, vendor_id, title, slug, summary, description, color, image_url, status, cod_eligible, price_cents, compare_at_cents, attributes, created_at, updated_at, weight_g, length_mm, width_mm, height_mm, weight_unit, dim_unit, free_shipping
 `
 
 type UpdateProductParams struct {
@@ -847,6 +901,13 @@ type UpdateProductParams struct {
 	Status            string    `json:"status"`
 	PriceCents        int64     `json:"price_cents"`
 	CompareAtCents    *int64    `json:"compare_at_cents"`
+	WeightG           *int32    `json:"weight_g"`
+	LengthMm          *int32    `json:"length_mm"`
+	WidthMm           *int32    `json:"width_mm"`
+	HeightMm          *int32    `json:"height_mm"`
+	WeightUnit        string    `json:"weight_unit"`
+	DimUnit           string    `json:"dim_unit"`
+	FreeShipping      bool      `json:"free_shipping"`
 	ID                uuid.UUID `json:"id"`
 	ExpectedUpdatedAt time.Time `json:"expected_updated_at"`
 }
@@ -862,6 +923,13 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (P
 		arg.Status,
 		arg.PriceCents,
 		arg.CompareAtCents,
+		arg.WeightG,
+		arg.LengthMm,
+		arg.WidthMm,
+		arg.HeightMm,
+		arg.WeightUnit,
+		arg.DimUnit,
+		arg.FreeShipping,
 		arg.ID,
 		arg.ExpectedUpdatedAt,
 	)
@@ -882,6 +950,13 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (P
 		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WeightG,
+		&i.LengthMm,
+		&i.WidthMm,
+		&i.HeightMm,
+		&i.WeightUnit,
+		&i.DimUnit,
+		&i.FreeShipping,
 	)
 	return i, err
 }

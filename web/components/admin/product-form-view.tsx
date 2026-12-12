@@ -8,7 +8,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Archive, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import { isRemote } from "@/lib/format";
-import type { AdminCategory, AdminProductForm, AdminProductInput, ProductStatus } from "@/lib/types";
+import type { AdminCategory, AdminProductForm, AdminProductInput, DimUnit, ProductStatus, WeightUnit } from "@/lib/types";
+import { dimToInput, parseDim, parseWeight, weightToInput } from "@/lib/units";
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
 import { AdminHeader, useOnUnauthorized, useVendor, useVendorLinks } from "./admin-shell";
@@ -34,6 +35,13 @@ interface Draft {
   compare_at: string;
   category_ids: string[];
   sizes: SizeRow[];
+  weight: string;
+  weight_unit: WeightUnit;
+  length: string;
+  width: string;
+  height: string;
+  dim_unit: DimUnit;
+  free_shipping: boolean;
 }
 
 let rowSeq = 0;
@@ -51,6 +59,13 @@ function toDraft(p: AdminProductForm): Draft {
     compare_at: centsToInput(p.compare_at_cents),
     category_ids: p.category_ids,
     sizes: p.variants.map((v) => newRow({ size: v.size, sku: v.sku, stock: String(v.stock), was: v.stock })),
+    weight: weightToInput(p.weight_g, p.weight_unit),
+    weight_unit: p.weight_unit,
+    length: dimToInput(p.length_mm, p.dim_unit),
+    width: dimToInput(p.width_mm, p.dim_unit),
+    height: dimToInput(p.height_mm, p.dim_unit),
+    dim_unit: p.dim_unit,
+    free_shipping: p.free_shipping,
   };
 }
 
@@ -65,6 +80,13 @@ const emptyDraft = (): Draft => ({
   compare_at: "",
   category_ids: [],
   sizes: [newRow()],
+  weight: "",
+  weight_unit: "oz",
+  length: "",
+  width: "",
+  height: "",
+  dim_unit: "mm",
+  free_shipping: false,
 });
 
 /** Client-side checks for what the browser can tell; the server re-checks everything. */
@@ -79,6 +101,10 @@ function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; err
     if (!/^\d+$/.test(r.stock.trim())) errors[`variants.${i}.stock`] = "Enter a whole number.";
     return { size: r.size.trim(), sku: r.sku.trim(), stock, ...(r.was !== undefined ? { stock_was: r.was } : {}) };
   });
+  const weight = parseWeight(d.weight, d.weight_unit);
+  if (Number.isNaN(weight)) errors.weight_g = "Enter a number above 0, or leave empty.";
+  const dims = { length_mm: parseDim(d.length, d.dim_unit), width_mm: parseDim(d.width, d.dim_unit), height_mm: parseDim(d.height, d.dim_unit) };
+  for (const [k, v] of Object.entries(dims)) if (Number.isNaN(v)) errors[k] = "Enter a number above 0, or leave empty.";
   if (Object.keys(errors).length) return { errors };
   return {
     errors,
@@ -93,6 +119,11 @@ function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; err
       compare_at_cents: compare,
       category_ids: d.category_ids,
       variants,
+      weight_g: weight,
+      ...dims,
+      weight_unit: d.weight_unit,
+      dim_unit: d.dim_unit,
+      free_shipping: d.free_shipping,
       ...(updatedAt ? { updated_at: updatedAt } : {}),
     },
   };
@@ -287,6 +318,39 @@ export function ProductFormView({ productId }: { productId?: string }) {
                 </fieldset>
               ))}
             </div>
+          </section>
+
+          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`} aria-labelledby="shipping-h">
+            <div>
+              <h2 id="shipping-h" className="text-title-lg font-semibold">
+                Shipping <span className="font-normal text-on-surface-variant text-body-md">(optional)</span>
+              </h2>
+              <p className="font-body text-body-sm text-on-surface-variant">
+                Used for UPS rates. Without weight or size, the product ships as the standard package.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 font-body text-body-md">
+              <input type="checkbox" className="size-5 accent-primary" checked={draft.free_shipping}
+                onChange={(e) => set("free_shipping")(e.target.checked)} />
+              Free shipping
+            </label>
+            <div className="grid grid-cols-[1fr_110px] gap-3 items-start max-w-sm">
+              <TextField id="weight" label="Weight" inputMode="decimal" value={draft.weight} onChange={set("weight")} error={err("weight_g")} />
+              <SelectField id="weight_unit" label="Unit" value={draft.weight_unit} onChange={(v) => set("weight_unit")(v as WeightUnit)} error={err("weight_unit")}>
+                <option value="oz">oz</option>
+                <option value="kg">kg</option>
+              </SelectField>
+            </div>
+            <fieldset className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_110px] gap-3 items-start">
+              <legend className="sr-only">Package size</legend>
+              <TextField id="length" label="Length" inputMode="decimal" value={draft.length} onChange={set("length")} error={err("length_mm")} />
+              <TextField id="width" label="Width" inputMode="decimal" value={draft.width} onChange={set("width")} error={err("width_mm")} />
+              <TextField id="height" label="Height" inputMode="decimal" value={draft.height} onChange={set("height")} error={err("height_mm")} />
+              <SelectField id="dim_unit" label="Unit" value={draft.dim_unit} onChange={(v) => set("dim_unit")(v as DimUnit)} error={err("dim_unit")}>
+                <option value="mm">mm</option>
+                <option value="cm">cm</option>
+              </SelectField>
+            </fieldset>
           </section>
 
           <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-3`}>

@@ -177,6 +177,13 @@ type Product struct {
 	Attributes     json.RawMessage `json:"attributes"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
+	WeightG        *int32          `json:"weight_g"`
+	LengthMm       *int32          `json:"length_mm"`
+	WidthMm        *int32          `json:"width_mm"`
+	HeightMm       *int32          `json:"height_mm"`
+	WeightUnit     string          `json:"weight_unit"`
+	DimUnit        string          `json:"dim_unit"`
+	FreeShipping   bool            `json:"free_shipping"`
 }
 
 type ProductCategory struct {

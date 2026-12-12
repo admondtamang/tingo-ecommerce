@@ -567,7 +567,24 @@ export interface AdminVariantForm {
 }
 
 /** A product as the edit form loads it. */
-export interface AdminProductForm {
+export type WeightUnit = "oz" | "kg";
+export type DimUnit = "mm" | "cm";
+
+/**
+ * Optional shipping details of a product. Stored in grams and millimetres; the units only remember what the vendor
+ * typed. A product without weight or size ships as the platform's standard package.
+ */
+export interface ProductShipping {
+  weight_g: number | null;
+  length_mm: number | null;
+  width_mm: number | null;
+  height_mm: number | null;
+  weight_unit: WeightUnit;
+  dim_unit: DimUnit;
+  free_shipping: boolean;
+}
+
+export interface AdminProductForm extends ProductShipping {
   id: string;
   slug: string;
   vendor_id: string;
@@ -586,7 +603,7 @@ export interface AdminProductForm {
 }
 
 /** Always saved for the vendor in the path. */
-export interface AdminProductInput {
+export interface AdminProductInput extends ProductShipping {
   title: string;
   summary: string;
   description: string;
