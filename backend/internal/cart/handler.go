@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,17 +25,19 @@ import (
 const (
 	maxLineQuantity = 99
 	maxNoteLength   = 500
+	maxNameLength   = 120
 )
 
 type handler struct {
 	pool *pgxpool.Pool
 	q    *db.Queries
+	ups  shipping.Rater // nil when UPS is not configured
 	now  func() time.Time
 }
 
-// Register mounts the cart routes under /store.
-func Register(g *echo.Group, d app.Deps) {
-	h := &handler{pool: d.Pool, q: d.Q, now: time.Now}
+// Register mounts the cart routes under /store. ups is nil when UPS is off.
+func Register(g *echo.Group, d app.Deps, ups shipping.Rater) {
+	h := &handler{pool: d.Pool, q: d.Q, ups: ups, now: time.Now}
 	g.GET("/cart", h.get)
 	g.POST("/cart/items", h.addItem)
 	g.PATCH("/cart/items/:id", h.updateItem)
@@ -40,6 +45,7 @@ func Register(g *echo.Group, d app.Deps) {
 	g.POST("/cart/coupon", h.applyCoupon)
 	g.DELETE("/cart/coupon", h.removeCoupon)
 	g.PATCH("/cart/customer", h.updateCustomer)
+	g.PUT("/cart/shipping", h.setShipping)
 }
 
 // ── Requests ───────────────────────────────────────────────────────
@@ -57,12 +63,23 @@ type couponRequest struct {
 	Code string `json:"code"`
 }
 
+// customerRequest: omitted fields are kept. billing: absent keeps it, null
+// means "same as shipping", an object sets it.
 type customerRequest struct {
-	Email   *string  `json:"email"`
-	Phone   *string  `json:"phone"`
-	Name    *string  `json:"name"`
-	Address *Address `json:"address"`
-	Note    *string  `json:"note"`
+	Email       *string          `json:"email"`
+	Phone       *string          `json:"phone"`
+	Name        *string          `json:"name"`
+	Address     *address.Address `json:"address"`
+	Billing     json.RawMessage  `json:"billing"`
+	SaveAddress *bool            `json:"save_address"`
+	Note        *string          `json:"note"`
+
+	billing    *Billing
+	setBilling bool
+}
+
+type shippingRequest struct {
+	Method string `json:"method"`
 }
 
 // ── Handlers ───────────────────────────────────────────────────────
@@ -77,7 +94,7 @@ func (h *handler) get(c echo.Context) error {
 	if err != nil {
 		return fmt.Errorf("find cart: %w", err)
 	}
-	view, _, err := Load(ctx, h.q, dbCart, h.now())
+	view, _, err := Load(ctx, h.q, dbCart, h.now(), Rates{UPS: h.ups, Live: true})
 	if err != nil {
 		return err
 	}
@@ -213,7 +230,7 @@ func (h *handler) applyCoupon(c echo.Context) error {
 		if err != nil {
 			return fmt.Errorf("get coupon: %w", err)
 		}
-		current, _, err := Load(ctx, tc.q, tc.cart, tc.now)
+		current, _, err := Load(ctx, tc.q, tc.cart, tc.now, Rates{}) // subtotal only
 		if err != nil {
 			return err
 		}
@@ -266,6 +283,33 @@ func (h *handler) updateCustomer(c echo.Context) error {
 	})
 }
 
+// PUT /store/cart/shipping {method}
+func (h *handler) setShipping(c echo.Context) error {
+	var req shippingRequest
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if req.Method != MethodCOD && req.Method != MethodUPS {
+		return httpx.Validation(map[string]string{"method": "Choose a delivery option."})
+	}
+	return h.mutate(c, false, func(ctx context.Context, tc *txCart) error {
+		view, _, err := Load(ctx, tc.q, tc.cart, tc.now, tc.rates)
+		if err != nil {
+			return err
+		}
+		for _, o := range view.Shipping.Options {
+			// Without a fresh UPS quote in hand, accept: the reload after commit decides.
+			if o.Method == req.Method && !o.Available && !(o.Reason == ReasonUPSError && view.NeedsRates()) {
+				return tc.conflict(ctx, ErrShippingUnavailable, fmt.Sprintf("%s is not available for this cart.", methodName(req.Method)))
+			}
+		}
+		if err := tc.q.SetCartShippingMethod(ctx, db.SetCartShippingMethodParams{ID: tc.cart.ID, ShippingMethod: &req.Method}); err != nil {
+			return fmt.Errorf("set shipping method: %w", err)
+		}
+		return nil
+	})
+}
+
 // ── Transaction plumbing ───────────────────────────────────────────
 
 var (
@@ -279,6 +323,7 @@ type txCart struct {
 	cart  db.Cart
 	isNew bool
 	now   time.Time
+	rates Rates // cache only: no UPS calls while the cart is locked
 }
 
 // conflict builds a 409 carrying the cart as it currently stands, so the
@@ -298,7 +343,7 @@ func (tc *txCart) errorWithCart(ctx context.Context, status int, code, message s
 		e.Cart = EmptyView() // the new cart is rolled back
 		return e
 	}
-	view, _, err := Load(ctx, tc.q, tc.cart, tc.now)
+	view, _, err := Load(ctx, tc.q, tc.cart, tc.now, tc.rates)
 	if err != nil {
 		return err
 	}
@@ -321,7 +366,7 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := h.q.WithTx(tx)
 
-	tc := &txCart{q: q, now: h.now()}
+	tc := &txCart{q: q, now: h.now(), rates: Rates{UPS: h.ups}}
 	found, err := Find(ctx, q, owner)
 	switch {
 	case err == nil:
@@ -351,12 +396,17 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 	if err != nil {
 		return fmt.Errorf("reload cart: %w", err)
 	}
-	view, _, err := Load(ctx, q, fresh, tc.now)
+	view, _, err := Load(ctx, q, fresh, tc.now, tc.rates)
 	if err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit cart tx: %w", err)
+	}
+	if view.NeedsRates() { // ask UPS now that the cart is unlocked
+		if view, _, err = Load(ctx, h.q, fresh, tc.now, Rates{UPS: h.ups, Live: true}); err != nil {
+			return err
+		}
 	}
 	if owner.Token != "" {
 		c.Response().Header().Set(TokenHeader, owner.Token)
@@ -399,6 +449,28 @@ func (r *customerRequest) validate() map[string]string {
 	if r.Note != nil && utf8.RuneCountInString(strings.TrimSpace(*r.Note)) > maxNoteLength {
 		fields["note"] = fmt.Sprintf("Note must be at most %d characters.", maxNoteLength)
 	}
+	for k, s := range map[string]*string{"name": r.Name, "phone": r.Phone} {
+		if s != nil && utf8.RuneCountInString(*s) > maxNameLength {
+			fields[k] = "This is too long."
+		}
+	}
+	if r.Address != nil {
+		r.Address.Normalize()
+		maps.Copy(fields, r.Address.ValidateDraft("address."))
+	}
+	if len(r.Billing) > 0 {
+		r.setBilling = true
+		if string(r.Billing) != "null" {
+			r.billing = &Billing{}
+			if err := json.Unmarshal(r.Billing, r.billing); err != nil {
+				fields["billing"] = "Billing details are not valid."
+			} else {
+				r.billing.Name = strings.TrimSpace(r.billing.Name)
+				r.billing.Normalize()
+				maps.Copy(fields, r.billing.ValidateDraft("billing."))
+			}
+		}
+	}
 	return fields
 }
 
@@ -415,15 +487,22 @@ func (r *customerRequest) mergeInto(cust *Customer) {
 	set(&cust.Name, r.Name)
 	set(&cust.Note, r.Note)
 	if r.Address != nil {
-		a := Address{
-			Line1:      strings.TrimSpace(r.Address.Line1),
-			City:       strings.TrimSpace(r.Address.City),
-			PostalCode: strings.TrimSpace(r.Address.PostalCode),
-		}
-		if a == (Address{}) {
+		if blank(*r.Address) {
 			cust.Address = nil
 		} else {
-			cust.Address = &a
+			cust.Address = r.Address
 		}
 	}
+	if r.setBilling {
+		cust.Billing = r.billing
+	}
+	if r.SaveAddress != nil {
+		cust.SaveAddress = *r.SaveAddress
+	}
+}
+
+// blank: nothing typed (Normalize may have filled provider/formatted).
+func blank(a address.Address) bool {
+	return a.Line1 == "" && a.Line2 == "" && a.DependentLocality == "" && a.City == "" && a.State == "" &&
+		a.PostalCode == "" && a.CountryCode == ""
 }

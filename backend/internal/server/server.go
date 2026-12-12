@@ -14,6 +14,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/config"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 )
@@ -59,8 +60,8 @@ func New(d app.Deps) *echo.Echo {
 
 	store := e.Group("/store")
 	catalog.Register(store, d)
-	cart.Register(store, d)
-	checkout.Register(store, d)
+	cart.Register(store, d, upsRater(d))
+	checkout.Register(store, d, upsRater(d))
 	address.Register(store, d)
 
 	admin.Register(e.Group("/admin"), d, sess)
@@ -90,4 +91,14 @@ func sameOrigin(cfg config.Config) echo.MiddlewareFunc {
 			return next(c)
 		}
 	}
+}
+
+// upsRater is the UPS client, or a nil interface when UPS is not configured
+// (a nil *UPS inside the interface would look configured).
+func upsRater(d app.Deps) shipping.Rater {
+	c := d.Cfg
+	if u := shipping.NewUPS(c.UPSClientID, c.UPSClientSecret, c.UPSAccountNumber, c.UPSEnv, c.UPSBaseURL); u != nil {
+		return u
+	}
+	return nil
 }

@@ -10,7 +10,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/google/uuid"
 )
 
@@ -52,18 +54,22 @@ type AppliedCoupon struct {
 	Discount    int64  `json:"discount"`
 }
 
-type Address struct {
-	Line1      string `json:"line1"`
-	City       string `json:"city"`
-	PostalCode string `json:"postal_code"`
+// Billing is who pays and where. Its address fields sit at the top level
+// next to name, the shape orders.billing_address has always had.
+type Billing struct {
+	Name string `json:"name"`
+	address.Address
 }
 
 type Customer struct {
-	Email   string   `json:"email,omitempty"`
-	Phone   string   `json:"phone,omitempty"`
-	Name    string   `json:"name,omitempty"`
-	Address *Address `json:"address,omitempty"`
-	Note    string   `json:"note,omitempty"`
+	Email   string           `json:"email,omitempty"`
+	Phone   string           `json:"phone,omitempty"`
+	Name    string           `json:"name,omitempty"`
+	Address *address.Address `json:"address,omitempty"`
+	// Billing is nil when billing is the same as shipping.
+	Billing     *Billing `json:"billing"`
+	SaveAddress bool     `json:"save_address"`
+	Note        string   `json:"note,omitempty"`
 }
 
 type VendorGroup struct {
@@ -74,6 +80,8 @@ type VendorGroup struct {
 	// used by checkout to split the order).
 	Discount      int64 `json:"-"`
 	CommissionBps int32 `json:"-"`
+	// Shipping is this vendor's share of shipping for the chosen method.
+	Shipping int64 `json:"shipping"`
 }
 
 // Error codes match CartErrorCode in web/lib/types.ts.
@@ -85,6 +93,10 @@ const (
 	ErrCouponExpired     = "coupon_expired"
 	ErrCouponMinSubtotal = "coupon_min_subtotal"
 	ErrCouponExhausted   = "coupon_exhausted"
+	// ErrShippingChanged (info): the chosen method is no longer available, another was used.
+	ErrShippingChanged = "shipping_method_changed"
+	// ErrShippingUnavailable (409): the delivery option asked for is not available.
+	ErrShippingUnavailable = "shipping_unavailable"
 )
 
 type Problem struct {
@@ -100,12 +112,18 @@ type Cart struct {
 	Coupon    *AppliedCoupon `json:"coupon"`
 	Totals    Totals         `json:"totals"`
 	Customer  Customer       `json:"customer"`
+	Shipping  Shipping       `json:"shipping"`
 	Vendors   []VendorGroup  `json:"vendors"`
 	Errors    []Problem      `json:"errors"`
+
+	// needsRates: UPS could quote this cart but no fresh quote was at hand
+	// (Load without Live); load again outside the transaction.
+	needsRates bool
 }
 
 // Blocking reports whether checkout must be refused. Coupon problems are not
-// blocking: the coupon is simply not applied.
+// blocking: the coupon is simply not applied. cod_unavailable only appears
+// when no delivery option is left.
 func (c Cart) Blocking() bool {
 	for _, e := range c.Errors {
 		switch e.Code {
@@ -125,6 +143,9 @@ type Input struct {
 	Coupon   *db.Coupon // nil when no coupon is attached
 	Customer Customer
 	Now      time.Time
+	Method   string           // carts.shipping_method; "" = not chosen
+	Std      shipping.Package // the standard package (shipping_settings)
+	UPS      *Quote           // nil = UPS not configured, option omitted
 }
 
 // Calculate builds the full cart view. Pure function: no I/O.
@@ -152,10 +173,6 @@ func Calculate(in Input) Cart {
 		case int32(qty) > l.Stock:
 			c.Errors = append(c.Errors, Problem{ErrInsufficientStock,
 				StockMessage(l.Stock, l.Title, l.Size), &itemID})
-		}
-		if !l.CodEligible || !l.VendorCodEnabled {
-			c.Errors = append(c.Errors, Problem{ErrCODUnavailable,
-				fmt.Sprintf("%s can't be paid with Cash on Delivery.", l.Title), &itemID})
 		}
 
 		c.Items = append(c.Items, Item{
@@ -191,9 +208,70 @@ func Calculate(in Input) Cart {
 	}
 	allocateDiscount(c.Vendors, c.Totals.Discount)
 
-	c.Totals.Shipping = 0 // free shipping for now
+	c.applyShipping(in)
 	c.Totals.Total = c.Totals.Subtotal - c.Totals.Discount + c.Totals.Shipping
 	return c
+}
+
+// applyShipping picks the method and puts its cost on the vendors and totals.
+// The chosen method wins when available; otherwise the first available one
+// (COD, then UPS), with an info problem when the customer had chosen.
+func (c *Cart) applyShipping(in Input) {
+	opts := shippingOptions(in)
+	c.Shipping = Shipping{Options: opts}
+	want := in.Method
+	if want == "" {
+		want = MethodCOD
+	}
+	var pick *ShippingOption
+	for i := range opts {
+		if opts[i].Method == want && opts[i].Available {
+			pick = &opts[i]
+		}
+	}
+	if pick == nil {
+		for i := range opts {
+			if opts[i].Available {
+				pick = &opts[i]
+				break
+			}
+		}
+		if pick != nil && in.Method != "" && len(in.Lines) > 0 {
+			c.Errors = append(c.Errors, Problem{Code: ErrShippingChanged,
+				Message: fmt.Sprintf("%s is not available for this cart right now, so %s is used.", methodName(want), methodName(pick.Method))})
+		}
+	}
+	if pick == nil {
+		c.Shipping.Method = want
+		// Address first: UPS may still become available at checkout.
+		if len(opts) > 1 && opts[1].Reason == ReasonAddressNeeded {
+			return
+		}
+		for _, l := range in.Lines {
+			if !l.CodEligible || !l.VendorCodEnabled {
+				id := l.ItemID
+				c.Errors = append(c.Errors, Problem{ErrCODUnavailable,
+					fmt.Sprintf("%s can't be sent cash on delivery.", l.Title), &id})
+			}
+		}
+		return
+	}
+	c.Shipping.Method = pick.Method
+	cents := map[uuid.UUID]int64{}
+	for _, v := range pick.Vendors {
+		cents[v.VendorID] = v.Cents
+	}
+	for i := range c.Vendors {
+		c.Vendors[i].Shipping = cents[c.Vendors[i].Vendor.ID]
+		c.Totals.Shipping += c.Vendors[i].Shipping
+	}
+}
+
+func methodName(m string) string {
+	if m == MethodUPS {
+		return UPSService
+	}
+	return "Cash on delivery"
 }
 
 // CheckCoupon validates a coupon against a subtotal without a full cart.

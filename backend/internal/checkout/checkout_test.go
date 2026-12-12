@@ -96,7 +96,7 @@ func cartView(t *testing.T, d app.Deps, c db.Cart) cart.Cart {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, _, err := cart.Load(ctx, d.Q, fresh, time.Now())
+	v, _, err := cart.Load(ctx, d.Q, fresh, time.Now(), cart.Rates{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,18 +148,38 @@ func do(e *echo.Echo, method, path, token string, body any) response {
 	return response{rec.Code, rec.Body.Bytes()}
 }
 
+// validBody is the customer as the checkout form saves it on the cart.
 func validBody() map[string]any {
 	return map[string]any{
-		"email":          "ada@example.com",
-		"name":           "Ada Lovelace",
-		"address":        map[string]string{"line1": "12 Analytical St", "city": "Portland", "postal_code": "97201"},
-		"note":           "Leave at the door",
-		"payment_method": "cod",
+		"email": "ada@example.com",
+		"name":  "Ada Lovelace",
+		"address": map[string]string{"line1": "12 Analytical St", "city": "Portland", "state": "OR",
+			"postal_code": "97201", "country_code": "US"},
+		"note": "Leave at the door",
 	}
 }
 
+// checkoutReq saves body as the cart's customer (PATCH /store/cart/customer),
+// then checks out with the total the cart shows. A string body is posted as is.
 func checkoutReq(e *echo.Echo, token string, body any) response {
-	return do(e, http.MethodPost, "/store/checkout", token, body)
+	if s, ok := body.(string); ok {
+		return do(e, http.MethodPost, "/store/checkout", token, s)
+	}
+	do(e, http.MethodPatch, "/store/cart/customer", token, body) // 404 without a cart: fine
+	var view cart.Cart
+	_ = json.Unmarshal(do(e, http.MethodGet, "/store/cart", token, nil).body, &view)
+	return do(e, http.MethodPost, "/store/checkout", token, map[string]any{"expected_total": view.Totals.Total})
+}
+
+// checkoutRaw stores customer on the cart as is (skipping the cart's own
+// checks), then checks out: for checkout's validation.
+func checkoutRaw(t *testing.T, d app.Deps, e *echo.Echo, token string, c db.Cart, customer map[string]any) response {
+	t.Helper()
+	raw, _ := json.Marshal(customer)
+	if err := d.Q.SetCartCustomer(context.Background(), db.SetCartCustomerParams{ID: c.ID, Customer: raw}); err != nil {
+		t.Fatal(err)
+	}
+	return do(e, http.MethodPost, "/store/checkout", token, map[string]any{"expected_total": cartView(t, d, c).Totals.Total})
 }
 
 // ── tests ───────────────────────────────────────────────────────────
@@ -226,7 +246,7 @@ func TestCheckoutHappyPath(t *testing.T) {
 	if got := count(t, d, `SELECT COALESCE(sum(discount_cents),0)::int FROM vendor_orders`); int64(got) != o.Totals.Discount {
 		t.Errorf("vendor discounts sum %d != order discount %d", got, o.Totals.Discount)
 	}
-	if n := count(t, d, `SELECT count(*) FROM vendor_orders WHERE total_cents <> subtotal_cents - discount_cents
+	if n := count(t, d, `SELECT count(*) FROM vendor_orders WHERE total_cents <> subtotal_cents - discount_cents + shipping_cents
 	                      OR commission_cents < 0 OR commission_cents > total_cents`); n != 0 {
 		t.Errorf("%d inconsistent vendor orders", n)
 	}
@@ -304,7 +324,7 @@ func TestCheckoutBillingAddress(t *testing.T) {
 		t.Fatalf("status %d: %s", res.status, res.body)
 	}
 	same := res.order(t)
-	want := checkout.Billing{Name: same.CustomerName, Line1: same.ShippingAddress.Line1, City: same.ShippingAddress.City, PostalCode: same.ShippingAddress.PostalCode}
+	want := cart.Billing{Name: same.CustomerName, Address: same.ShippingAddress}
 	if same.BillingAddress != want {
 		t.Errorf("same-as-shipping billing = %+v, want %+v", same.BillingAddress, want)
 	}
@@ -312,13 +332,14 @@ func TestCheckoutBillingAddress(t *testing.T) {
 	// Separate billing details are stored as given (trimmed).
 	token, _ = newCart(t, d, "", line{"everyday-pullover-hoodie", "M", 1})
 	body := validBody()
-	body["billing"] = map[string]string{"name": " Pat Payer ", "line1": "9 Ledger Rd", "city": "Salem", "postal_code": "97301"}
+	body["billing"] = map[string]string{"name": " Pat Payer ", "line1": "9 Ledger Rd", "city": "Salem", "state": "OR",
+		"postal_code": "97301", "country_code": "US"}
 	res = checkoutReq(e, token, body)
 	if res.status != http.StatusCreated {
 		t.Fatalf("status %d: %s", res.status, res.body)
 	}
 	got := res.order(t).BillingAddress
-	if got != (checkout.Billing{Name: "Pat Payer", Line1: "9 Ledger Rd", City: "Salem", PostalCode: "97301"}) {
+	if got.Name != "Pat Payer" || got.Line1 != "9 Ledger Rd" || got.City != "Salem" || got.StateCode != "OR" || got.CountryCode != "US" {
 		t.Errorf("billing = %+v", got)
 	}
 	if n := count(t, d, `SELECT count(*) FROM orders WHERE billing_address->>'city' = 'Salem' AND shipping_address->>'city' = 'Portland'`); n != 1 {
@@ -437,7 +458,7 @@ func TestCheckoutLastCouponUseConcurrent(t *testing.T) {
 func TestCheckoutValidationAndEmptyCart(t *testing.T) {
 	d := testutil.NewDeps(t)
 	e := server.New(d)
-	token, _ := newCart(t, d, "", line{"heavyweight-boxy-tee", "M", 1})
+	token, c := newCart(t, d, "", line{"heavyweight-boxy-tee", "M", 1})
 
 	cases := []struct {
 		name   string
@@ -448,20 +469,20 @@ func TestCheckoutValidationAndEmptyCart(t *testing.T) {
 		{"bad email", func(b map[string]any) { b["email"] = "not-an-email" }, []string{"email"}},
 		{"bad phone", func(b map[string]any) { b["phone"] = "12ab" }, []string{"phone"}},
 		{"blank fields", func(b map[string]any) {
-			b["name"] = "   "
-			b["address"] = map[string]string{"line1": " ", "city": "", "postal_code": ""}
-		}, []string{"name", "line1", "city", "postal_code"}},
+			b["name"] = ""
+			b["address"] = map[string]string{"country_code": "US"}
+		}, []string{"name", "address.line1", "address.city", "address.postal_code", "address.state"}},
+		{"no address", func(b map[string]any) { delete(b, "address") }, []string{"address.line1"}},
 		{"blank billing", func(b map[string]any) {
-			b["billing"] = map[string]string{"name": " ", "line1": "", "city": "", "postal_code": ""}
-		}, []string{"billing_name", "billing_line1", "billing_city", "billing_postal_code"}},
-		{"payment", func(b map[string]any) { b["payment_method"] = "card" }, []string{"payment_method"}},
+			b["billing"] = map[string]string{"name": "", "country_code": "US"}
+		}, []string{"billing.name", "billing.line1", "billing.city", "billing.postal_code", "billing.state"}},
 		{"long note", func(b map[string]any) { b["note"] = strings.Repeat("x", 501) }, []string{"note"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			body := validBody()
 			tc.mutate(body)
-			res := checkoutReq(e, token, body)
+			res := checkoutRaw(t, d, e, token, c, body)
 			if res.status != http.StatusUnprocessableEntity {
 				t.Fatalf("status %d: %s", res.status, res.body)
 			}

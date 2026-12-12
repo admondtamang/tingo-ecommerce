@@ -52,6 +52,7 @@ type Config struct {
 	UPSClientSecret  string // UPS_CLIENT_SECRET
 	UPSAccountNumber string // UPS_ACCOUNT_NUMBER
 	UPSEnv           string // UPS_ENV: test (default) | production
+	UPSBaseURL       string // UPS_BASE_URL: tests and local fakes only; refused in production
 
 	databaseURLSet bool
 }
@@ -77,6 +78,7 @@ func Load() Config {
 		UPSClientSecret:  os.Getenv("UPS_CLIENT_SECRET"),
 		UPSAccountNumber: os.Getenv("UPS_ACCOUNT_NUMBER"),
 		UPSEnv:           strings.ToLower(env("UPS_ENV", "test")),
+		UPSBaseURL:       os.Getenv("UPS_BASE_URL"),
 		databaseURLSet:   dbSet && os.Getenv("DATABASE_URL") != "",
 	}
 }
@@ -129,6 +131,9 @@ func (c Config) Validate() error {
 			if !strings.HasPrefix(o, "https://") {
 				bad("CORS_ORIGIN entries must use https in production (got %q)", o)
 			}
+		}
+		if c.UPSBaseURL != "" {
+			bad("UPS_BASE_URL is for tests only; use UPS_ENV=production")
 		}
 		if c.SMTPTLS == SMTPTLSAuto {
 			bad("set SMTP_TLS in production (starttls, tls, or none for a private relay)")

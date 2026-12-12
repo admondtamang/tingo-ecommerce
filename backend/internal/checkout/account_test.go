@@ -88,11 +88,21 @@ func TestAccountCartAndOrders(t *testing.T) {
 		t.Fatalf("other device cart = %+v", oc.Items)
 	}
 
-	r = shop.Do(http.MethodPost, "/store/checkout", map[string]any{
-		"email": "shopper@tingo.store", "name": "Sam Shopper", "payment_method": "cod",
-		"address": map[string]string{"line1": "1 Main St", "city": "Austin", "postal_code": "73301"},
+	r = shop.Do(http.MethodPatch, "/store/cart/customer", map[string]any{
+		"email": "shopper@tingo.store", "name": "Sam Shopper", "save_address": true,
+		"address": map[string]string{"line1": "1 Main St", "city": "Austin", "state": "TX", "postal_code": "73301", "country_code": "US"},
 	})
+	testutil.Expect(t, r, http.StatusOK)
+	total := testutil.Decode[struct{ Totals struct{ Total int64 } }](t, r).Totals.Total
+	r = shop.Do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": total + 1})
+	testutil.Expect(t, r, http.StatusConflict) // total_changed: the customer saw a different total
+	r = shop.Do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": total})
 	testutil.Expect(t, r, http.StatusCreated)
+	// save_address: the shipping address is now in the address book, once.
+	book := testutil.Decode[struct{ Items []struct{ Line1 string } }](t, shop.Do(http.MethodGet, "/store/account/addresses", nil))
+	if len(book.Items) != 1 || book.Items[0].Line1 != "1 Main St" {
+		t.Fatalf("address book = %+v", book)
+	}
 	number := testutil.Decode[struct{ Number string }](t, r).Number
 
 	var owned bool

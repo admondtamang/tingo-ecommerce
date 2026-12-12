@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
@@ -277,13 +278,14 @@ func TestUpdateCustomer(t *testing.T) {
 
 	c.cart(http.MethodPatch, "/store/cart/customer", map[string]any{
 		"email": "ada@example.com", "name": "Ada Lovelace",
-		"address": map[string]string{"line1": "1 Main St", "city": "Austin", "postal_code": "78701"},
+		"address": map[string]string{"line1": "1 Main St", "city": "Austin", "state": "TX", "postal_code": "78701", "country_code": "us"},
 	})
 	got := c.cart(http.MethodPatch, "/store/cart/customer", map[string]any{"phone": "+1 555 0100", "note": "Leave at door"})
 
 	want := cart.Customer{
 		Email: "ada@example.com", Name: "Ada Lovelace", Phone: "+1 555 0100", Note: "Leave at door",
-		Address: &cart.Address{Line1: "1 Main St", City: "Austin", PostalCode: "78701"},
+		Address: &address.Address{Line1: "1 Main St", City: "Austin", State: "TX", StateCode: "TX", PostalCode: "78701",
+			CountryCode: "US", Provider: address.ProviderManual, Formatted: "1 Main St, Austin, TX 78701, US"},
 	}
 	persisted := c.cart(http.MethodGet, "/store/cart", nil)
 	for _, cust := range []cart.Customer{got.Customer, persisted.Customer} {

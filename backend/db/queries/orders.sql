@@ -14,13 +14,14 @@ WHERE id = $1 AND active
 
 -- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING *;
 
 -- name: InsertVendorOrder :one
-INSERT INTO vendor_orders (order_id, vendor_id, subtotal_cents, discount_cents, total_cents, commission_cents)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO vendor_orders (order_id, vendor_id, subtotal_cents, discount_cents, total_cents, commission_cents,
+                           shipping_cents, shipping_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
 -- name: InsertOrderItem :exec

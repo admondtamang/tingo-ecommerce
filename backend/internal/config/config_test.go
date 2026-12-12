@@ -46,6 +46,7 @@ func TestValidate(t *testing.T) {
 		{"bad from", func(c *Config) { c.MailFrom = "nope" }, "MAIL_FROM"},
 		{"half ups", func(c *Config) { c.UPSClientID = "id"; c.UPSAccountNumber = "A1" }, "UPS_CLIENT_ID"},
 		{"bad ups env", func(c *Config) { c.UPSEnv = "live" }, "UPS_ENV"},
+		{"ups test host in prod", func(c *Config) { c.UPSBaseURL = "http://localhost:9" }, "UPS_BASE_URL"},
 	}
 	for _, tc := range cases {
 		c := prod()

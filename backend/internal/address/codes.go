@@ -43,5 +43,14 @@ var stateCodes = map[string]map[string]string{
 
 // StateCode maps a US state or Canadian province name to its code ("" if unknown).
 func StateCode(country, state string) string {
-	return stateCodes[country][strings.ToLower(strings.TrimSpace(state))]
+	state = strings.TrimSpace(state)
+	if code := stateCodes[country][strings.ToLower(state)]; code != "" {
+		return code
+	}
+	for _, code := range stateCodes[country] { // already a code ("OR")
+		if strings.EqualFold(code, state) {
+			return code
+		}
+	}
+	return ""
 }

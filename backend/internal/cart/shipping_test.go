@@ -1,0 +1,85 @@
+package cart_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
+)
+
+// TestCartUPSShipping: the cart quotes UPS once per fingerprint, re-quotes
+// when the address changes, lets the customer pick UPS, and checkout charges it.
+func TestCartUPSShipping(t *testing.T) {
+	var rates atomic.Int32
+	ups := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/security/v1/oauth/token":
+			fmt.Fprint(w, `{"access_token":"tok","expires_in":"14399"}`)
+		case "/api/rating/v2403/Rate":
+			rates.Add(1)
+			fmt.Fprint(w, `{"RateResponse":{"RatedShipment":{"TotalCharges":{"CurrencyCode":"USD","MonetaryValue":"12.90"}}}}`)
+		}
+	}))
+	defer ups.Close()
+
+	d := testutil.NewDeps(t)
+	d.Cfg.UPSClientID, d.Cfg.UPSClientSecret, d.Cfg.UPSAccountNumber, d.Cfg.UPSBaseURL = "cid", "secret", "ACCT", ups.URL
+	ctx := context.Background()
+	// KnitLab ships with UPS from Portland and charges $3 for COD.
+	if _, err := d.Pool.Exec(ctx, `
+		WITH a AS (INSERT INTO addresses (vendor_id, line1, city, state, state_code, postal_code, country_code)
+		           SELECT id, '10 Mill St', 'Portland', 'Oregon', 'OR', '97201', 'US' FROM vendors WHERE slug = 'knitlab'
+		           RETURNING id, vendor_id)
+		UPDATE vendors v SET ups_enabled = true, cod_fee_cents = 300, ship_from_address_id = a.id FROM a WHERE v.id = a.vendor_id`); err != nil {
+		t.Fatal(err)
+	}
+	c := &client{t: t, e: server.New(d)}
+	c.cart(http.MethodPost, "/store/cart/items", addReq{c.variant("french-terry-crewneck", "S"), 1}) // KnitLab
+
+	got := c.cart(http.MethodGet, "/store/cart", nil)
+	if got.Shipping.Method != cart.MethodCOD || got.Totals.Shipping != 300 || len(got.Shipping.Options) != 2 ||
+		got.Shipping.Options[1].Reason != cart.ReasonAddressNeeded {
+		t.Fatalf("before address: %+v totals %+v", got.Shipping, got.Totals)
+	}
+	c.fail(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "ups"}, http.StatusConflict, cart.ErrShippingUnavailable)
+	c.fail(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "pigeon"}, http.StatusUnprocessableEntity, "validation_failed")
+
+	austin := map[string]any{"line1": "1 Main St", "city": "Austin", "state": "TX", "postal_code": "78701", "country_code": "US"}
+	c.cart(http.MethodPatch, "/store/cart/customer", map[string]any{"email": "ada@example.com", "name": "Ada", "address": austin})
+	got = c.cart(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "ups"})
+	if got.Shipping.Method != cart.MethodUPS || got.Totals.Shipping != 1290 || got.Vendors[0].Shipping != 1290 {
+		t.Fatalf("ups: %+v totals %+v", got.Shipping, got.Totals)
+	}
+	c.cart(http.MethodGet, "/store/cart", nil)
+	if n := rates.Load(); n != 1 {
+		t.Fatalf("UPS asked %d times, want 1 (cached)", n)
+	}
+	austin["postal_code"] = "78702"
+	c.cart(http.MethodPatch, "/store/cart/customer", map[string]any{"address": austin})
+	if n := rates.Load(); n != 2 {
+		t.Fatalf("UPS asked %d times after the address changed, want 2", n)
+	}
+
+	rec := c.do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": got.Totals.Total})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("checkout %d: %s", rec.Code, rec.Body)
+	}
+	var method string
+	var shippingCents, voShipping, voTotal, voCommission int64
+	if err := d.Pool.QueryRow(ctx, `SELECT o.shipping_method, o.shipping_cents, vo.shipping_cents, vo.total_cents, vo.commission_cents
+		FROM orders o JOIN vendor_orders vo ON vo.order_id = o.id`).Scan(&method, &shippingCents, &voShipping, &voTotal, &voCommission); err != nil {
+		t.Fatal(err)
+	}
+	if method != "ups" || shippingCents != 1290 || voShipping != 1290 || voTotal != got.Totals.Total {
+		t.Fatalf("order: %s %d %d %d", method, shippingCents, voShipping, voTotal)
+	}
+	if voCommission*10000 > (voTotal-voShipping)*10000 { // commission is on products only
+		t.Fatalf("commission %d", voCommission)
+	}
+}

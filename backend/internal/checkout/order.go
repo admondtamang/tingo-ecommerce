@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/google/uuid"
@@ -52,26 +53,28 @@ type OrderItem struct {
 }
 
 type VendorOrder struct {
-	Vendor cart.VendorRef `json:"vendor"`
-	Status string         `json:"status"`
-	Total  int64          `json:"total"`
+	Vendor   cart.VendorRef `json:"vendor"`
+	Status   string         `json:"status"`
+	Shipping int64          `json:"shipping"`
+	Total    int64          `json:"total"`
 }
 
 type Order struct {
-	Number          string        `json:"number"`
-	Email           *string       `json:"email"`
-	Phone           *string       `json:"phone"`
-	CustomerName    string        `json:"customer_name"`
-	ShippingAddress cart.Address  `json:"shipping_address"`
-	BillingAddress  Billing       `json:"billing_address"`
-	Note            string        `json:"note"`
-	PaymentMethod   string        `json:"payment_method"`
-	PaymentStatus   string        `json:"payment_status"`
-	CouponCode      *string       `json:"coupon_code"`
-	Totals          cart.Totals   `json:"totals"`
-	Items           []OrderItem   `json:"items"`
-	VendorOrders    []VendorOrder `json:"vendor_orders"`
-	CreatedAt       time.Time     `json:"created_at"`
+	Number          string          `json:"number"`
+	Email           *string         `json:"email"`
+	Phone           *string         `json:"phone"`
+	CustomerName    string          `json:"customer_name"`
+	ShippingAddress address.Address `json:"shipping_address"`
+	BillingAddress  cart.Billing    `json:"billing_address"`
+	ShippingMethod  string          `json:"shipping_method"`
+	Note            string          `json:"note"`
+	PaymentMethod   string          `json:"payment_method"`
+	PaymentStatus   string          `json:"payment_status"`
+	CouponCode      *string         `json:"coupon_code"`
+	Totals          cart.Totals     `json:"totals"`
+	Items           []OrderItem     `json:"items"`
+	VendorOrders    []VendorOrder   `json:"vendor_orders"`
+	CreatedAt       time.Time       `json:"created_at"`
 	// AccessKey is returned exactly once, by checkout.
 	AccessKey string `json:"access_key,omitempty"`
 }
@@ -87,11 +90,11 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 	if err != nil {
 		return Order{}, fmt.Errorf("list order items: %w", err)
 	}
-	var addr cart.Address
+	var addr address.Address
 	if err := json.Unmarshal(o.ShippingAddress, &addr); err != nil {
 		return Order{}, fmt.Errorf("decode shipping address: %w", err)
 	}
-	var billing Billing
+	var billing cart.Billing
 	if err := json.Unmarshal(o.BillingAddress, &billing); err != nil {
 		return Order{}, fmt.Errorf("decode billing address: %w", err)
 	}
@@ -104,6 +107,7 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 		CustomerName:    o.CustomerName,
 		ShippingAddress: addr,
 		BillingAddress:  billing,
+		ShippingMethod:  o.ShippingMethod,
 		Note:            o.Note,
 		PaymentMethod:   o.PaymentMethod,
 		CouponCode:      o.CouponCode,
@@ -121,7 +125,7 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 	for _, vo := range vos {
 		ref := cart.VendorRef{ID: vo.VendorID, Name: vo.VendorName}
 		vendorByVO[vo.ID] = ref
-		out.VendorOrders = append(out.VendorOrders, VendorOrder{Vendor: ref, Status: vo.Status, Total: vo.TotalCents})
+		out.VendorOrders = append(out.VendorOrders, VendorOrder{Vendor: ref, Status: vo.Status, Shipping: vo.ShippingCents, Total: vo.TotalCents})
 	}
 	for _, it := range rows {
 		out.Items = append(out.Items, OrderItem{

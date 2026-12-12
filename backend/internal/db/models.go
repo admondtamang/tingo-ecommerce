@@ -50,14 +50,16 @@ type AdminAudit struct {
 }
 
 type Cart struct {
-	ID        uuid.UUID       `json:"id"`
-	UserID    uuid.NullUUID   `json:"user_id"`
-	TokenHash []byte          `json:"token_hash"`
-	CouponID  uuid.NullUUID   `json:"coupon_id"`
-	Customer  json.RawMessage `json:"customer"`
-	Version   int32           `json:"version"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID             uuid.UUID       `json:"id"`
+	UserID         uuid.NullUUID   `json:"user_id"`
+	TokenHash      []byte          `json:"token_hash"`
+	CouponID       uuid.NullUUID   `json:"coupon_id"`
+	Customer       json.RawMessage `json:"customer"`
+	Version        int32           `json:"version"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+	ShippingMethod *string         `json:"shipping_method"`
+	ShippingRates  []byte          `json:"shipping_rates"`
 }
 
 type CartItem struct {
@@ -108,6 +110,7 @@ type Order struct {
 	TotalCents      int64           `json:"total_cents"`
 	CreatedAt       time.Time       `json:"created_at"`
 	BillingAddress  json.RawMessage `json:"billing_address"`
+	ShippingMethod  string          `json:"shipping_method"`
 }
 
 type OrderItem struct {
@@ -250,14 +253,16 @@ type Vendor struct {
 }
 
 type VendorOrder struct {
-	ID              uuid.UUID `json:"id"`
-	OrderID         uuid.UUID `json:"order_id"`
-	VendorID        uuid.UUID `json:"vendor_id"`
-	Status          string    `json:"status"`
-	SubtotalCents   int64     `json:"subtotal_cents"`
-	DiscountCents   int64     `json:"discount_cents"`
-	TotalCents      int64     `json:"total_cents"`
-	CommissionCents int64     `json:"commission_cents"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uuid.UUID       `json:"id"`
+	OrderID         uuid.UUID       `json:"order_id"`
+	VendorID        uuid.UUID       `json:"vendor_id"`
+	Status          string          `json:"status"`
+	SubtotalCents   int64           `json:"subtotal_cents"`
+	DiscountCents   int64           `json:"discount_cents"`
+	TotalCents      int64           `json:"total_cents"`
+	CommissionCents int64           `json:"commission_cents"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	ShippingCents   int64           `json:"shipping_cents"`
+	ShippingDetail  json.RawMessage `json:"shipping_detail"`
 }

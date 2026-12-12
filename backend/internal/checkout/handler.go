@@ -14,6 +14,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
@@ -25,8 +26,8 @@ type handler struct {
 }
 
 // Register mounts this module's routes under /store.
-func Register(g *echo.Group, d app.Deps) {
-	h := &handler{svc: NewService(d), q: d.Q}
+func Register(g *echo.Group, d app.Deps, ups shipping.Rater) {
+	h := &handler{svc: NewService(d, ups), q: d.Q}
 	g.POST("/checkout", h.checkout)
 	g.GET("/orders/:number", h.getOrder)
 	g.GET("/account/orders", h.accountOrders, auth.RequireUser)

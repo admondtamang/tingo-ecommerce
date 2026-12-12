@@ -65,6 +65,35 @@ func (a *Address) Normalize() {
 // Validate returns field errors keyed by prefix+field ("" or "billing_").
 // Call Normalize first.
 func (a Address) Validate(prefix string) map[string]string {
+	f := a.ValidateDraft(prefix)
+	if f == nil {
+		f = map[string]string{}
+	}
+	if a.Line1 == "" {
+		f[prefix+"line1"] = "Enter the street address."
+	}
+	if a.City == "" {
+		f[prefix+"city"] = "Enter the city."
+	}
+	if a.CountryCode == "" {
+		f[prefix+"country_code"] = "Choose a country."
+	}
+	if needsPostal[a.CountryCode] && a.PostalCode == "" {
+		f[prefix+"postal_code"] = "Enter the postal code."
+	}
+	if needsState[a.CountryCode] && a.State == "" && a.StateCode == "" {
+		f[prefix+"state"] = "Enter the state or province."
+	}
+	if len(f) == 0 {
+		return nil
+	}
+	return f
+}
+
+// ValidateDraft checks only what is wrong in what was typed (lengths, an
+// unknown country, coordinates), not what is missing: for saving a
+// half-filled form, as the cart does while the customer types.
+func (a Address) ValidateDraft(prefix string) map[string]string {
 	f := map[string]string{}
 	vals := map[string]string{
 		"line1": a.Line1, "line2": a.Line2, "dependent_locality": a.DependentLocality, "city": a.City,
@@ -76,23 +105,8 @@ func (a Address) Validate(prefix string) map[string]string {
 			f[prefix+k] = fmt.Sprintf("Must be at most %d characters.", n)
 		}
 	}
-	if a.Line1 == "" {
-		f[prefix+"line1"] = "Enter the street address."
-	}
-	if a.City == "" {
-		f[prefix+"city"] = "Enter the city."
-	}
-	switch {
-	case a.CountryCode == "":
-		f[prefix+"country_code"] = "Choose a country."
-	case !ValidCountry(a.CountryCode):
+	if a.CountryCode != "" && !ValidCountry(a.CountryCode) {
 		f[prefix+"country_code"] = "Choose a country from the list."
-	}
-	if needsPostal[a.CountryCode] && a.PostalCode == "" {
-		f[prefix+"postal_code"] = "Enter the postal code."
-	}
-	if needsState[a.CountryCode] && a.State == "" && a.StateCode == "" {
-		f[prefix+"state"] = "Enter the state or province."
 	}
 	if a.Lat != nil && (*a.Lat < -90 || *a.Lat > 90 || *a.Lng < -180 || *a.Lng > 180) {
 		f[prefix+"lat"] = "Location is out of range."

@@ -308,3 +308,35 @@ func (h *handler) tx(ctx context.Context, uid uuid.UUID, fn func(context.Context
 }
 
 func notFound() error { return httpx.NotFound("Address not found.") }
+
+// SaveForUser adds a to the user's address book at checkout, inside the
+// caller's transaction. It does nothing when the same address is already
+// saved or the book is full (checkout must not fail over this).
+func SaveForUser(ctx context.Context, tx pgx.Tx, q *db.Queries, uid uuid.UUID, name, phone string, a Address) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, uid); err != nil {
+		return fmt.Errorf("lock user: %w", err)
+	}
+	owner := uuid.NullUUID{UUID: uid, Valid: true}
+	rows, err := q.ListUserAddresses(ctx, owner)
+	if err != nil {
+		return fmt.Errorf("list addresses: %w", err)
+	}
+	if len(rows) >= MaxPerUser {
+		return nil
+	}
+	for _, r := range rows {
+		if strings.EqualFold(FromRow(r).Format(), a.Format()) {
+			return nil
+		}
+	}
+	_, err = q.InsertAddress(ctx, db.InsertAddressParams{
+		UserID: owner, Label: "", Name: name, Phone: phone,
+		Line1: a.Line1, Line2: a.Line2, DependentLocality: a.DependentLocality, City: a.City, State: a.State,
+		StateCode: a.StateCode, PostalCode: a.PostalCode, CountryCode: a.CountryCode, Lat: a.Lat, Lng: a.Lng,
+		PlaceID: a.PlaceID, Provider: a.Provider, Formatted: a.Formatted, IsDefault: len(rows) == 0,
+	})
+	if err != nil {
+		return fmt.Errorf("save address: %w", err)
+	}
+	return nil
+}

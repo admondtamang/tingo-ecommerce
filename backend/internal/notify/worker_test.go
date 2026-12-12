@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
@@ -36,7 +38,7 @@ func (f *fakeMailer) Send(_ context.Context, m Message) error {
 }
 
 // placeOrder creates a guest cart in the database and checks it out.
-func placeOrder(t *testing.T, d app.Deps, req checkout.Request, coupon string, slugsSizes ...[2]string) checkout.Order {
+func placeOrder(t *testing.T, d app.Deps, req cart.Customer, coupon string, slugsSizes ...[2]string) checkout.Order {
 	t.Helper()
 	ctx := context.Background()
 	raw, hash, err := cart.NewToken()
@@ -66,21 +68,33 @@ func placeOrder(t *testing.T, d app.Deps, req checkout.Request, coupon string, s
 			t.Fatal(err)
 		}
 	}
-	o, err := checkout.NewService(d).Place(ctx, cart.Owner{Token: raw}, req)
+	custJSON, _ := json.Marshal(req)
+	if err := d.Q.SetCartCustomer(ctx, db.SetCartCustomerParams{ID: c.ID, Customer: custJSON}); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := d.Q.LockCart(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, _, err := cart.Load(ctx, d.Q, fresh, time.Now(), cart.Rates{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := checkout.NewService(d, nil).Place(ctx, cart.Owner{Token: raw}, checkout.Request{ExpectedTotal: &view.Totals.Total})
 	if err != nil {
 		t.Fatalf("place order: %v", err)
 	}
 	return o
 }
 
-func request() checkout.Request {
-	return checkout.Request{
-		Email:         "ada@example.com",
-		Phone:         "+1 503 555 0100",
-		Name:          "Ada <Lovelace>",
-		Address:       cart.Address{Line1: "12 Analytical St", City: "Portland", PostalCode: "97201"},
-		Note:          `Ring twice <script>alert("x")</script>`,
-		PaymentMethod: "cod",
+func request() cart.Customer {
+	return cart.Customer{
+		Email: "ada@example.com",
+		Phone: "+1 503 555 0100",
+		Name:  "Ada <Lovelace>",
+		Address: &address.Address{Line1: "12 Analytical St", City: "Portland", State: "OR", StateCode: "OR",
+			PostalCode: "97201", CountryCode: "US"},
+		Note: `Ring twice <script>alert("x")</script>`,
 	}
 }
 

@@ -11,27 +11,33 @@ import (
 	"strings"
 	"time"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
 // Error codes specific to checkout (cart problem codes are reused as-is).
 const (
-	ErrCartEmpty   = "cart_empty"
-	ErrCartInvalid = "cart_invalid"
+	ErrCartEmpty    = "cart_empty"
+	ErrCartInvalid  = "cart_invalid"
+	ErrTotalChanged = "total_changed"
 )
 
 // Service places orders.
 type Service struct {
 	d   app.Deps
+	ups shipping.Rater // nil when UPS is not configured
 	now func() time.Time
 }
 
-func NewService(d app.Deps) *Service { return &Service{d: d, now: time.Now} }
+func NewService(d app.Deps, ups shipping.Rater) *Service {
+	return &Service{d: d, ups: ups, now: time.Now}
+}
 
 func errCartEmpty() *httpx.Error {
 	return httpx.New(http.StatusConflict, ErrCartEmpty, "Your cart is empty.")
@@ -42,9 +48,8 @@ func errCartEmpty() *httpx.Error {
 // returned order carries the one-time access key. Business failures are
 // *httpx.Error values.
 func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Order, error) {
-	req.normalize()
-	if fields := req.validate(); fields != nil {
-		return Order{}, httpx.Validation(fields)
+	if req.ExpectedTotal == nil {
+		return Order{}, httpx.Validation(map[string]string{"expected_total": "Send the total you saw."})
 	}
 
 	dbCart, err := cart.Find(ctx, s.d.Q, owner)
@@ -53,6 +58,10 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	}
 	if err != nil {
 		return Order{}, fmt.Errorf("find cart: %w", err)
+	}
+	// Refresh the UPS quote before taking locks: the transaction reads the cache only.
+	if _, _, err := cart.Load(ctx, s.d.Q, dbCart, s.now(), s.rates(true)); err != nil {
+		return Order{}, err
 	}
 
 	tx, err := s.d.Pool.Begin(ctx)
@@ -72,12 +81,16 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		return Order{}, fmt.Errorf("lock cart: %w", err)
 	}
 	now := s.now()
-	view, _, err := cart.Load(ctx, q, locked, now)
+	view, _, err := cart.Load(ctx, q, locked, now, s.rates(false))
 	if err != nil {
 		return Order{}, err
 	}
 	if len(view.Items) == 0 {
 		return Order{}, errCartEmpty()
+	}
+	cust := view.Customer
+	if fields := validateCustomer(cust); fields != nil {
+		return Order{}, httpx.Validation(fields)
 	}
 
 	// 2. Anything that makes the cart unpurchasable.
@@ -90,6 +103,17 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	if locked.CouponID.Valid && view.Coupon == nil {
 		p := couponProblem(view)
 		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: p.Code, Message: p.Message, Cart: view}
+	}
+	// 3b. The delivery option chosen is gone, or the total moved since the
+	//     customer looked: show them the new cart instead of charging it.
+	if locked.ShippingMethod != nil && *locked.ShippingMethod != view.Shipping.Method {
+		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: cart.ErrShippingUnavailable,
+			Message: "Your delivery option is no longer available. Please choose again.", Cart: view}
+	}
+	if view.Totals.Total != *req.ExpectedTotal {
+		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: ErrTotalChanged,
+			Message: fmt.Sprintf("Your total is now %s. Please review it and place the order again.", cart.Money(view.Totals.Total)),
+			Cart:    view}
 	}
 
 	// 4. Take stock. Variants are locked in a global order to avoid deadlocks
@@ -131,23 +155,24 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	}
 
 	// 7. The order, its per-vendor split and price snapshots.
-	addr, err := json.Marshal(req.Address)
+	addr, err := json.Marshal(cust.Address)
 	if err != nil {
 		return Order{}, fmt.Errorf("encode address: %w", err)
 	}
-	billing, err := json.Marshal(req.billing())
+	billing, err := json.Marshal(billing(cust))
 	if err != nil {
 		return Order{}, fmt.Errorf("encode billing: %w", err)
 	}
 	order, err := q.InsertOrder(ctx, db.InsertOrderParams{
 		UserID:          uuid.NullUUID{UUID: owner.UserID, Valid: owner.SignedIn()},
 		AccessKeyHash:   accessHash,
-		Email:           optional(req.Email),
-		Phone:           optional(req.Phone),
-		CustomerName:    req.Name,
+		Email:           optional(cust.Email),
+		Phone:           optional(cust.Phone),
+		CustomerName:    cust.Name,
 		ShippingAddress: addr,
 		BillingAddress:  billing,
-		Note:            req.Note,
+		Note:            cust.Note,
+		ShippingMethod:  view.Shipping.Method,
 		CouponCode:      couponCode,
 		SubtotalCents:   view.Totals.Subtotal,
 		DiscountCents:   view.Totals.Discount,
@@ -159,14 +184,20 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	}
 	vendorOrderID := make(map[uuid.UUID]uuid.UUID, len(view.Vendors))
 	for _, g := range view.Vendors {
-		total := g.Subtotal - g.Discount
+		goods := g.Subtotal - g.Discount // commission is on products only, never shipping
+		detail, err := json.Marshal(shippingDetail(view))
+		if err != nil {
+			return Order{}, fmt.Errorf("encode shipping detail: %w", err)
+		}
 		vo, err := q.InsertVendorOrder(ctx, db.InsertVendorOrderParams{
 			OrderID:         order.ID,
 			VendorID:        g.Vendor.ID,
 			SubtotalCents:   g.Subtotal,
 			DiscountCents:   g.Discount,
-			TotalCents:      total,
-			CommissionCents: total * int64(g.CommissionBps) / 10000,
+			TotalCents:      goods + g.Shipping,
+			CommissionCents: goods * int64(g.CommissionBps) / 10000,
+			ShippingCents:   g.Shipping,
+			ShippingDetail:  detail,
 		})
 		if err != nil {
 			return Order{}, fmt.Errorf("insert vendor order: %w", err)
@@ -212,7 +243,14 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		}
 	}
 
-	// 9. The cart is consumed.
+	// 9. Keep the address for next time, when asked.
+	if owner.SignedIn() && cust.SaveAddress {
+		if err := address.SaveForUser(ctx, tx, q, owner.UserID, cust.Name, cust.Phone, *cust.Address); err != nil {
+			return Order{}, err
+		}
+	}
+
+	// 10. The cart is consumed.
 	if err := q.DeleteCart(ctx, locked.ID); err != nil {
 		return Order{}, fmt.Errorf("delete cart: %w", err)
 	}
@@ -249,7 +287,7 @@ func (s *Service) conflictWithFreshCart(ctx context.Context, owner cart.Owner, c
 		s.d.Log.Warn("checkout: reload cart after conflict", "err", err)
 		return e
 	}
-	view, _, err := cart.Load(ctx, s.d.Q, dbCart, s.now())
+	view, _, err := cart.Load(ctx, s.d.Q, dbCart, s.now(), s.rates(true))
 	if err != nil {
 		s.d.Log.Warn("checkout: reload cart after conflict", "err", err)
 		return e
@@ -262,6 +300,19 @@ func (s *Service) conflictWithFreshCart(ctx context.Context, owner cart.Owner, c
 		}
 	}
 	return e
+}
+
+func (s *Service) rates(live bool) cart.Rates { return cart.Rates{UPS: s.ups, Live: live} }
+
+// shippingDetail is vendor_orders.shipping_detail: how this vendor's share travels.
+func shippingDetail(view cart.Cart) map[string]any {
+	d := map[string]any{"method": view.Shipping.Method}
+	for _, o := range view.Shipping.Options {
+		if o.Method == view.Shipping.Method && o.Service != "" {
+			d["service"] = o.Service
+		}
+	}
+	return d
 }
 
 // blockingMessage summarises why the cart can't be checked out.
