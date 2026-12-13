@@ -187,7 +187,7 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, orderID uuid.UUID
 		Name:     o.CustomerName,
 		Subtotal: cart.Money(o.Totals.Subtotal),
 		Shipping: shippingLabel(o.Totals.Shipping),
-		Method:   methodLabel(o.ShippingMethod),
+		Method:   cart.MethodName(o.ShippingMethod),
 		Total:    cart.Money(o.Totals.Total),
 		Address:  addressOf(o),
 		OrderURL: orderURL(p.d.Cfg.StoreURL, o.Number),
@@ -244,7 +244,7 @@ func (p *Processor) sendVendorNewOrder(ctx context.Context, orderID, vendorID uu
 		Number:   o.Number,
 		Vendor:   vo.VendorName,
 		Subtotal: cart.Money(vo.SubtotalCents),
-		Method:   methodLabel(o.ShippingMethod),
+		Method:   cart.MethodName(o.ShippingMethod),
 		Shipping: shippingLabel(vo.ShippingCents),
 		Total:    cart.Money(vo.TotalCents),
 		Customer: o.CustomerName,
@@ -290,13 +290,6 @@ func rowOf(it checkout.OrderItem) itemRow {
 
 func addressOf(o checkout.Order) addressLines {
 	return addressLines{Name: o.CustomerName, Lines: o.ShippingAddress.Lines()}
-}
-
-func methodLabel(m string) string {
-	if m == cart.MethodUPS {
-		return cart.UPSService
-	}
-	return "Cash on delivery courier"
 }
 
 func shippingLabel(cents int64) string {

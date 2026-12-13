@@ -238,7 +238,7 @@ func (c *Cart) applyShipping(in Input) {
 		}
 		if pick != nil && in.Method != "" && len(in.Lines) > 0 {
 			c.Errors = append(c.Errors, Problem{Code: ErrShippingChanged,
-				Message: fmt.Sprintf("%s is not available for this cart right now, so %s is used.", methodName(want), methodName(pick.Method))})
+				Message: fmt.Sprintf("%s is not available for this cart right now, so %s is used.", MethodName(want), MethodName(pick.Method))})
 		}
 	}
 	if pick == nil {
@@ -267,7 +267,8 @@ func (c *Cart) applyShipping(in Input) {
 	}
 }
 
-func methodName(m string) string {
+// MethodName is how a shipping method is named to people (cart messages, emails).
+func MethodName(m string) string {
 	if m == MethodUPS {
 		return UPSService
 	}

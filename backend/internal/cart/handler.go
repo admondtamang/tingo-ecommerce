@@ -312,7 +312,7 @@ func (h *handler) setShipping(c echo.Context) error {
 		for _, o := range view.Shipping.Options {
 			// Without a fresh UPS quote in hand, accept: the reload after commit decides.
 			if o.Method == req.Method && !o.Available && !(o.Reason == ReasonUPSError && view.NeedsRates()) {
-				return tc.conflict(ctx, ErrShippingUnavailable, fmt.Sprintf("%s is not available for this cart.", methodName(req.Method)))
+				return tc.conflict(ctx, ErrShippingUnavailable, fmt.Sprintf("%s is not available for this cart.", MethodName(req.Method)))
 			}
 		}
 		if err := tc.q.SetCartShippingMethod(ctx, db.SetCartShippingMethodParams{ID: tc.cart.ID, ShippingMethod: &req.Method}); err != nil {

@@ -28,7 +28,7 @@ export function sameBilling(shippingName: string, shipping: FullAddress, billing
   return billing.name === shippingName && addressLines(billing).join("|") === addressLines(shipping).join("|");
 }
 
-/** How an order travels: "UPS Ground" or the vendor's cash-on-delivery courier. */
+/** How an order travels: "UPS Ground" or "cash on delivery". */
 export function shippingMethodLabel(m: "cod" | "ups"): string {
-  return m === "ups" ? "UPS Ground" : "cash on delivery courier";
+  return m === "ups" ? "UPS Ground" : "cash on delivery"; // same names as cart.MethodName in Go
 }
