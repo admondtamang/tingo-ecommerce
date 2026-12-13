@@ -127,8 +127,6 @@ sequenceDiagram
         S-->>W: 409 cart_invalid + fresh cart
     else coupon attached but no longer valid
         S-->>W: 409 coupon_* + fresh cart
-    else chosen method not available
-        S-->>W: 409 shipping_unavailable + fresh cart
     else total differs from expected_total
         S-->>W: 409 total_changed + fresh cart
     end
@@ -143,6 +141,8 @@ sequenceDiagram
     S-->>W: 201 Order (+ access_key for guests)
 ```
 
+- If the chosen method fell back (UPS down), the shopper sees COD and its total; checkout places a COD order. The
+  web sends the total shown on screen as `expected_total`, so any change they did not see answers `total_changed`.
 - Field keys of the 422: `contact`, `email`, `phone`, `name`, `address.<field>`, `billing.name`, `billing.<field>`, `note`.
 - A failed stock or coupon UPDATE rolls back and answers 409 with the fresh cart, so the UI shows what changed.
 - Concurrency is tested: 20 concurrent checkouts for the last unit → exactly one order.
@@ -157,9 +157,10 @@ sequenceDiagram
 | `insufficient_stock`, `unavailable`, `cod_unavailable` | 409 (blocking) | Fix the cart before checkout (`cod_unavailable` only when no delivery option is left) |
 | `coupon_invalid`, `coupon_expired`, `coupon_exhausted`, `coupon_min_subtotal` | 409 at checkout / info in cart | Coupon doesn't apply |
 | `shipping_method_changed` | info in cart | The chosen delivery option is unavailable; another one is used |
-| `shipping_unavailable` | 409 | `PUT /store/cart/shipping` for an unavailable option, or at checkout when the chosen one went away |
+| `shipping_unavailable` | 409 | `PUT /store/cart/shipping` for an unavailable option |
 | `total_changed` | 409 | The total moved since the customer saw it; the fresh cart is attached |
 | `cart_empty` | 409 | Nothing to buy |
 | `validation_failed` | 422 | `fields` holds per-field messages |
+| `rate_limited` | 429 | `PATCH /store/cart/customer` and `PUT /store/cart/shipping`: 1 per second per IP, burst 30 (they can call UPS) |
 
 Verified against: `i-shipping` @ I6

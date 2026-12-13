@@ -17,12 +17,17 @@ import (
 // when the address changes, lets the customer pick UPS, and checkout charges it.
 func TestCartUPSShipping(t *testing.T) {
 	var rates atomic.Int32
+	var upsDown atomic.Bool
 	ups := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/security/v1/oauth/token":
 			fmt.Fprint(w, `{"access_token":"tok","expires_in":"14399"}`)
 		case "/api/rating/v2403/Rate":
 			rates.Add(1)
+			if upsDown.Load() {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 			fmt.Fprint(w, `{"RateResponse":{"RatedShipment":{"TotalCharges":{"CurrencyCode":"USD","MonetaryValue":"12.90"}}}}`)
 		}
 	}))
@@ -81,5 +86,26 @@ func TestCartUPSShipping(t *testing.T) {
 	}
 	if voCommission*10000 > (voTotal-voShipping)*10000 { // commission is on products only
 		t.Fatalf("commission %d", voCommission)
+	}
+
+	// UPS goes down after the shopper picked it: the cart falls back to COD and
+	// says so; checking out with the total shown places a COD order (no 409 loop).
+	c.cart(http.MethodPost, "/store/cart/items", addReq{c.variant("french-terry-crewneck", "L"), 1})
+	c.cart(http.MethodPatch, "/store/cart/customer", map[string]any{"email": "ada@example.com", "name": "Ada", "address": austin})
+	c.cart(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "ups"})
+	upsDown.Store(true)
+	austin["postal_code"] = "78703"
+	got = c.cart(http.MethodPatch, "/store/cart/customer", map[string]any{"address": austin})
+	if got.Shipping.Method != cart.MethodCOD || got.Totals.Shipping != 300 || len(got.Errors) != 1 || got.Errors[0].Code != cart.ErrShippingChanged {
+		t.Fatalf("fallback: %+v errors %+v", got.Shipping, got.Errors)
+	}
+	if rec := c.do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": got.Totals.Total}); rec.Code != http.StatusCreated {
+		t.Fatalf("checkout after fallback %d: %s", rec.Code, rec.Body)
+	}
+	if err := d.Pool.QueryRow(ctx, `SELECT shipping_method, shipping_cents FROM orders ORDER BY created_at DESC LIMIT 1`).Scan(&method, &shippingCents); err != nil {
+		t.Fatal(err)
+	}
+	if method != "cod" || shippingCents != 300 {
+		t.Fatalf("fallback order: %s %d", method, shippingCents)
 	}
 }

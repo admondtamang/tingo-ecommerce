@@ -124,6 +124,8 @@ export function CheckoutView() {
     );
   }
 
+  const shownTotal = cart.totals.total;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!draft) return;
@@ -141,9 +143,9 @@ export function CheckoutView() {
       requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
-    const current = await cartApi.get();
     try {
-      const order = await checkoutApi.placeOrder({ expected_total: current.totals.total });
+      // The total on screen: if the server's differs, it answers 409 total_changed and the shopper sees the new one.
+      const order = await checkoutApi.placeOrder({ expected_total: shownTotal });
       await reload();
       router.push(`/orders/${order.number}`);
     } catch (err) {

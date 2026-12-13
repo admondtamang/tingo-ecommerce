@@ -20,6 +20,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -38,14 +40,24 @@ type handler struct {
 // Register mounts the cart routes under /store. ups is nil when UPS is off.
 func Register(g *echo.Group, d app.Deps, ups shipping.Rater) {
 	h := &handler{pool: d.Pool, q: d.Q, ups: ups, now: time.Now}
+	// Address and delivery changes can call UPS: cap them per IP so a script can't burn the UPS quota.
+	limit := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
+			Rate: rate.Every(time.Second), Burst: 30, ExpiresIn: 10 * time.Minute,
+		}),
+		IdentifierExtractor: func(c echo.Context) (string, error) { return c.RealIP(), nil },
+		DenyHandler: func(c echo.Context, _ string, _ error) error {
+			return httpx.New(http.StatusTooManyRequests, "rate_limited", "Too many changes. Please wait a moment.")
+		},
+	})
 	g.GET("/cart", h.get)
 	g.POST("/cart/items", h.addItem)
 	g.PATCH("/cart/items/:id", h.updateItem)
 	g.DELETE("/cart/items/:id", h.removeItem)
 	g.POST("/cart/coupon", h.applyCoupon)
 	g.DELETE("/cart/coupon", h.removeCoupon)
-	g.PATCH("/cart/customer", h.updateCustomer)
-	g.PUT("/cart/shipping", h.setShipping)
+	g.PATCH("/cart/customer", h.updateCustomer, limit)
+	g.PUT("/cart/shipping", h.setShipping, limit)
 }
 
 // ── Requests ───────────────────────────────────────────────────────

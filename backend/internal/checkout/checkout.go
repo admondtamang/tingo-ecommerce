@@ -104,12 +104,8 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		p := couponProblem(view)
 		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: p.Code, Message: p.Message, Cart: view}
 	}
-	// 3b. The delivery option chosen is gone, or the total moved since the
-	//     customer looked: show them the new cart instead of charging it.
-	if locked.ShippingMethod != nil && *locked.ShippingMethod != view.Shipping.Method {
-		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: cart.ErrShippingUnavailable,
-			Message: "Your delivery option is no longer available. Please choose again.", Cart: view}
-	}
+	// 3b. The total moved since the customer looked (prices, or a delivery
+	//     fallback they were not shown): show them the new cart instead of charging it.
 	if view.Totals.Total != *req.ExpectedTotal {
 		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: ErrTotalChanged,
 			Message: fmt.Sprintf("Your total is now %s. Please review it and place the order again.", cart.Money(view.Totals.Total)),
