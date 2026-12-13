@@ -33,9 +33,9 @@ DELETE FROM carts WHERE id = $1;
 SELECT ci.id AS item_id, ci.quantity, ci.created_at,
        pv.id AS variant_id, pv.sku, pv.size, pv.stock,
        p.id AS product_id, p.slug, p.title, p.color, p.image_url, p.price_cents, p.status AS product_status,
-       p.cod_eligible,
+       p.cod_eligible, p.weight_g, p.length_mm, p.width_mm, p.height_mm, p.free_shipping,
        v.id AS vendor_id, v.name AS vendor_name, v.cod_enabled AS vendor_cod_enabled, v.active AS vendor_active,
-       v.commission_bps
+       v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id
 FROM cart_items ci
 JOIN product_variants pv ON pv.id = ci.variant_id
 JOIN products p ON p.id = pv.product_id
@@ -83,6 +83,14 @@ DELETE FROM carts WHERE user_id IS NULL AND updated_at < @idle_before;
 -- After a merge: keep the user's coupon/customer, fill gaps from the guest cart.
 UPDATE carts t SET
     coupon_id = COALESCE(t.coupon_id, g.coupon_id),
+    shipping_method = COALESCE(t.shipping_method, g.shipping_method),
     customer  = CASE WHEN t.customer = '{}'::jsonb THEN g.customer ELSE g.customer || t.customer END
 FROM carts g
 WHERE t.id = @target_cart_id AND g.id = @source_cart_id;
+
+-- name: SetCartShippingMethod :exec
+UPDATE carts SET shipping_method = $2, updated_at = now() WHERE id = $1;
+
+-- name: SetCartShippingRates :exec
+-- A cache, not cart state: does not bump the version.
+UPDATE carts SET shipping_rates = $2 WHERE id = $1;

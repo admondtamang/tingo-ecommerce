@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Building2, ExternalLink, LogOut, Package, ReceiptText, ScrollText, ShieldCheck, Store, Tags, TicketPercent, UserCog, Users } from "lucide-react";
+import { Building2, ExternalLink, LogOut, Package, ReceiptText, ScrollText, ShieldCheck, Store, Tags, TicketPercent, Truck, UserCog, Users } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import type { AdminCurrentVendor, AdminMe } from "@/lib/types";
 import { Notice } from "../ui";
@@ -142,6 +142,7 @@ const platformNav = [
   { href: "/admin/platform/users", label: "Members", icon: UserCog },
   { href: "/admin/platform/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/admin/platform/categories", label: "Categories", icon: Tags },
+  { href: "/admin/platform/shipping", label: "Shipping", icon: Truck },
   { href: "/admin/platform/audit", label: "Audit log", icon: ScrollText },
 ];
 

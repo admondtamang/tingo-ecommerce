@@ -16,6 +16,7 @@ import (
 const adoptCartDetails = `-- name: AdoptCartDetails :exec
 UPDATE carts t SET
     coupon_id = COALESCE(t.coupon_id, g.coupon_id),
+    shipping_method = COALESCE(t.shipping_method, g.shipping_method),
     customer  = CASE WHEN t.customer = '{}'::jsonb THEN g.customer ELSE g.customer || t.customer END
 FROM carts g
 WHERE t.id = $1 AND g.id = $2
@@ -44,7 +45,7 @@ func (q *Queries) BumpCartVersion(ctx context.Context, id uuid.UUID) (int32, err
 }
 
 const createGuestCart = `-- name: CreateGuestCart :one
-INSERT INTO carts (token_hash) VALUES ($1) RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at
+INSERT INTO carts (token_hash) VALUES ($1) RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates
 `
 
 func (q *Queries) CreateGuestCart(ctx context.Context, tokenHash []byte) (Cart, error) {
@@ -59,6 +60,8 @@ func (q *Queries) CreateGuestCart(ctx context.Context, tokenHash []byte) (Cart, 
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ShippingMethod,
+		&i.ShippingRates,
 	)
 	return i, err
 }
@@ -66,7 +69,7 @@ func (q *Queries) CreateGuestCart(ctx context.Context, tokenHash []byte) (Cart, 
 const createUserCart = `-- name: CreateUserCart :one
 INSERT INTO carts (user_id, customer) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET updated_at = carts.updated_at
-RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at
+RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates
 `
 
 type CreateUserCartParams struct {
@@ -87,6 +90,8 @@ func (q *Queries) CreateUserCart(ctx context.Context, arg CreateUserCartParams) 
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ShippingMethod,
+		&i.ShippingRates,
 	)
 	return i, err
 }
@@ -131,7 +136,7 @@ func (q *Queries) DeleteIdleGuestCarts(ctx context.Context, idleBefore time.Time
 }
 
 const getCartByTokenHash = `-- name: GetCartByTokenHash :one
-SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at FROM carts WHERE token_hash = $1
+SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates FROM carts WHERE token_hash = $1
 `
 
 func (q *Queries) GetCartByTokenHash(ctx context.Context, tokenHash []byte) (Cart, error) {
@@ -146,12 +151,14 @@ func (q *Queries) GetCartByTokenHash(ctx context.Context, tokenHash []byte) (Car
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ShippingMethod,
+		&i.ShippingRates,
 	)
 	return i, err
 }
 
 const getCartByUser = `-- name: GetCartByUser :one
-SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at FROM carts WHERE user_id = $1
+SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates FROM carts WHERE user_id = $1
 `
 
 func (q *Queries) GetCartByUser(ctx context.Context, userID uuid.NullUUID) (Cart, error) {
@@ -166,6 +173,8 @@ func (q *Queries) GetCartByUser(ctx context.Context, userID uuid.NullUUID) (Cart
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ShippingMethod,
+		&i.ShippingRates,
 	)
 	return i, err
 }
@@ -245,9 +254,9 @@ const listCartLines = `-- name: ListCartLines :many
 SELECT ci.id AS item_id, ci.quantity, ci.created_at,
        pv.id AS variant_id, pv.sku, pv.size, pv.stock,
        p.id AS product_id, p.slug, p.title, p.color, p.image_url, p.price_cents, p.status AS product_status,
-       p.cod_eligible,
+       p.cod_eligible, p.weight_g, p.length_mm, p.width_mm, p.height_mm, p.free_shipping,
        v.id AS vendor_id, v.name AS vendor_name, v.cod_enabled AS vendor_cod_enabled, v.active AS vendor_active,
-       v.commission_bps
+       v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id
 FROM cart_items ci
 JOIN product_variants pv ON pv.id = ci.variant_id
 JOIN products p ON p.id = pv.product_id
@@ -257,26 +266,34 @@ ORDER BY ci.created_at, ci.id
 `
 
 type ListCartLinesRow struct {
-	ItemID           uuid.UUID `json:"item_id"`
-	Quantity         int32     `json:"quantity"`
-	CreatedAt        time.Time `json:"created_at"`
-	VariantID        uuid.UUID `json:"variant_id"`
-	Sku              string    `json:"sku"`
-	Size             string    `json:"size"`
-	Stock            int32     `json:"stock"`
-	ProductID        uuid.UUID `json:"product_id"`
-	Slug             string    `json:"slug"`
-	Title            string    `json:"title"`
-	Color            string    `json:"color"`
-	ImageUrl         string    `json:"image_url"`
-	PriceCents       int64     `json:"price_cents"`
-	ProductStatus    string    `json:"product_status"`
-	CodEligible      bool      `json:"cod_eligible"`
-	VendorID         uuid.UUID `json:"vendor_id"`
-	VendorName       string    `json:"vendor_name"`
-	VendorCodEnabled bool      `json:"vendor_cod_enabled"`
-	VendorActive     bool      `json:"vendor_active"`
-	CommissionBps    int32     `json:"commission_bps"`
+	ItemID            uuid.UUID     `json:"item_id"`
+	Quantity          int32         `json:"quantity"`
+	CreatedAt         time.Time     `json:"created_at"`
+	VariantID         uuid.UUID     `json:"variant_id"`
+	Sku               string        `json:"sku"`
+	Size              string        `json:"size"`
+	Stock             int32         `json:"stock"`
+	ProductID         uuid.UUID     `json:"product_id"`
+	Slug              string        `json:"slug"`
+	Title             string        `json:"title"`
+	Color             string        `json:"color"`
+	ImageUrl          string        `json:"image_url"`
+	PriceCents        int64         `json:"price_cents"`
+	ProductStatus     string        `json:"product_status"`
+	CodEligible       bool          `json:"cod_eligible"`
+	WeightG           *int32        `json:"weight_g"`
+	LengthMm          *int32        `json:"length_mm"`
+	WidthMm           *int32        `json:"width_mm"`
+	HeightMm          *int32        `json:"height_mm"`
+	FreeShipping      bool          `json:"free_shipping"`
+	VendorID          uuid.UUID     `json:"vendor_id"`
+	VendorName        string        `json:"vendor_name"`
+	VendorCodEnabled  bool          `json:"vendor_cod_enabled"`
+	VendorActive      bool          `json:"vendor_active"`
+	CommissionBps     int32         `json:"commission_bps"`
+	CodFeeCents       int64         `json:"cod_fee_cents"`
+	VendorUpsEnabled  bool          `json:"vendor_ups_enabled"`
+	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
 }
 
 // Everything the calculator needs, read fresh on every request.
@@ -305,11 +322,19 @@ func (q *Queries) ListCartLines(ctx context.Context, cartID uuid.UUID) ([]ListCa
 			&i.PriceCents,
 			&i.ProductStatus,
 			&i.CodEligible,
+			&i.WeightG,
+			&i.LengthMm,
+			&i.WidthMm,
+			&i.HeightMm,
+			&i.FreeShipping,
 			&i.VendorID,
 			&i.VendorName,
 			&i.VendorCodEnabled,
 			&i.VendorActive,
 			&i.CommissionBps,
+			&i.CodFeeCents,
+			&i.VendorUpsEnabled,
+			&i.ShipFromAddressID,
 		); err != nil {
 			return nil, err
 		}
@@ -322,7 +347,7 @@ func (q *Queries) ListCartLines(ctx context.Context, cartID uuid.UUID) ([]ListCa
 }
 
 const lockCart = `-- name: LockCart :one
-SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at FROM carts WHERE id = $1 FOR UPDATE
+SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates FROM carts WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockCart(ctx context.Context, id uuid.UUID) (Cart, error) {
@@ -337,6 +362,8 @@ func (q *Queries) LockCart(ctx context.Context, id uuid.UUID) (Cart, error) {
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ShippingMethod,
+		&i.ShippingRates,
 	)
 	return i, err
 }
@@ -405,6 +432,35 @@ func (q *Queries) SetCartItemQuantity(ctx context.Context, arg SetCartItemQuanti
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setCartShippingMethod = `-- name: SetCartShippingMethod :exec
+UPDATE carts SET shipping_method = $2, updated_at = now() WHERE id = $1
+`
+
+type SetCartShippingMethodParams struct {
+	ID             uuid.UUID `json:"id"`
+	ShippingMethod *string   `json:"shipping_method"`
+}
+
+func (q *Queries) SetCartShippingMethod(ctx context.Context, arg SetCartShippingMethodParams) error {
+	_, err := q.db.Exec(ctx, setCartShippingMethod, arg.ID, arg.ShippingMethod)
+	return err
+}
+
+const setCartShippingRates = `-- name: SetCartShippingRates :exec
+UPDATE carts SET shipping_rates = $2 WHERE id = $1
+`
+
+type SetCartShippingRatesParams struct {
+	ID            uuid.UUID `json:"id"`
+	ShippingRates []byte    `json:"shipping_rates"`
+}
+
+// A cache, not cart state: does not bump the version.
+func (q *Queries) SetCartShippingRates(ctx context.Context, arg SetCartShippingRatesParams) error {
+	_, err := q.db.Exec(ctx, setCartShippingRates, arg.ID, arg.ShippingRates)
+	return err
 }
 
 const upsertCartItem = `-- name: UpsertCartItem :one

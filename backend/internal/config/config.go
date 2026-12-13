@@ -40,6 +40,20 @@ type Config struct {
 	// For local testing only; `tingo dev` turns it on. Refused in production.
 	DevLogin bool
 
+	// GeocoderURL is the Photon instance used for address autocomplete
+	// (GEOCODER_URL). "off" turns autocomplete off (manual entry only).
+	// The public instance is fair-use; self-host Photon in production.
+	GeocoderURL string
+
+	// UPS Rating API (OAuth client credentials). All three set = UPS offered
+	// at checkout; none set = UPS hidden. UPSEnv "production" uses the live
+	// UPS host, anything else the UPS test host (UPS_ENV).
+	UPSClientID      string // UPS_CLIENT_ID
+	UPSClientSecret  string // UPS_CLIENT_SECRET
+	UPSAccountNumber string // UPS_ACCOUNT_NUMBER
+	UPSEnv           string // UPS_ENV: test (default) | production
+	UPSBaseURL       string // UPS_BASE_URL: tests and local fakes only; refused in production
+
 	databaseURLSet bool
 }
 
@@ -58,8 +72,14 @@ func Load() Config {
 		SMTPTLS:      strings.ToLower(os.Getenv("SMTP_TLS")),
 		MailFrom:     env("MAIL_FROM", "TINGO <orders@tingo.store>"),
 
-		DevLogin:       env("DEV_LOGIN", "") == "true",
-		databaseURLSet: dbSet && os.Getenv("DATABASE_URL") != "",
+		DevLogin:         env("DEV_LOGIN", "") == "true",
+		GeocoderURL:      unlessOff(env("GEOCODER_URL", "https://photon.komoot.io")),
+		UPSClientID:      os.Getenv("UPS_CLIENT_ID"),
+		UPSClientSecret:  os.Getenv("UPS_CLIENT_SECRET"),
+		UPSAccountNumber: os.Getenv("UPS_ACCOUNT_NUMBER"),
+		UPSEnv:           strings.ToLower(env("UPS_ENV", "test")),
+		UPSBaseURL:       os.Getenv("UPS_BASE_URL"),
+		databaseURLSet:   dbSet && os.Getenv("DATABASE_URL") != "",
 	}
 }
 
@@ -86,6 +106,12 @@ func (c Config) Validate() error {
 	if _, err := mail.ParseAddress(c.MailFrom); err != nil {
 		bad("MAIL_FROM is not a valid address: %v", err)
 	}
+	if n := countSet(c.UPSClientID, c.UPSClientSecret, c.UPSAccountNumber); n != 0 && n != 3 {
+		bad("set all of UPS_CLIENT_ID, UPS_CLIENT_SECRET and UPS_ACCOUNT_NUMBER, or none (UPS off)")
+	}
+	if c.UPSEnv != "" && c.UPSEnv != "test" && c.UPSEnv != "production" {
+		bad("UPS_ENV must be test or production (got %q)", c.UPSEnv)
+	}
 	store, err := url.Parse(c.StoreURL)
 	if err != nil || store.Host == "" || (store.Scheme != "http" && store.Scheme != "https") {
 		bad("STORE_URL must be an absolute http(s) URL (got %q)", c.StoreURL)
@@ -106,11 +132,31 @@ func (c Config) Validate() error {
 				bad("CORS_ORIGIN entries must use https in production (got %q)", o)
 			}
 		}
+		if c.UPSBaseURL != "" {
+			bad("UPS_BASE_URL is for tests only; use UPS_ENV=production")
+		}
 		if c.SMTPTLS == SMTPTLSAuto {
 			bad("set SMTP_TLS in production (starttls, tls, or none for a private relay)")
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func countSet(vals ...string) int {
+	n := 0
+	for _, v := range vals {
+		if v != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func unlessOff(v string) string {
+	if v == "off" {
+		return ""
+	}
+	return v
 }
 
 func env(key, def string) string {

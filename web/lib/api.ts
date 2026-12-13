@@ -12,6 +12,11 @@
  * sign-in the server merges the guest cart into it, so we drop the token.
  */
 import type {
+  AdminVendorShippingInput,
+  StandardPackage,
+  AddressSuggestions,
+  SavedAddress,
+  SavedAddressInput,
   AdminAuditPage,
   AdminAuditParams,
   AdminCouponParams,
@@ -46,6 +51,7 @@ import type {
   ApiError,
   Cart,
   CartCustomer,
+  ShippingMethod,
   Category,
   CheckoutRequest,
   DevLoginUser,
@@ -162,6 +168,7 @@ export const cartApi = {
   applyCoupon: (code: string) => send<Cart>("POST", "/store/cart/coupon", { code }),
   removeCoupon: () => send<Cart>("DELETE", "/store/cart/coupon"),
   updateCustomer: (customer: CartCustomer) => send<Cart>("PATCH", "/store/cart/customer", customer),
+  setShipping: (method: ShippingMethod) => send<Cart>("PUT", "/store/cart/shipping", { method }),
 };
 
 function orderKeys(): Record<string, string> {
@@ -224,6 +231,22 @@ export const authApi = {
   orders: () => browserFetch<AccountOrder[]>("/store/account/orders"),
 };
 
+/** Customer address book (signed in). */
+export const addressApi = {
+  list: () => browserFetch<{ items: SavedAddress[] }>("/store/account/addresses"),
+  create: (a: SavedAddressInput) => send<SavedAddress>("POST", "/store/account/addresses", a),
+  update: (id: string, a: SavedAddressInput) => send<SavedAddress>("PUT", `/store/account/addresses/${id}`, a),
+  remove: (id: string) => send<void>("DELETE", `/store/account/addresses/${id}`),
+  makeDefault: (id: string) => send<{ items: SavedAddress[] }>("POST", `/store/account/addresses/${id}/default`),
+};
+
+/** Address autocomplete, proxied by the API (Photon / OpenStreetMap). */
+export function searchAddresses(q: string, country: string, signal?: AbortSignal): Promise<AddressSuggestions> {
+  const p = new URLSearchParams({ q });
+  if (country) p.set("country", country);
+  return browserFetch<AddressSuggestions>(`/store/geo/autocomplete?${p}`, { signal });
+}
+
 // ── Admin (browser; the session is an HttpOnly cookie on this origin) ──
 
 /** Vendor screens: every call is scoped to one vendor. */
@@ -246,6 +269,8 @@ export const adminApi = {
     send<AdminOrderDetail>("PATCH", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`, { status }),
   vendor: (vendor: string) => browserFetch<AdminVendorDetail>(vendorPath(vendor)),
   updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
+  updateShipping: (vendor: string, s: AdminVendorShippingInput) =>
+    send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/shipping`, s),
   products: (vendor: string, params: AdminProductParams = {}) =>
     browserFetch<ListResponse<AdminProduct>>(`${vendorPath(vendor)}/products${query(params)}`),
   product: (vendor: string, id: string) => browserFetch<AdminProductForm>(productPath(vendor, id)),
@@ -277,6 +302,8 @@ export const adminApi = {
     /** Emails the user a one-time "set a new password" link. */
     sendPasswordReset: (id: string) => send<void>("POST", `${platform}/users/${encodeURIComponent(id)}/password-reset`),
     audit: (params: AdminAuditParams = {}) => browserFetch<AdminAuditPage>(`${platform}/audit${query(params)}`),
+    standardPackage: () => browserFetch<StandardPackage>(`${platform}/settings/shipping`),
+    updateStandardPackage: (p: StandardPackage) => send<StandardPackage>("PUT", `${platform}/settings/shipping`, p),
     orgs: (params: ListParams = {}) => browserFetch<ListResponse<AdminOrganization>>(`${platform}/orgs${query(params)}`),
     createOrg: (name: string) => send<AdminOrganization>("POST", `${platform}/orgs`, { name }),
     vendors: (params: AdminVendorParams = {}) => browserFetch<ListResponse<AdminVendor>>(`${platform}/vendors${query(params)}`),

@@ -1,0 +1,135 @@
+package admin_test
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
+	"github.com/google/uuid"
+)
+
+type shippingForm struct {
+	ID           string    `json:"id"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	WeightG      *int32    `json:"weight_g"`
+	LengthMM     *int32    `json:"length_mm"`
+	WidthMM      *int32    `json:"width_mm"`
+	HeightMM     *int32    `json:"height_mm"`
+	WeightUnit   string    `json:"weight_unit"`
+	DimUnit      string    `json:"dim_unit"`
+	FreeShipping bool      `json:"free_shipping"`
+}
+
+func TestProductShippingFields(t *testing.T) {
+	d, e := setup(t, false)
+	owner := signIn(t, e, "owner@knitlab.co")
+	base := vendorPath(vendorID(t, d, "knitlab")) + "/products"
+	product := func(extra map[string]any) map[string]any {
+		m := map[string]any{"title": "Ship Tee", "status": "draft", "price_cents": 1000,
+			"variants": []map[string]any{{"size": "M", "sku": "SHIP-M", "stock": 1}}}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+
+	// Defaults: nothing set, oz + mm, not free.
+	p := testutil.Decode[shippingForm](t, owner.Do(http.MethodPost, base, product(nil)))
+	if p.WeightG != nil || p.LengthMM != nil || p.WeightUnit != "oz" || p.DimUnit != "mm" || p.FreeShipping {
+		t.Fatalf("defaults: %+v", p)
+	}
+
+	// Validation: partial dimensions, bad units, out-of-range values.
+	r := owner.Do(http.MethodPost, base, product(map[string]any{"length_mm": 100, "weight_g": 0, "weight_unit": "lb", "dim_unit": "in"}))
+	testutil.Expect(t, r, http.StatusUnprocessableEntity)
+	f := testutil.Fields(t, r)
+	for _, k := range []string{"width_mm", "height_mm", "weight_g", "weight_unit", "dim_unit"} {
+		if f[k] == "" {
+			t.Errorf("missing field error %q in %v", k, f)
+		}
+	}
+	if f["length_mm"] != "" {
+		t.Errorf("length is fine on its own: %v", f)
+	}
+
+	// Update with everything set (kg/cm remembered, values in g/mm).
+	r = owner.Do(http.MethodPut, base+"/"+p.ID, product(map[string]any{
+		"updated_at": p.UpdatedAt, "weight_g": 1500, "length_mm": 300, "width_mm": 200, "height_mm": 50,
+		"weight_unit": "kg", "dim_unit": "cm", "free_shipping": true,
+	}))
+	testutil.Expect(t, r, http.StatusOK)
+	got := testutil.Decode[shippingForm](t, owner.Do(http.MethodGet, base+"/"+p.ID, nil))
+	if *got.WeightG != 1500 || *got.LengthMM != 300 || *got.HeightMM != 50 || got.WeightUnit != "kg" ||
+		got.DimUnit != "cm" || !got.FreeShipping {
+		t.Fatalf("saved: %+v", got)
+	}
+}
+
+type vendorShipping struct {
+	CodFeeCents       int64      `json:"cod_fee_cents"`
+	UpsEnabled        bool       `json:"ups_enabled"`
+	ShipFromAddressID *uuid.UUID `json:"ship_from_address_id"`
+	ShipFrom          *struct {
+		Line1     string `json:"line1"`
+		StateCode string `json:"state_code"`
+	} `json:"ship_from"`
+}
+
+func TestVendorShippingSettings(t *testing.T) {
+	d, e := setup(t, false)
+	path := vendorPath(vendorID(t, d, "knitlab")) + "/shipping"
+	staff := signIn(t, e, "owner@knitlab.co")
+	addr := map[string]any{"line1": "10 Mill St", "city": "Portland", "state": "Oregon", "postal_code": "97201", "country_code": "US"}
+
+	// UPS needs a ship-from address; fee range checked; address validated with a prefix.
+	r := staff.Do(http.MethodPut, path, map[string]any{"cod_fee_cents": -1, "ups_enabled": true})
+	testutil.Expect(t, r, http.StatusUnprocessableEntity)
+	if f := testutil.Fields(t, r); f["cod_fee_cents"] == "" || f["ups_enabled"] == "" {
+		t.Errorf("fields: %v", f)
+	}
+	r = staff.Do(http.MethodPut, path, map[string]any{"ship_from": map[string]any{"line1": "x"}})
+	if f := testutil.Fields(t, r); f["ship_from.city"] == "" || f["ship_from.country_code"] == "" {
+		t.Errorf("ship_from fields: %v", f)
+	}
+
+	v := testutil.Decode[vendorShipping](t, staff.Do(http.MethodPut, path, map[string]any{"cod_fee_cents": 300, "ups_enabled": true, "ship_from": addr}))
+	if v.CodFeeCents != 300 || !v.UpsEnabled || v.ShipFrom == nil || v.ShipFrom.StateCode != "OR" || v.ShipFromAddressID == nil {
+		t.Fatalf("saved: %+v", v)
+	}
+	first := *v.ShipFromAddressID
+	addr["line1"] = "12 Mill St"
+	v = testutil.Decode[vendorShipping](t, staff.Do(http.MethodPut, path, map[string]any{"cod_fee_cents": 300, "ups_enabled": true, "ship_from": addr}))
+	if *v.ShipFromAddressID != first || v.ShipFrom.Line1 != "12 Mill St" {
+		t.Errorf("second save updates the same row: %+v", v)
+	}
+	v = testutil.Decode[vendorShipping](t, staff.Do(http.MethodPut, path, map[string]any{"cod_fee_cents": 0}))
+	if v.ShipFrom != nil || v.UpsEnabled || v.ShipFromAddressID != nil {
+		t.Errorf("removed: %+v", v)
+	}
+	var n int
+	_ = d.Pool.QueryRow(context.Background(), "SELECT count(*) FROM addresses WHERE id = $1", first).Scan(&n)
+	if n != 0 {
+		t.Error("removed ship-from row is deleted")
+	}
+}
+
+func TestStandardPackage(t *testing.T) {
+	_, e := setup(t, false)
+	super := signIn(t, e, "admin@tingo.store")
+	got := testutil.Decode[map[string]int](t, super.Do(http.MethodGet, "/admin/platform/settings/shipping", nil))
+	if got["standard_weight_g"] != 454 || got["standard_length_mm"] != 300 {
+		t.Fatalf("defaults: %v", got)
+	}
+	r := super.Do(http.MethodPut, "/admin/platform/settings/shipping", map[string]int{"standard_weight_g": 0, "standard_length_mm": 1, "standard_width_mm": 1, "standard_height_mm": 9999})
+	if f := testutil.Fields(t, r); f["standard_weight_g"] == "" || f["standard_height_mm"] == "" {
+		t.Errorf("fields: %v", f)
+	}
+	got = testutil.Decode[map[string]int](t, super.Do(http.MethodPut, "/admin/platform/settings/shipping",
+		map[string]int{"standard_weight_g": 500, "standard_length_mm": 200, "standard_width_mm": 150, "standard_height_mm": 50}))
+	if got["standard_weight_g"] != 500 {
+		t.Errorf("saved: %v", got)
+	}
+	testutil.Expect(t, signIn(t, e, "owner@knitlab.co").Do(http.MethodGet, "/admin/platform/settings/shipping", nil), http.StatusNotFound)
+}

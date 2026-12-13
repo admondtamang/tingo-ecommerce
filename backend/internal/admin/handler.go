@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -77,6 +78,7 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	v := adm.Group("/vendors/:vendor", h.requireVendor)
 	v.GET("", h.getVendor)
 	v.PUT("/profile", h.updateVendorProfile)
+	v.PUT("/shipping", h.updateVendorShipping)
 	v.GET("/orders", h.listOrders)
 	v.GET("/orders/:id", h.getOrder)
 	v.PATCH("/orders/:id", h.updateOrder)
@@ -342,8 +344,9 @@ func (h *handler) me(c echo.Context) error {
 // VendorDetail is the vendor a vendor screen works in, with the caller's role.
 type VendorDetail struct {
 	db.Vendor
-	OrgName string `json:"org_name"`
-	Role    string `json:"role"` // owner | staff (a super admin acting: owner)
+	OrgName  string           `json:"org_name"`
+	Role     string           `json:"role"` // owner | staff (a super admin acting: owner)
+	ShipFrom *address.Address `json:"ship_from"`
 }
 
 func (h *handler) getVendor(c echo.Context) error {
@@ -352,7 +355,16 @@ func (h *handler) getVendor(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, VendorDetail{Vendor: v, OrgName: org.Name, Role: c.Get(ctxOrgRole).(string)})
+	out := VendorDetail{Vendor: v, OrgName: org.Name, Role: c.Get(ctxOrgRole).(string)}
+	if v.ShipFromAddressID.Valid {
+		a, err := h.q.GetAddress(c.Request().Context(), v.ShipFromAddressID.UUID)
+		if err != nil {
+			return fmt.Errorf("ship-from address: %w", err)
+		}
+		sf := address.FromRow(a)
+		out.ShipFrom = &sf
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // ── Orders ───────────────────────────────────────────────────────────
@@ -395,8 +407,10 @@ type OrderDetail struct {
 	BillingAddress  json.RawMessage `json:"billing_address"`
 	Note            string          `json:"note"`
 	CouponCode      *string         `json:"coupon_code"`
+	ShippingMethod  string          `json:"shipping_method"`
 	SubtotalCents   int64           `json:"subtotal_cents"`
 	DiscountCents   int64           `json:"discount_cents"`
+	ShippingCents   int64           `json:"shipping_cents"` // this vendor's share
 	TotalCents      int64           `json:"total_cents"`
 	CommissionCents int64           `json:"commission_cents"`
 	CreatedAt       time.Time       `json:"created_at"`
@@ -430,6 +444,7 @@ func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uui
 		VendorID: o.VendorID, VendorName: o.VendorName,
 		CustomerName: o.CustomerName, Email: o.Email, Phone: o.Phone,
 		ShippingAddress: o.ShippingAddress, BillingAddress: o.BillingAddress, Note: o.Note, CouponCode: o.CouponCode,
+		ShippingMethod: o.ShippingMethod, ShippingCents: o.ShippingCents,
 		SubtotalCents: o.SubtotalCents, DiscountCents: o.DiscountCents, TotalCents: o.TotalCents,
 		CommissionCents: o.CommissionCents, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
 		Items: make([]OrderLine, 0, len(items)),

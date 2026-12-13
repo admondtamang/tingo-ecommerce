@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -41,10 +42,11 @@ func FindByToken(ctx context.Context, q *db.Queries, raw string) (db.Cart, error
 	return q.GetCartByTokenHash(ctx, HashToken(raw))
 }
 
-// Load reads a cart's current lines and coupon and runs the calculator.
-// q may be bound to a transaction (checkout) or the pool (reads).
+// Load reads a cart's current lines, coupon and shipping inputs and runs the
+// calculator. q may be bound to a transaction (checkout) or the pool (reads);
+// inside a transaction pass r.Live=false so UPS is never called under a lock.
 // The raw rows are returned too, for checkout to snapshot.
-func Load(ctx context.Context, q *db.Queries, c db.Cart, now time.Time) (Cart, []db.ListCartLinesRow, error) {
+func Load(ctx context.Context, q *db.Queries, c db.Cart, now time.Time, r Rates) (Cart, []db.ListCartLinesRow, error) {
 	lines, err := q.ListCartLines(ctx, c.ID)
 	if err != nil {
 		return Cart{}, nil, fmt.Errorf("list cart lines: %w", err)
@@ -65,9 +67,29 @@ func Load(ctx context.Context, q *db.Queries, c db.Cart, now time.Time) (Cart, [
 			return Cart{}, nil, fmt.Errorf("decode cart customer: %w", err)
 		}
 	}
-	view := Calculate(Input{Version: c.Version, Lines: lines, Coupon: coupon, Customer: customer, Now: now})
+	st, err := q.GetShippingSettings(ctx)
+	if err != nil {
+		return Cart{}, nil, fmt.Errorf("shipping settings: %w", err)
+	}
+	std := shipping.Package{WeightG: int64(st.StandardWeightG), LengthMM: int64(st.StandardLengthMm),
+		WidthMM: int64(st.StandardWidthMm), HeightMM: int64(st.StandardHeightMm)}
+	ups, stale, err := quote(ctx, q, c, lines, customer, std, r, now)
+	if err != nil {
+		return Cart{}, nil, err
+	}
+	method := ""
+	if c.ShippingMethod != nil {
+		method = *c.ShippingMethod
+	}
+	view := Calculate(Input{Version: c.Version, Lines: lines, Coupon: coupon, Customer: customer, Now: now,
+		Method: method, Std: std, UPS: ups})
+	view.needsRates = stale
 	return view, lines, nil
 }
+
+// NeedsRates reports that the view was built without a fresh UPS quote
+// (Load without Live); load again outside the transaction to get one.
+func (c Cart) NeedsRates() bool { return c.needsRates }
 
 // EmptyView is the cart returned to a shopper who has no cart yet.
 func EmptyView() Cart {

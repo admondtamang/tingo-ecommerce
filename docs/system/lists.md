@@ -1,0 +1,40 @@
+# Lists: paging, sorting, filters, search
+
+Every admin list uses one contract (decided in [plans/F-lists-search.md](../plans/F-lists-search.md)).
+
+## Request (`httpx.ParseList`)
+| Param | Rule |
+|---|---|
+| `page` | ≥ 1, default 1 |
+| `per_page` | default 25 (admin), max 100 (clamped) |
+| `sort` | `field` or `-field`; allow-listed per endpoint, unknown → 422 |
+| `q` | trimmed, ≤ 100 chars, `% _ \\` escaped; matched with `ILIKE` backed by `pg_trgm` GIN indexes (00006) |
+| filters | typed (uuid, enum, bool, date); bad values → 422 |
+
+## Response
+`{items, total, page, per_page, sort}`. Vendor and platform orders add `counts` (per status). The audit log is a keyset
+feed `{items, next_cursor}`.
+
+## SQL pattern
+- Sort: one `CASE` per direction plus an `id` tie-breaker, so offset pages never repeat or skip rows.
+- Optional filters: `(sqlc.narg(x) IS NULL OR col = sqlc.narg(x))`. The pool sets `plan_cache_mode=force_custom_plan`
+  so Postgres plans each call with its real values (`internal/database`).
+
+## Admin web
+```mermaid
+flowchart LR
+    URL[URL ?page&sort&q&filters] -- useListParams --> Q[TanStack Query<br/>adminKeys.*]
+    Q -- api.ts --> API[(GET list)]
+    Q --> T[DataTable - TanStack Table<br/>manual sorting, phone cards]
+    T -- sort / page / filter --> URL
+    W[Any write] -- invalidate adminKeys --> Q
+```
+Paging, sort and filters `router.push` (Back works); search-only changes replace. Any change other than the page resets
+to page 1.
+
+## Known gaps
+At 50k products / 200k orders some sorts still exceed 50 ms (orders default 66–76 ms, deep pages/total sort 100–130 ms,
+product sorts by title/price/stock 350–410 ms). Fixes are listed in the F plan §6. The storefront still loads all
+products (F6–F7 not built).
+
+Verified against: `main` @ 72155b4

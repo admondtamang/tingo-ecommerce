@@ -6,7 +6,7 @@ import { use } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, CircleCheck, Truck } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
-import { isRemote, money, sameBilling } from "@/lib/format";
+import { addressLines, isRemote, money, sameBilling, shippingMethodLabel } from "@/lib/format";
 import type { VendorOrderStatus } from "@/lib/types";
 import { Notice, cls } from "../ui";
 import { AdminHeader, StatusBadge, useVendor, useVendorLinks } from "./admin-shell";
@@ -88,6 +88,10 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                     <dd className={`${cls.price} text-success`}>−{money(order.discount_cents)}</dd>
                   </div>
                 )}
+                <div className="flex justify-between">
+                  <dt className="text-on-surface-variant">Shipping ({shippingMethodLabel(order.shipping_method)})</dt>
+                  <dd className={cls.price}>{order.shipping_cents === 0 ? "Free" : money(order.shipping_cents)}</dd>
+                </div>
                 <div className="flex justify-between font-semibold">
                   <dt>Collect on delivery</dt>
                   <dd className={cls.price}>{money(order.total_cents)}</dd>
@@ -130,10 +134,11 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                   <>
                     <h3 className="mt-3 text-label-md font-semibold text-on-surface-variant">Shipping</h3>
                     <p>
-                      {a.line1}
-                      <br />
-                      {a.city}, {a.postal_code}
+                      {addressLines(a).map((l) => (
+                        <span key={l} className="block">{l}</span>
+                      ))}
                     </p>
+                    <p className="text-body-sm text-on-surface-variant">By {shippingMethodLabel(order.shipping_method)}</p>
                   </>
                 )}
                 {a && order.billing_address && (
@@ -143,11 +148,9 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                       <p className="text-on-surface-variant">Same as shipping</p>
                     ) : (
                       <p>
-                        {order.billing_address.name}
-                        <br />
-                        {order.billing_address.line1}
-                        <br />
-                        {order.billing_address.city}, {order.billing_address.postal_code}
+                        {[order.billing_address.name, ...addressLines(order.billing_address)].map((l) => (
+                          <span key={l} className="block">{l}</span>
+                        ))}
                       </p>
                     )}
                   </>

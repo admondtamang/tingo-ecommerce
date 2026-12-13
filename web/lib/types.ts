@@ -82,7 +82,9 @@ export type CartErrorCode =
   | "coupon_invalid"
   | "coupon_expired"
   | "coupon_min_subtotal"
-  | "coupon_exhausted";
+  | "coupon_exhausted"
+  /** Info: the chosen delivery option is no longer available, another one is used. */
+  | "shipping_method_changed";
 
 export interface CartError {
   code: CartErrorCode;
@@ -122,14 +124,50 @@ export interface AppliedCoupon {
   discount: Cents;
 }
 
-export interface Address {
+/**
+ * Structured postal address (Go: address.Address), used by the address book, the cart, checkout and order snapshots.
+ * `provider` is "photon" when picked from autocomplete, else "manual". Orders placed before plan I only have
+ * line1, city and postal_code filled.
+ */
+export interface FullAddress {
   line1: string;
+  line2: string;
+  /** Ward, tole, neighbourhood. */
+  dependent_locality: string;
   city: string;
+  state: string;
+  /** "CA", "ON"; the server fills it for US/Canada when empty. */
+  state_code: string;
   postal_code: string;
+  /** ISO 3166-1 alpha-2. */
+  country_code: string;
+  lat: number | null;
+  lng: number | null;
+  place_id: string;
+  provider: "photon" | "manual";
+  formatted: string;
+}
+
+/** An entry in the customer's address book (GET /store/account/addresses). */
+export interface SavedAddress extends FullAddress {
+  id: string;
+  label: string;
+  name: string;
+  phone: string;
+  is_default: boolean;
+  created_at: string;
+}
+
+export type SavedAddressInput = FullAddress & { label: string; name: string; phone: string; is_default?: boolean };
+
+/** GET /store/geo/autocomplete. `enabled` is false when the server has autocomplete turned off. */
+export interface AddressSuggestions {
+  items: FullAddress[];
+  enabled: boolean;
 }
 
 /** Who pays, and where. Checkout copies the shipping name and address when they are the same. */
-export interface BillingAddress extends Address {
+export interface BillingAddress extends FullAddress {
   name: string;
 }
 
@@ -137,8 +175,36 @@ export interface CartCustomer {
   email?: string;
   phone?: string;
   name?: string;
-  address?: Address;
+  address?: FullAddress;
+  /** null: billing is the same as shipping. */
+  billing?: BillingAddress | null;
+  /** Signed in: save the shipping address to the address book at checkout. */
+  save_address?: boolean;
   note?: string;
+}
+
+export type ShippingMethod = "cod" | "ups";
+
+/** Why an option can't be chosen right now. */
+export type ShippingReason = "cod_unavailable" | "vendor_cod_only" | "no_ship_from" | "address_needed" | "ups_error";
+
+export interface ShippingOption {
+  method: ShippingMethod;
+  available: boolean;
+  reason?: ShippingReason;
+  /** Sum of the vendors' shares. */
+  total: Cents;
+  /** "UPS Ground" for UPS. */
+  service?: string;
+  vendors: { vendor_id: string; cents: Cents }[];
+  /** standard_package: the product has no weight or size, so the standard package was used. */
+  warnings?: { code: "standard_package"; product_id: string; title: string }[];
+}
+
+/** The cart's delivery choice. UPS is missing from options when the store has no UPS credentials. */
+export interface CartShipping {
+  method: ShippingMethod;
+  options: ShippingOption[];
 }
 
 export interface Cart {
@@ -148,8 +214,9 @@ export interface Cart {
   coupon: AppliedCoupon | null;
   totals: CartTotals;
   customer: CartCustomer;
-  /** Per-vendor breakdown: one checkout becomes one sub-order per vendor. */
-  vendors: { vendor: VendorRef; subtotal: Cents; item_count: number }[];
+  shipping: CartShipping;
+  /** Per-vendor breakdown: one checkout becomes one sub-order per vendor. shipping: its share for the chosen method. */
+  vendors: { vendor: VendorRef; subtotal: Cents; item_count: number; shipping: Cents }[];
   errors: CartError[];
 }
 
@@ -174,29 +241,26 @@ export interface Order {
   email: string | null;
   phone: string | null;
   customer_name: string;
-  shipping_address: Address;
+  shipping_address: FullAddress;
   billing_address: BillingAddress;
   note: string;
+  /** Every order is paid in cash; shipping_method is how it travels. */
   payment_method: "cod";
+  shipping_method: ShippingMethod;
   payment_status: "pending_collection" | "collected";
   coupon_code: string | null;
   totals: CartTotals;
   items: OrderItem[];
-  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; total: Cents }[];
+  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents }[];
   created_at: string;
   /** Returned only once, from checkout: lets a guest re-open their order. */
   access_key?: string;
 }
 
+/** POST /store/checkout. Contact, addresses, note and delivery come from the cart. */
 export interface CheckoutRequest {
-  email?: string;
-  phone?: string;
-  name: string;
-  address: Address;
-  /** Omit when billing is the same as shipping. */
-  billing?: BillingAddress;
-  note?: string;
-  payment_method: "cod";
+  /** The total the customer saw; if the server's differs, 409 total_changed with the fresh cart. */
+  expected_total: Cents;
 }
 
 export interface ApiError {
@@ -240,6 +304,25 @@ export interface AdminVendorDetail {
   org_id: string;
   org_name: string;
   role: AdminRole;
+  /** Shipping settings (plan I3). */
+  cod_fee_cents: Cents;
+  ups_enabled: boolean;
+  ship_from: FullAddress | null;
+}
+
+/** PUT /admin/vendors/:vendor/shipping. UPS needs a ship-from address. */
+export interface AdminVendorShippingInput {
+  cod_fee_cents: Cents;
+  ups_enabled: boolean;
+  ship_from: FullAddress | null;
+}
+
+/** Super admin: the package used for products without weight or size (grams, millimetres). */
+export interface StandardPackage {
+  standard_weight_g: number;
+  standard_length_mm: number;
+  standard_width_mm: number;
+  standard_height_mm: number;
 }
 
 /** What org members edit on their vendor page. */
@@ -441,12 +524,15 @@ export interface AdminOrderDetail {
   customer_name: string;
   email: string | null;
   phone: string | null;
-  shipping_address: Address;
+  shipping_address: FullAddress;
   billing_address: BillingAddress;
   note: string;
   coupon_code: string | null;
+  shipping_method: ShippingMethod;
   subtotal_cents: Cents;
   discount_cents: Cents;
+  /** This vendor's share of shipping. Commission is on products only. */
+  shipping_cents: Cents;
   total_cents: Cents;
   commission_cents: Cents;
   created_at: string;
@@ -526,7 +612,24 @@ export interface AdminVariantForm {
 }
 
 /** A product as the edit form loads it. */
-export interface AdminProductForm {
+export type WeightUnit = "oz" | "kg";
+export type DimUnit = "mm" | "cm";
+
+/**
+ * Optional shipping details of a product. Stored in grams and millimetres; the units only remember what the vendor
+ * typed. A product without weight or size ships as the platform's standard package.
+ */
+export interface ProductShipping {
+  weight_g: number | null;
+  length_mm: number | null;
+  width_mm: number | null;
+  height_mm: number | null;
+  weight_unit: WeightUnit;
+  dim_unit: DimUnit;
+  free_shipping: boolean;
+}
+
+export interface AdminProductForm extends ProductShipping {
   id: string;
   slug: string;
   vendor_id: string;
@@ -545,7 +648,7 @@ export interface AdminProductForm {
 }
 
 /** Always saved for the vendor in the path. */
-export interface AdminProductInput {
+export interface AdminProductInput extends ProductShipping {
   title: string;
   summary: string;
   description: string;

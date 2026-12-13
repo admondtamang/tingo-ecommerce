@@ -113,10 +113,14 @@ func placeOrder(t *testing.T, e *echo.Echo, variant uuid.UUID, qty int) string {
 	r := shop.do(http.MethodPost, "/store/cart/items", map[string]any{"variant_id": variant, "quantity": qty})
 	expect(t, r, http.StatusOK)
 	token := r.Headers.Get("Cart-Token")
-	r = shop.do(http.MethodPost, "/store/checkout", map[string]any{
-		"email": "ada@example.com", "name": "Ada Lovelace", "payment_method": "cod",
-		"address": map[string]string{"line1": "12 Analytical St", "city": "Portland", "postal_code": "97201"},
+	r = shop.do(http.MethodPatch, "/store/cart/customer", map[string]any{
+		"email": "ada@example.com", "name": "Ada Lovelace",
+		"address": map[string]string{"line1": "12 Analytical St", "city": "Portland", "state": "OR",
+			"postal_code": "97201", "country_code": "US"},
 	}, "Cart-Token", token)
+	expect(t, r, http.StatusOK)
+	total := decode[struct{ Totals struct{ Total int64 } }](t, r).Totals.Total
+	r = shop.do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": total}, "Cart-Token", token)
 	expect(t, r, http.StatusCreated)
 	return decode[struct{ Number string }](t, r).Number
 }

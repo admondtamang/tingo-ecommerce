@@ -1,49 +1,24 @@
 package checkout
 
 import (
+	"maps"
 	"regexp"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 )
 
 // Request is the body of POST /store/checkout (CheckoutRequest in web/lib/types.ts).
+// Contact, addresses, note and delivery method come from the cart.
 type Request struct {
-	Email   string       `json:"email"`
-	Phone   string       `json:"phone"`
-	Name    string       `json:"name"`
-	Address cart.Address `json:"address"`
-	// Billing is nil when billing is the same as shipping (the default).
-	Billing       *Billing `json:"billing"`
-	Note          string   `json:"note"`
-	PaymentMethod string   `json:"payment_method"`
-}
-
-// Billing is who pays and where (orders.billing_address).
-type Billing struct {
-	Name       string `json:"name"`
-	Line1      string `json:"line1"`
-	City       string `json:"city"`
-	PostalCode string `json:"postal_code"`
-}
-
-// billing is what the order stores: the billing details given, or the
-// shipping name and address when billing is the same.
-func (r *Request) billing() Billing {
-	if r.Billing != nil {
-		return *r.Billing
-	}
-	return Billing{Name: r.Name, Line1: r.Address.Line1, City: r.Address.City, PostalCode: r.Address.PostalCode}
+	// ExpectedTotal is the total the customer saw; a different server total is a 409 total_changed.
+	ExpectedTotal *int64 `json:"expected_total"`
 }
 
 const (
-	maxNote       = 500
-	maxEmail      = 254
-	maxName       = 120
-	maxLine1      = 200
-	maxCity       = 100
-	maxPostalCode = 20
+	maxEmail = 254
+	maxName  = 120
+	maxNote  = 500
 )
 
 var (
@@ -51,77 +26,56 @@ var (
 	phoneRe = regexp.MustCompile(`^\+?[\d\s()-]{7,}$`)
 )
 
-// normalize trims every free-text field in place.
-func (r *Request) normalize() {
-	r.Email = strings.TrimSpace(r.Email)
-	r.Phone = strings.TrimSpace(r.Phone)
-	r.Name = strings.TrimSpace(r.Name)
-	r.Address.Line1 = strings.TrimSpace(r.Address.Line1)
-	r.Address.City = strings.TrimSpace(r.Address.City)
-	r.Address.PostalCode = strings.TrimSpace(r.Address.PostalCode)
-	if b := r.Billing; b != nil {
-		b.Name = strings.TrimSpace(b.Name)
-		b.Line1 = strings.TrimSpace(b.Line1)
-		b.City = strings.TrimSpace(b.City)
-		b.PostalCode = strings.TrimSpace(b.PostalCode)
-	}
-	r.Note = strings.TrimSpace(r.Note)
-	r.PaymentMethod = strings.TrimSpace(r.PaymentMethod)
-}
-
-// validate returns per-field messages, or nil when the request is valid.
-// Field keys are flat and match the checkout form: contact, email, phone,
-// name, line1, city, postal_code, billing_name, billing_line1, billing_city,
-// billing_postal_code, note, payment_method.
-func (r *Request) validate() map[string]string {
+// validateCustomer returns per-field messages for the cart's customer
+// details, or nil when they are complete. Keys match the checkout form:
+// contact, email, phone, name, address.<field>, billing.name,
+// billing.<field>, note.
+func validateCustomer(c cart.Customer) map[string]string {
 	f := map[string]string{}
-	if r.Email == "" && r.Phone == "" {
+	if c.Email == "" && c.Phone == "" {
 		f["contact"] = "Enter an email address or a phone number."
 	}
-	if r.Email != "" && (len(r.Email) > maxEmail || !emailRe.MatchString(r.Email)) {
+	if c.Email != "" && (len(c.Email) > maxEmail || !emailRe.MatchString(c.Email)) {
 		f["email"] = "Enter a valid email address."
 	}
-	if r.Phone != "" && !phoneRe.MatchString(r.Phone) {
+	if c.Phone != "" && !phoneRe.MatchString(c.Phone) {
 		f["phone"] = "Enter a valid phone number."
 	}
-	required := []struct {
-		key, val, msg string
-		max           int
-	}{
-		{"name", r.Name, "Enter your full name.", maxName},
-		{"line1", r.Address.Line1, "Enter a street address.", maxLine1},
-		{"city", r.Address.City, "Enter a city.", maxCity},
-		{"postal_code", r.Address.PostalCode, "Enter a postal code.", maxPostalCode},
+	nameProblem(f, "name", c.Name, "Enter your full name.")
+	if c.Address == nil {
+		f["address.line1"] = "Enter the street address."
+	} else {
+		maps.Copy(f, c.Address.Validate("address."))
 	}
-	if b := r.Billing; b != nil {
-		required = append(required, []struct {
-			key, val, msg string
-			max           int
-		}{
-			{"billing_name", b.Name, "Enter the billing name.", maxName},
-			{"billing_line1", b.Line1, "Enter a billing street address.", maxLine1},
-			{"billing_city", b.City, "Enter a billing city.", maxCity},
-			{"billing_postal_code", b.PostalCode, "Enter a billing postal code.", maxPostalCode},
-		}...)
+	if b := c.Billing; b != nil {
+		nameProblem(f, "billing.name", b.Name, "Enter the billing name.")
+		maps.Copy(f, b.Address.Validate("billing."))
 	}
-	for _, x := range required {
-		switch {
-		case x.val == "":
-			f[x.key] = x.msg
-		case utf8.RuneCountInString(x.val) > x.max:
-			f[x.key] = "This is too long."
-		}
-	}
-	if utf8.RuneCountInString(r.Note) > maxNote {
+	if utf8.RuneCountInString(c.Note) > maxNote {
 		f["note"] = "Keep the note under 500 characters."
-	}
-	if r.PaymentMethod != "cod" {
-		f["payment_method"] = "Cash on Delivery is the only payment method."
 	}
 	if len(f) == 0 {
 		return nil
 	}
 	return f
+}
+
+func nameProblem(f map[string]string, key, val, missing string) {
+	switch {
+	case val == "":
+		f[key] = missing
+	case utf8.RuneCountInString(val) > maxName:
+		f[key] = "This is too long."
+	}
+}
+
+// billing is what the order stores: the billing details given, or the
+// shipping name and address when billing is the same.
+func billing(c cart.Customer) cart.Billing {
+	if c.Billing != nil {
+		return *c.Billing
+	}
+	return cart.Billing{Name: c.Name, Address: *c.Address}
 }
 
 func optional(s string) *string {

@@ -38,6 +38,8 @@ func registerPlatform(g *echo.Group, h *handler) {
 	g.PUT("/categories/:id", h.updateCategory)
 	g.DELETE("/categories/:id", h.deleteCategory)
 	g.GET("/audit", h.listAudit)
+	g.GET("/settings/shipping", h.getShippingSettings)
+	g.PUT("/settings/shipping", h.updateShippingSettings)
 	g.GET("/orders", h.listPlatformOrders)
 	g.GET("/products", h.listPlatformProducts)
 	g.GET("/users", h.listUsers)

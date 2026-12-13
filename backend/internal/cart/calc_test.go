@@ -4,7 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/google/uuid"
 )
 
@@ -189,5 +191,128 @@ func TestMoney(t *testing.T) {
 		if got := Money(cents); got != want {
 			t.Errorf("Money(%d) = %s, want %s", cents, got, want)
 		}
+	}
+}
+
+// ── Shipping ───────────────────────────────────────────────────────
+
+func addr() *address.Address {
+	return &address.Address{Line1: "1 Main St", City: "Austin", State: "TX", PostalCode: "78701", CountryCode: "US"}
+}
+
+func shipOpts(fee int64, ups bool, opts ...lineOpt) lineOpt {
+	return func(l *db.ListCartLinesRow) {
+		l.CodFeeCents = fee
+		l.VendorUpsEnabled = ups
+		l.ShipFromAddressID = uuid.NullUUID{UUID: uuid.New(), Valid: ups}
+		l.WeightG, l.LengthMm, l.WidthMm, l.HeightMm = ptr[int32](200), ptr[int32](300), ptr[int32](200), ptr[int32](30)
+		for _, o := range opts {
+			o(l)
+		}
+	}
+}
+
+func option(c Cart, method string) ShippingOption {
+	for _, o := range c.Shipping.Options {
+		if o.Method == method {
+			return o
+		}
+	}
+	return ShippingOption{}
+}
+
+func TestShippingCODSumsVendorFees(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	c := Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{
+		line(1000, 1, 5, vendor(a), shipOpts(300, false)),
+		line(500, 2, 5, vendor(a), shipOpts(300, false)), // same vendor: one fee
+		line(2000, 1, 5, vendor(b), shipOpts(500, false)),
+	}})
+	if c.Shipping.Method != MethodCOD || len(c.Shipping.Options) != 1 { // UPS not configured: omitted
+		t.Fatalf("shipping = %+v", c.Shipping)
+	}
+	if c.Totals.Shipping != 800 || c.Totals.Total != 4000+800 || c.Vendors[0].Shipping != 300 || c.Vendors[1].Shipping != 500 {
+		t.Fatalf("totals %+v vendors %+v", c.Totals, c.Vendors)
+	}
+}
+
+func TestShippingUPS(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	noSize := func(l *db.ListCartLinesRow) { l.LengthMm = nil; l.Title = "Beanie" }
+	lines := []db.ListCartLinesRow{
+		line(1000, 1, 5, vendor(a), shipOpts(300, true, noSize)),
+		line(2000, 1, 5, vendor(b), shipOpts(0, true)),
+	}
+	quote := &Quote{Cents: map[uuid.UUID]int64{a: 1290, b: 850}}
+
+	// No address yet: UPS waits for it; COD stays the method.
+	c := Calculate(Input{Now: testNow, Lines: lines, UPS: quote, Method: MethodUPS})
+	if o := option(c, MethodUPS); o.Available || o.Reason != ReasonAddressNeeded || c.Shipping.Method != MethodCOD {
+		t.Fatalf("no address: %+v", c.Shipping)
+	}
+
+	c = Calculate(Input{Now: testNow, Lines: lines, UPS: quote, Method: MethodUPS, Customer: Customer{Address: addr()}})
+	ups := option(c, MethodUPS)
+	if !ups.Available || ups.Total != 2140 || c.Shipping.Method != MethodUPS || c.Totals.Shipping != 2140 ||
+		c.Totals.Total != 3000+2140 || c.Vendors[0].Shipping != 1290 {
+		t.Fatalf("ups: %+v totals %+v", c.Shipping, c.Totals)
+	}
+	if len(ups.Warnings) != 1 || ups.Warnings[0].Code != WarnStandardPackage || ups.Warnings[0].Title != "Beanie" {
+		t.Fatalf("warnings %+v", ups.Warnings)
+	}
+	if len(c.Errors) != 0 {
+		t.Fatalf("errors %+v", c.Errors)
+	}
+
+	// UPS failed: falls back to COD and says so.
+	c = Calculate(Input{Now: testNow, Lines: lines, UPS: &Quote{Failed: true}, Method: MethodUPS, Customer: Customer{Address: addr()}})
+	if option(c, MethodUPS).Reason != ReasonUPSError || c.Shipping.Method != MethodCOD || !hasError(c, ErrShippingChanged) ||
+		c.Blocking() || c.Totals.Shipping != 300 {
+		t.Fatalf("fallback: %+v %+v", c.Shipping, c.Errors)
+	}
+}
+
+func TestShippingUnavailable(t *testing.T) {
+	a := uuid.New()
+	codOnly := line(1000, 1, 5, vendor(a), shipOpts(0, false))
+	c := Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{codOnly, line(500, 1, 5, shipOpts(0, true))},
+		UPS: &Quote{}, Customer: Customer{Address: addr()}})
+	if option(c, MethodUPS).Reason != ReasonVendorCODOnly {
+		t.Fatalf("cod-only vendor: %+v", c.Shipping)
+	}
+
+	// Not COD-eligible and UPS off: nothing left, the cart blocks on the item.
+	noCOD := func(l *db.ListCartLinesRow) { l.CodEligible = false }
+	c = Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{line(1000, 1, 5, shipOpts(0, true, noCOD))}})
+	if option(c, MethodCOD).Reason != ReasonCODUnavailable || !hasError(c, ErrCODUnavailable) || !c.Blocking() {
+		t.Fatalf("no option: %+v %+v", c.Shipping, c.Errors)
+	}
+
+	// Same item with UPS quoting: UPS is used, nothing blocks.
+	l := line(1000, 1, 5, shipOpts(0, true, noCOD))
+	c = Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{l}, UPS: &Quote{Cents: map[uuid.UUID]int64{l.VendorID: 700}},
+		Customer: Customer{Address: addr()}})
+	if c.Shipping.Method != MethodUPS || c.Blocking() || c.Totals.Shipping != 700 || hasError(c, ErrShippingChanged) {
+		t.Fatalf("ups only: %+v %+v", c.Shipping, c.Errors)
+	}
+
+	// ...and before the address is known, it doesn't block either.
+	c = Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{l}, UPS: &Quote{}})
+	if c.Blocking() {
+		t.Fatalf("address needed should not block: %+v", c.Errors)
+	}
+}
+
+func TestShippingFreeItemsAndCoupon(t *testing.T) {
+	free := func(l *db.ListCartLinesRow) { l.FreeShipping = true }
+	l := line(1000, 1, 5, shipOpts(250, true, free))
+	_, pkgs, _ := upsPlan([]db.ListCartLinesRow{l}, Customer{Address: addr()}, shipping.Package{WeightG: 1, LengthMM: 1, WidthMM: 1, HeightMM: 1})
+	if len(pkgs) != 1 || pkgs[0].OK {
+		t.Fatalf("free items need no box: %+v", pkgs)
+	}
+	// Free shipping does not waive the COD fee; coupons never touch shipping.
+	c := Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{l}, Coupon: coupon("percent", 50)})
+	if c.Totals.Shipping != 250 || c.Totals.Discount != 500 || c.Totals.Total != 750 {
+		t.Fatalf("totals %+v", c.Totals)
 	}
 }

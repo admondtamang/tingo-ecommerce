@@ -11,6 +11,31 @@ import (
 	"github.com/google/uuid"
 )
 
+type Address struct {
+	ID                uuid.UUID     `json:"id"`
+	UserID            uuid.NullUUID `json:"user_id"`
+	VendorID          uuid.NullUUID `json:"vendor_id"`
+	Label             string        `json:"label"`
+	Name              string        `json:"name"`
+	Phone             string        `json:"phone"`
+	Line1             string        `json:"line1"`
+	Line2             string        `json:"line2"`
+	DependentLocality string        `json:"dependent_locality"`
+	City              string        `json:"city"`
+	State             string        `json:"state"`
+	StateCode         string        `json:"state_code"`
+	PostalCode        string        `json:"postal_code"`
+	CountryCode       string        `json:"country_code"`
+	Lat               *float64      `json:"lat"`
+	Lng               *float64      `json:"lng"`
+	PlaceID           string        `json:"place_id"`
+	Provider          string        `json:"provider"`
+	Formatted         string        `json:"formatted"`
+	IsDefault         bool          `json:"is_default"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
+}
+
 type AdminAudit struct {
 	ID             int64         `json:"id"`
 	ActorID        uuid.NullUUID `json:"actor_id"`
@@ -25,14 +50,16 @@ type AdminAudit struct {
 }
 
 type Cart struct {
-	ID        uuid.UUID       `json:"id"`
-	UserID    uuid.NullUUID   `json:"user_id"`
-	TokenHash []byte          `json:"token_hash"`
-	CouponID  uuid.NullUUID   `json:"coupon_id"`
-	Customer  json.RawMessage `json:"customer"`
-	Version   int32           `json:"version"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID             uuid.UUID       `json:"id"`
+	UserID         uuid.NullUUID   `json:"user_id"`
+	TokenHash      []byte          `json:"token_hash"`
+	CouponID       uuid.NullUUID   `json:"coupon_id"`
+	Customer       json.RawMessage `json:"customer"`
+	Version        int32           `json:"version"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+	ShippingMethod *string         `json:"shipping_method"`
+	ShippingRates  []byte          `json:"shipping_rates"`
 }
 
 type CartItem struct {
@@ -83,6 +110,7 @@ type Order struct {
 	TotalCents      int64           `json:"total_cents"`
 	CreatedAt       time.Time       `json:"created_at"`
 	BillingAddress  json.RawMessage `json:"billing_address"`
+	ShippingMethod  string          `json:"shipping_method"`
 }
 
 type OrderItem struct {
@@ -152,6 +180,13 @@ type Product struct {
 	Attributes     json.RawMessage `json:"attributes"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
+	WeightG        *int32          `json:"weight_g"`
+	LengthMm       *int32          `json:"length_mm"`
+	WidthMm        *int32          `json:"width_mm"`
+	HeightMm       *int32          `json:"height_mm"`
+	WeightUnit     string          `json:"weight_unit"`
+	DimUnit        string          `json:"dim_unit"`
+	FreeShipping   bool            `json:"free_shipping"`
 }
 
 type ProductCategory struct {
@@ -177,6 +212,15 @@ type Session struct {
 	ActingStartedAt *time.Time    `json:"acting_started_at"`
 }
 
+type ShippingSetting struct {
+	ID               bool      `json:"id"`
+	StandardWeightG  int32     `json:"standard_weight_g"`
+	StandardLengthMm int32     `json:"standard_length_mm"`
+	StandardWidthMm  int32     `json:"standard_width_mm"`
+	StandardHeightMm int32     `json:"standard_height_mm"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
 type User struct {
 	ID           uuid.UUID  `json:"id"`
 	Email        string     `json:"email"`
@@ -189,31 +233,36 @@ type User struct {
 }
 
 type Vendor struct {
-	ID                uuid.UUID `json:"id"`
-	OrgID             uuid.UUID `json:"org_id"`
-	Name              string    `json:"name"`
-	Slug              string    `json:"slug"`
-	Location          string    `json:"location"`
-	NotificationEmail *string   `json:"notification_email"`
-	CodEnabled        bool      `json:"cod_enabled"`
-	CommissionBps     int32     `json:"commission_bps"`
-	DispatchSla       string    `json:"dispatch_sla"`
-	Active            bool      `json:"active"`
-	CreatedAt         time.Time `json:"created_at"`
-	Description       string    `json:"description"`
-	LogoUrl           string    `json:"logo_url"`
-	BannerUrl         string    `json:"banner_url"`
+	ID                uuid.UUID     `json:"id"`
+	OrgID             uuid.UUID     `json:"org_id"`
+	Name              string        `json:"name"`
+	Slug              string        `json:"slug"`
+	Location          string        `json:"location"`
+	NotificationEmail *string       `json:"notification_email"`
+	CodEnabled        bool          `json:"cod_enabled"`
+	CommissionBps     int32         `json:"commission_bps"`
+	DispatchSla       string        `json:"dispatch_sla"`
+	Active            bool          `json:"active"`
+	CreatedAt         time.Time     `json:"created_at"`
+	Description       string        `json:"description"`
+	LogoUrl           string        `json:"logo_url"`
+	BannerUrl         string        `json:"banner_url"`
+	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
+	CodFeeCents       int64         `json:"cod_fee_cents"`
+	UpsEnabled        bool          `json:"ups_enabled"`
 }
 
 type VendorOrder struct {
-	ID              uuid.UUID `json:"id"`
-	OrderID         uuid.UUID `json:"order_id"`
-	VendorID        uuid.UUID `json:"vendor_id"`
-	Status          string    `json:"status"`
-	SubtotalCents   int64     `json:"subtotal_cents"`
-	DiscountCents   int64     `json:"discount_cents"`
-	TotalCents      int64     `json:"total_cents"`
-	CommissionCents int64     `json:"commission_cents"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uuid.UUID       `json:"id"`
+	OrderID         uuid.UUID       `json:"order_id"`
+	VendorID        uuid.UUID       `json:"vendor_id"`
+	Status          string          `json:"status"`
+	SubtotalCents   int64           `json:"subtotal_cents"`
+	DiscountCents   int64           `json:"discount_cents"`
+	TotalCents      int64           `json:"total_cents"`
+	CommissionCents int64           `json:"commission_cents"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	ShippingCents   int64           `json:"shipping_cents"`
+	ShippingDetail  json.RawMessage `json:"shipping_detail"`
 }

@@ -1,7 +1,13 @@
 package admin
 
 import (
+	"fmt"
+	"maps"
+	"net/http"
 	"strings"
+
+	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
+	"github.com/google/uuid"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
@@ -55,4 +61,140 @@ func (h *handler) updateVendorProfile(c echo.Context) error {
 	}
 	c.Set(ctxVendor, v)
 	return h.getVendor(c)
+}
+
+// ── Shipping settings (plan I3) ──────────────────────────────────────
+// Edited by the vendor's org members on the store page: the cash-on-delivery
+// fee, whether the vendor ships with UPS, and the ship-from address UPS needs.
+
+const maxCODFeeCents = 100_000 // $1,000
+
+type shippingInput struct {
+	CODFeeCents int64            `json:"cod_fee_cents"`
+	UPSEnabled  bool             `json:"ups_enabled"`
+	ShipFrom    *address.Address `json:"ship_from"` // nil keeps no address (or removes it)
+}
+
+func (h *handler) updateVendorShipping(c echo.Context) error {
+	var in shippingInput
+	if err := httpx.Bind(c, &in); err != nil {
+		return err
+	}
+	f := map[string]string{}
+	if in.CODFeeCents < 0 || in.CODFeeCents > maxCODFeeCents {
+		f["cod_fee_cents"] = "Enter a fee between $0 and $1,000."
+	}
+	if in.ShipFrom != nil {
+		in.ShipFrom.Normalize()
+		maps.Copy(f, in.ShipFrom.Validate("ship_from."))
+	}
+	if in.UPSEnabled && in.ShipFrom == nil {
+		f["ups_enabled"] = "Add a ship-from address to ship with UPS."
+	}
+	if len(f) > 0 {
+		return httpx.Validation(f)
+	}
+
+	ctx := c.Request().Context()
+	v := currentVendor(c)
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := h.q.WithTx(tx)
+
+	// Locking the vendor row serializes concurrent saves (one ship-from row per vendor).
+	cur, err := q.LockVendor(ctx, v.ID)
+	if err != nil {
+		return fmt.Errorf("lock vendor: %w", err)
+	}
+	shipFrom := cur.ShipFromAddressID
+	if in.ShipFrom != nil {
+		a := *in.ShipFrom
+		if shipFrom.Valid {
+			_, err = q.UpdateVendorAddress(ctx, db.UpdateVendorAddressParams{
+				ID: shipFrom.UUID, VendorID: uuid.NullUUID{UUID: v.ID, Valid: true},
+				Line1: a.Line1, Line2: a.Line2, DependentLocality: a.DependentLocality, City: a.City, State: a.State,
+				StateCode: a.StateCode, PostalCode: a.PostalCode, CountryCode: a.CountryCode, Lat: a.Lat, Lng: a.Lng,
+				PlaceID: a.PlaceID, Provider: a.Provider, Formatted: a.Formatted,
+			})
+		} else {
+			var row db.Address
+			row, err = q.InsertAddress(ctx, db.InsertAddressParams{
+				VendorID: uuid.NullUUID{UUID: v.ID, Valid: true}, Label: "Ship from", Name: v.Name,
+				Line1: a.Line1, Line2: a.Line2, DependentLocality: a.DependentLocality, City: a.City, State: a.State,
+				StateCode: a.StateCode, PostalCode: a.PostalCode, CountryCode: a.CountryCode, Lat: a.Lat, Lng: a.Lng,
+				PlaceID: a.PlaceID, Provider: a.Provider, Formatted: a.Formatted,
+			})
+			shipFrom = uuid.NullUUID{UUID: row.ID, Valid: true}
+		}
+		if err != nil {
+			return fmt.Errorf("save ship-from: %w", err)
+		}
+	} else if shipFrom.Valid {
+		if err := q.DeleteVendorAddress(ctx, db.DeleteVendorAddressParams{ID: shipFrom.UUID, VendorID: uuid.NullUUID{UUID: v.ID, Valid: true}}); err != nil {
+			return fmt.Errorf("delete ship-from: %w", err)
+		}
+		shipFrom = uuid.NullUUID{}
+	}
+	updated, err := q.UpdateVendorShipping(ctx, db.UpdateVendorShippingParams{
+		ID: v.ID, CodFeeCents: in.CODFeeCents, UpsEnabled: in.UPSEnabled, ShipFromAddressID: shipFrom,
+	})
+	if err != nil {
+		return fmt.Errorf("update vendor shipping: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	c.Set(ctxVendor, updated)
+	return h.getVendor(c)
+}
+
+// ── Standard package (super admin) ───────────────────────────────────
+// Products without weight or size are rated as this package.
+
+type standardPackage struct {
+	WeightG  int32 `json:"standard_weight_g"`
+	LengthMM int32 `json:"standard_length_mm"`
+	WidthMM  int32 `json:"standard_width_mm"`
+	HeightMM int32 `json:"standard_height_mm"`
+}
+
+func toStandardPackage(s db.ShippingSetting) standardPackage {
+	return standardPackage{s.StandardWeightG, s.StandardLengthMm, s.StandardWidthMm, s.StandardHeightMm}
+}
+
+func (h *handler) getShippingSettings(c echo.Context) error {
+	s, err := h.q.GetShippingSettings(c.Request().Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, toStandardPackage(s))
+}
+
+func (h *handler) updateShippingSettings(c echo.Context) error {
+	var in standardPackage
+	if err := httpx.Bind(c, &in); err != nil {
+		return err
+	}
+	f := map[string]string{}
+	if in.WeightG <= 0 || in.WeightG > maxWeightG {
+		f["standard_weight_g"] = "Enter a weight above 0 and up to 1,000 kg."
+	}
+	for k, v := range map[string]int32{"standard_length_mm": in.LengthMM, "standard_width_mm": in.WidthMM, "standard_height_mm": in.HeightMM} {
+		if v <= 0 || v > maxDimMM {
+			f[k] = "Enter a size above 0 and up to 5 m."
+		}
+	}
+	if len(f) > 0 {
+		return httpx.Validation(f)
+	}
+	s, err := h.q.UpdateShippingSettings(c.Request().Context(), db.UpdateShippingSettingsParams{
+		StandardWeightG: in.WeightG, StandardLengthMm: in.LengthMM, StandardWidthMm: in.WidthMM, StandardHeightMm: in.HeightMM,
+	})
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, toStandardPackage(s))
 }
