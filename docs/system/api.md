@@ -1,7 +1,7 @@
 # HTTP API
 
 Base path behind Caddy and the Next rewrite: `/api` → Go routes below. JSON is snake_case and must match
-`web/lib/types.ts`. Errors: `{"error":{"code","message","fields"?,"cart"?}}` (`httpx`). Unsafe methods must come from an
+`web/lib/types.ts`. Errors: `{"code","message","fields"?,"cart"?}` (`httpx`). Unsafe methods must come from an
 allowed Origin. Lists follow [lists.md](lists.md).
 
 ## Public store (`/store`)
@@ -12,7 +12,7 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `GET /store/products/:slug` | Product detail with sizes and stock |
 | `GET /store/vendors` · `GET /store/vendors/:slug` | Vendor directory and vendor page |
 | `GET /store/cart` | Current cart (guest `Cart-Token` header or session) |
-| `POST /store/cart/items` · `PATCH/DELETE /store/cart/items/:id` | Add, change quantity, remove |
+| `POST /store/cart/items` · `PATCH/DELETE /store/cart/items/:id` | Add ([cart-add.md](cart-add.md)), change quantity, remove |
 | `POST/DELETE /store/cart/coupon` | Apply / remove a coupon |
 | `PATCH /store/cart/customer` | Save contact, structured address, billing (null = same), `save_address`, note on the cart |
 | `PUT /store/cart/shipping` `{method}` | Choose `cod` or `ups`; 409 `shipping_unavailable` with the cart when not available |

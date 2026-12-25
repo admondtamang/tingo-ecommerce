@@ -9,6 +9,7 @@ same PR. Every new feature starts here, not in the code.
 | [system/overview.md](system/overview.md) | The moving parts (web, API, worker, Postgres, SMTP) and the Go package map |
 | [system/data-model.md](system/data-model.md) | Every table, how they connect (ER diagram), and the rules the database enforces |
 | [system/api.md](system/api.md) | Every HTTP route: who may call it and what it does |
+| [system/cart-add.md](system/cart-add.md) | Add to cart: request, answers, errors, how the web uses it |
 | [system/cart-checkout.md](system/cart-checkout.md) | Cart lifecycle, the calculator, the checkout transaction, error codes |
 | [system/orders-emails.md](system/orders-emails.md) | Vendor order statuses, cancel/restock, the outbox and emails, background jobs |
 | [system/access.md](system/access.md) | Sign-in, sessions, roles, vendor scoping, masquerade, audit |
