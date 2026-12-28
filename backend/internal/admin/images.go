@@ -244,4 +244,3 @@ func (h *handler) reorderImages(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, imageResponse(imgs, primary))
 }
-

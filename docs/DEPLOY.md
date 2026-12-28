@@ -1,5 +1,7 @@
 # Deploying TINGO
 
+Two ways to run it: **one Docker host** (below) or [**Vercel**](#on-vercel). Both keep pages and `/api` on one origin.
+
 One Docker host runs Caddy (HTTPS), the Next.js server, the Go API and the worker.
 Postgres is a managed service. Email goes through any SMTP provider.
 The images are built by CI and pulled from GHCR. Everything is in [`deploy/`](../deploy).
@@ -93,6 +95,31 @@ docker compose --profile db up -d
 ```
 You then own the backups, for example a nightly `docker compose exec postgres pg_dump -U tingo tingo | gzip > …`
 copied off the host.
+
+## On Vercel
+Live at `https://tingo-ecommerce.vercel.app` (project `tingo-ecommerce`). Design and checks: [plan L](plans/L-vercel.md).
+Config is [`vercel.json`](../vercel.json): `web` and `api` are Services, the worker is a Daemon (all in beta).
+
+| Item | Value |
+|---|---|
+| Database | Neon (`tingo-db`, `iad1`). `DATABASE_URL` is a copy of `NEON_DATABASE_URL_UNPOOLED`; update it if the password is rotated |
+| Extra settings | `PORT=8080` |
+| Visitor IP (rate limits) | Works as is: the API's direct peer is private and Vercel sets `X-Forwarded-For` to the one real IP, replacing forged values |
+| `GEOCODER_URL` | `off`: the public Photon server refuses connections from Vercel. Point it at your own Photon to turn address search on |
+| Product images | Files in `web/public/products`, resized by Vercel's image optimizer. With services, Vercel reads only the top-level `images` block in `vercel.json`, not `next.config.ts`: without it every photo is a 404. Keep the two in step. No `S3_*` settings, so uploading in the admin answers `no_storage` |
+| Email | Gmail with an app password; `MAIL_FROM` is the same account as `SMTP_USERNAME` |
+
+To release (by hand until the CI job exists), run the migrations first, then deploy from a clean checkout:
+```bash
+cd backend && DATABASE_URL='<direct url>' go run ./cmd/tingo migrate && cd ..
+npx vercel deploy --prod
+```
+Changed settings only apply after a new deploy. Logs: `npx vercel logs --since 10m`. Worker: `npx vercel daemons ls`.
+
+Quirk: for a few seconds after a deploy reports "ready", the old version can still answer. Wait before testing.
+
+**Demo data:** never run `tingo seed` against it. The seed has a public super-admin password and addresses on domains that are
+not ours. The live demo data came from a copy with no passwords and with every address changed to the owner's inbox.
 
 ## Security notes
 - Caddy sets HSTS, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` and a `Permissions-Policy`, and limits API

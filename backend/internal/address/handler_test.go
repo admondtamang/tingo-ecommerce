@@ -116,3 +116,13 @@ func TestAutocomplete(t *testing.T) {
 		t.Error("upstream failure code")
 	}
 }
+
+func TestAutocompleteOff(t *testing.T) {
+	d := testutil.NewDeps(t)
+	d.Cfg.GeocoderURL = ""
+	res := testutil.NewClient(t, server.New(d)).Do(http.MethodGet, "/store/geo/autocomplete?q=thamel", nil)
+	testutil.Expect(t, res, http.StatusOK)
+	if testutil.Decode[struct{ Enabled bool }](t, res).Enabled {
+		t.Error("the checkout form must be told that address search is off")
+	}
+}

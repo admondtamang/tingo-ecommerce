@@ -42,7 +42,7 @@ Every cart route answers the full recalculated cart, with its `shipping` block.
 | `PUT …/shipping` `{cod_fee_cents, ups_enabled, ship_from}` | Vendor shipping settings; UPS needs a ship-from address |
 | `GET …/orders` · `GET/PATCH …/orders/:id` | Vendor orders, status changes |
 | `GET/POST …/products` · `GET/PUT/DELETE …/products/:id` | Catalog editing (DELETE archives); optional weight, size, units, `free_shipping` |
-| `POST …/products/:id/images` (multipart) · `DELETE …/images/:image_id` · `PUT …/images/reorder` | Product images: upload (JPEG/PNG/WebP/AVIF, max 5 MB each, 10 per product), delete, reorder; first image is the primary `image_url` |
+| `POST …/products/:id/images` (multipart) · `DELETE …/images/:image_id` · `PUT …/images/reorder` | Product images: upload (JPEG/PNG/WebP/AVIF, max 5 MB each, 10 per product, 50 MB per request; every other route takes at most 1 MB), delete, reorder; first image is the primary `image_url` |
 | `GET/POST …/members` · `PATCH/DELETE …/members/:user` | Members (writes: owners only) |
 
 `…` = `/admin/vendors/:vendor`; `requireVendor` answers 404 for a vendor the caller can't see.

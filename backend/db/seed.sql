@@ -94,6 +94,11 @@ FROM (VALUES
 ) AS p(ord, vendor, title, slug, summary, description, color, image, price, compare_at)
 JOIN vendors v ON v.slug = p.vendor;
 
+-- Gallery: each product's own photo. These are files of the web app (web/public),
+-- not uploads, so there is no storage key.
+INSERT INTO product_images (product_id, url, s3_key, position)
+SELECT id, image_url, '', 0 FROM products WHERE image_url <> '';
+
 INSERT INTO product_categories (product_id, category_id)
 SELECT p.id, c.id
 FROM (VALUES

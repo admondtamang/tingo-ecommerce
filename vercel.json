@@ -1,0 +1,51 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": false },
+  "regions": ["iad1"],
+  "images": {
+    "sizes": [32, 48, 64, 96, 128, 256, 384, 640, 750, 828, 1080, 1200, 1920, 2048, 3840],
+    "qualities": [75],
+    "formats": ["image/webp"],
+    "minimumCacheTTL": 14400,
+    "localPatterns": [{ "pathname": "^/products/.*$", "search": "" }]
+  },
+  "services": {
+    "web": {
+      "root": "web/",
+      "framework": "nextjs",
+      "installCommand": "npm ci",
+      "bindings": [{ "type": "service", "service": "api", "format": "url", "env": "API_URL" }]
+    },
+    "api": {
+      "root": "backend/",
+      "runtime": "container",
+      "entrypoint": "Dockerfile",
+      "rewrites": [{ "source": "/api/:path(.*)?", "destination": "/:path" }]
+    }
+  },
+  "daemons": {
+    "worker": {
+      "root": "backend/",
+      "entrypoint": "Dockerfile",
+      "command": ["/tingo", "worker"],
+      "instances": { "iad1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } }
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "api" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=()" }
+      ]
+    }
+  ]
+}

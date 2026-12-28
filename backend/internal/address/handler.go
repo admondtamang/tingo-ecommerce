@@ -74,7 +74,7 @@ func (h *handler) autocomplete(c echo.Context) error {
 		return httpx.New(http.StatusServiceUnavailable, "geocoder_unavailable",
 			"Address search isn't available right now. Please type the address.")
 	}
-	return c.JSON(http.StatusOK, map[string]any{"items": items, "enabled": true})
+	return c.JSON(http.StatusOK, map[string]any{"items": items, "enabled": h.geo.Enabled()})
 }
 
 // ── Address book ───────────────────────────────────────────────────
