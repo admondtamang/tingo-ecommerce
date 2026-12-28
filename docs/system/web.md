@@ -42,6 +42,6 @@ flowchart TD
 | `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping, image upload/delete/reorder, variant image picker) |
 | `product-gallery.tsx` | Storefront product image gallery with thumbnails |
 
-`next.config.ts` adds `images.remotePatterns` from `NEXT_PUBLIC_S3_URL` for S3/MinIO product images (Vercel Image optimization compatible).
+Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
 Verified against: `k-product-images` @ K5

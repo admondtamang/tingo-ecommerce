@@ -11,7 +11,7 @@ directly, Members directory, Yangla demo vendor) is on branch `e-admin-users`, a
 Live on Vercel with demo data ([plan L](plans/L-vercel.md)); going live for real still needs working email and a domain.
 
 ## Waiting on a decision
-- [ ] **Go live:** host (Vercel) and Postgres (Neon) are chosen and running with demo data. Open: a valid Gmail app password, a domain, storage for image uploads, and paid plans (the free database runs out mid-month; see [plan L](plans/L-vercel.md)).
+- [ ] **Go live:** host (Vercel) and Postgres (Neon) are chosen and running with demo data. Open: a valid Gmail app password, a domain, and paid plans (the free database runs out mid-month; see [plan L](plans/L-vercel.md)).
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 

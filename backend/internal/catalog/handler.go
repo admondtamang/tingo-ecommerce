@@ -10,23 +10,46 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
 )
 
 type handler struct {
-	q *db.Queries
+	q       *db.Queries
+	storage *storage.Client // nil when S3 is not configured
 }
 
 // Register mounts the catalog routes under /store.
 func Register(g *echo.Group, d app.Deps) {
-	h := &handler{q: d.Q}
+	h := &handler{q: d.Q, storage: d.Storage}
 	g.GET("/categories", h.listCategories)
 	g.GET("/products", h.listProducts)
 	g.GET("/products/:slug", h.getProduct)
 	g.GET("/vendors", h.listVendors)
 	g.GET("/vendors/:slug", h.getVendor)
+	g.GET("/images/products/:product/:file", h.getImage)
+}
+
+// getImage serves an uploaded product image, so the bucket can stay private.
+func (h *handler) getImage(c echo.Context) error {
+	product, err := uuid.Parse(c.Param("product"))
+	file := c.Param("file")
+	if err != nil || h.storage == nil || strings.ContainsAny(file, `/\`) {
+		return httpx.NotFound("Image not found.")
+	}
+	body, contentType, err := h.storage.Get(c.Request().Context(), "products/"+product.String()+"/"+file)
+	if errors.Is(err, storage.ErrNotFound) {
+		return httpx.NotFound("Image not found.")
+	}
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	// Every upload gets a new name, so an image never changes.
+	c.Response().Header().Set(echo.HeaderCacheControl, "public, max-age=31536000, immutable")
+	return c.Stream(http.StatusOK, contentType, body)
 }
 
 func (h *handler) listCategories(c echo.Context) error {

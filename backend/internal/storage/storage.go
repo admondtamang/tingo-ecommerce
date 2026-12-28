@@ -3,6 +3,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -11,10 +12,12 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
+var ErrNotFound = errors.New("storage: object not found")
+
 type Client struct {
 	mc        *minio.Client
 	bucket    string
-	publicURL string // e.g. http://localhost:9000/tingo
+	publicURL string // /api/store/images (private bucket, served by the API) or a public bucket URL
 }
 
 func New(cfg config.Config) (*Client, error) {
@@ -53,6 +56,18 @@ func (c *Client) Upload(ctx context.Context, key string, r io.Reader, size int64
 		return "", fmt.Errorf("storage: put %s: %w", key, err)
 	}
 	return c.PublicURL(key), nil
+}
+
+// Get opens an object for reading; the caller closes it. A missing key is ErrNotFound.
+func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, string, error) {
+	body, info, _, err := minio.Core{Client: c.mc}.GetObject(ctx, c.bucket, key, minio.GetObjectOptions{})
+	if minio.ToErrorResponse(err).Code == minio.NoSuchKey {
+		return nil, "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("storage: get %s: %w", key, err)
+	}
+	return body, info.ContentType, nil
 }
 
 // Delete removes an object.
