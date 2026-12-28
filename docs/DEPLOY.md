@@ -123,12 +123,19 @@ Quirk: for a few seconds after a deploy reports "ready", the old version can sti
 |---|---|
 | `tingo.yangla.store` | TINGO (`STORE_URL`) |
 | `<vendor slug>.yangla.store` | That vendor's shop ([plan M](plans/M-vendor-sites.md)). Nothing to set up per vendor |
-| `yangla.store`, `www.yangla.store` | Redirect to `tingo.yangla.store` |
+| `yangla.store`, `www.yangla.store` | Redirect to Yangla Clothing's shop, `yangla-clothing.yangla.store` (set on the Vercel project's domains) |
 | `tingo-ecommerce.vercel.app`, `yanglashop.vercel.app` | The earlier addresses of TINGO and Yangla Clothing; still work |
 
-Registrar: Spaceship. DNS: Vercel, by setting the nameservers there to `ns1.vercel-dns.com` and `ns2.vercel-dns.com`. Vercel's zone
-already answers for the bare domain and `*`, and it can issue the `*` certificate, so no records are needed. Email on this domain
-would need its MX and TXT records added with `npx vercel dns add`. Check with `npx vercel domains verify tingo.yangla.store`.
+Registrar: Spaceship. DNS: Cloudflare. The CNAMEs must be **DNS only** (grey cloud), so visitors and certificate checks reach Vercel:
+
+| Type | Name | Value | For |
+|---|---|---|---|
+| CNAME | `*` | `969b8a676efd59c1.vercel-dns-017.com` | `tingo`, `www` and every vendor |
+| CNAME | `@` | `969b8a676efd59c1.vercel-dns-017.com` | The bare domain |
+| NS | `_acme-challenge` | `ns1.vercel-dns.com` | Lets Vercel issue and renew the `*` certificate; keep it |
+| NS | `_acme-challenge` | `ns2.vercel-dns.com` | Same |
+
+A record for one name (for example `shop`) hides the `*` record for that name. Check with `npx vercel domains verify tingo.yangla.store`.
 
 For a shop on a domain that is not under `yangla.store`: add it to `OTHER_HOSTS` in `web/lib/vendor-sites.ts`, deploy, then
 `npx vercel domains add <hostname> tingo-ecommerce`.

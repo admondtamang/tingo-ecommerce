@@ -17,9 +17,9 @@ This replaces decisions 1 and 8 and the "map in the code" answer to Q2 below.
 | Topic | Decision |
 |---|---|
 | Vendor address | `<vendor slug>.yangla.store`, for every active vendor. A rule, not a list: a new vendor needs no code, setting or DNS change. `yanglashop.vercel.app` stays as an exception |
-| DNS | Vercel's nameservers, set at the registrar. Keeping Cloudflare would need four records, two of them only so Vercel can issue the wildcard certificate ([DEPLOY](../DEPLOY.md#domains)) |
+| DNS | Stays at Cloudflare (owner's choice): one wildcard record, one for the bare domain, and two that let Vercel issue the wildcard certificate ([DEPLOY](../DEPLOY.md#domains)) |
 | Allowed origins | The API accepts a page that calls its own hostname. Listing `*.yangla.store` instead was rejected: sessions are `SameSite=Lax`, and subdomains count as the same site, so any vendor site could then act for a signed-in TINGO user |
-| Bare domain, `www` | Redirect to `tingo.yangla.store` |
+| Bare domain, `www` | Redirect to Yangla Clothing's shop, `yangla-clothing.yangla.store` (owner's choice). Only `tingo.yangla.store` is the main site |
 | Order of work | Deploy before DNS, or vendor subdomains show TINGO. `STORE_URL` changes only once `tingo.yangla.store` answers, because emails link to it |
 
 ## Goal
