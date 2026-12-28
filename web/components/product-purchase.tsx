@@ -11,7 +11,8 @@ import { useCart } from "./cart-provider";
 import { QuantityStepper } from "./quantity-stepper";
 import { Notice, cls } from "./ui";
 
-export function ProductPurchase({ product }: { product: ProductDetail }) {
+/** On the vendor's own site (vendorSite) "Sold by" is left out: /vendors does not exist there. */
+export function ProductPurchase({ product, vendorSite = false }: { product: ProductDetail; vendorSite?: boolean }) {
   const router = useRouter();
   const { run, pending } = useCart();
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +39,15 @@ export function ProductPurchase({ product }: { product: ProductDetail }) {
         <p className="font-body text-body-lg text-on-surface-variant">{product.description}</p>
         <p className="font-body text-body-sm text-on-surface-variant">
           Category: <span className="text-on-surface">{product.categories.map((c) => c.name).join(", ")}</span>
-          <span className="mx-1.5">·</span>
-          Sold by{" "}
-          <Link href={`/vendors/${product.vendor.slug}`} className="text-on-surface font-semibold underline underline-offset-2 hover:text-primary">
-            {product.vendor.name}
-          </Link>
+          {!vendorSite && (
+            <>
+              <span className="mx-1.5">·</span>
+              Sold by{" "}
+              <Link href={`/vendors/${product.vendor.slug}`} className="text-on-surface font-semibold underline underline-offset-2 hover:text-primary">
+                {product.vendor.name}
+              </Link>
+            </>
+          )}
         </p>
         <p className="font-mono text-headline-md font-medium tabular-nums">
           {money(product.price)}

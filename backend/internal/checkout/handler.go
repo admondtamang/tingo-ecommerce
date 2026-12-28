@@ -39,6 +39,7 @@ func (h *handler) checkout(c echo.Context) error {
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
+	req.Site = c.Request().Header.Get(echo.HeaderOrigin) // only allowed origins get past server.sameOrigin
 	order, err := h.svc.Place(c.Request().Context(), cart.OwnerOf(c), req)
 	if err != nil {
 		return err

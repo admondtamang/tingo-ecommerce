@@ -144,7 +144,7 @@ Follow-up (branch `e-admin-users`, awaiting review):
 - [x] Demo data: organization Yangla, vendor Yangla Clothing (3 hoodies, 3 tees), owner `owner@yangla.store`
 
 Next phases (each needs approval):
-- [ ] Phase 2: vendor subdomains (`<slug>.tingo.store`, shared cookies, wildcard TLS — needs DNS access)
+- [x] Phase 2: a domain per vendor, done as [plan M](plans/M-vendor-sites.md) (own cart and checkout instead of shared cookies)
 - [ ] Phase 3: uploads to S3 or MinIO (switch by config) for logos, banners and product images
 
 ## Known gaps / tech debt
@@ -169,9 +169,10 @@ Each needs approval before work starts.
 | **G — Checkout: contact and billing** | Built | Separate email and phone (one required); billing details separate from shipping, "same as shipping" by default; stored in `orders.billing_address` (migration 00007) and shown on the order page and admin order detail |
 | **I — Addresses, UPS rates, COD fee, free shipping** | Done: addresses + autocomplete + address book, product weight/size/free shipping, vendor COD fee + UPS + ship-from, standard package, live UPS rates on the cart, checkout from the cart (`expected_total`), shipping on orders and emails | [Plan](plans/I-shipping.md) |
 | **H — Cache for the public API** | Next after I | Outline at the end of the I plan |
-| **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 subdomains | [Spec](plans/D-vendor-pages-masquerade.md) |
+| **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 replaced by M | [Spec](plans/D-vendor-pages-masquerade.md) |
 | **K — Product images (MinIO/S3)** | Done: S3/MinIO storage, multi-image gallery, variant images, admin upload/delete/reorder, storefront gallery | [Plan](plans/K-product-images.md) |
 | **L — Deploy to Vercel** | Live with demo data; open: email, CI deploy job | [Plan](plans/L-vercel.md) |
+| **M — Vendor sites (a domain per vendor)** | `yanglashop.vercel.app` for Yangla Clothing; guest checkout only | [Plan](plans/M-vendor-sites.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments.
 

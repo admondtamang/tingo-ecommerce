@@ -76,7 +76,7 @@ See [`deploy/.env.example`](../deploy/.env.example). In short:
 | Variable | Notes |
 |---|---|
 | `APP_ENV=production` | Turns on the startup checks and JSON logs; refuses `seed` and `dev`. Set by the image. |
-| `STORE_URL`, `CORS_ORIGIN` | `https://` origin of the site. Used in email links and the Origin check. |
+| `STORE_URL`, `CORS_ORIGIN` | `https://` origin of the site. Used in email links and the Origin check. `CORS_ORIGIN` also lists every [vendor domain](#add-a-vendor-domain), comma-separated. |
 | `DATABASE_URL` | `sslmode=require` (or `verify-full`) for a managed database. |
 | `SMTP_TLS` | `starttls` (587), `tls` (465), or `none` for a relay on a private network (no credentials allowed). |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Both or neither; only sent over TLS. |
@@ -117,6 +117,14 @@ npx vercel deploy --prod
 Changed settings only apply after a new deploy. Logs: `npx vercel logs --since 10m`. Worker: `npx vercel daemons ls`.
 
 Quirk: for a few seconds after a deploy reports "ready", the old version can still answer. Wait before testing.
+
+### Add a vendor domain
+Live: `yanglashop.vercel.app` → `yangla-clothing` ([plan M](plans/M-vendor-sites.md)).
+1. Add `["<hostname>", "<vendor slug>"]` to `web/lib/vendor-sites.ts`.
+2. Add `https://<hostname>` to `CORS_ORIGIN` (comma-separated), or every cart change there answers 403 `bad_origin`.
+3. Deploy, then `npx vercel domains add <hostname> tingo-ecommerce`. Added before the deploy, it would show TINGO.
+
+To take one down, remove the domain from the project. Caddy (`deploy/`) serves one hostname only, so this is Vercel-only for now.
 
 **Demo data:** never run `tingo seed` against it. The seed has a public super-admin password and addresses on domains that are
 not ours. The live demo data came from a copy with no passwords and with every address changed to the owner's inbox.

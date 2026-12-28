@@ -221,7 +221,7 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 
 	// 8. Emails, delivered by the outbox worker. Only to addresses that are set.
 	if order.Email != nil {
-		if err := enqueue(ctx, q, TopicOrderConfirmation, OrderConfirmationPayload{OrderID: order.ID}); err != nil {
+		if err := enqueue(ctx, q, TopicOrderConfirmation, OrderConfirmationPayload{OrderID: order.ID, Site: req.Site}); err != nil {
 			return Order{}, err
 		}
 	}

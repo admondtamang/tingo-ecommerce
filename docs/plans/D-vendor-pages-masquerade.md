@@ -52,6 +52,8 @@ Not changing: cart, checkout, order split per vendor, coupons, auth, emails, dep
 Migrations: task 2 → `00004_masquerade.sql`, task 4 → `00005_vendor_profile.sql`.
 
 ## Phase 2 — vendor subdomains
+**Replaced by [plan M](M-vendor-sites.md)** (Dec 2026): each vendor domain has its own guest cart and checkout, with no shared cookies.
+The original idea, for reference:
 - `<slug>.tingo.store` serves the vendor page (Next proxy rewrites by host); product, cart and checkout links go to tingo.store.
 - Session + cart cookies on `.tingo.store` (`COOKIE_DOMAIN`); Origin check accepts active vendor subdomains.
 - Wildcard certificate: Caddy built with the DNS provider plugin; owner adds `*.tingo.store` DNS and a DNS API token in the server `.env`.

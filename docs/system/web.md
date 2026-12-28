@@ -11,6 +11,9 @@ flowchart TD
         account["/account, /account/login, /account/register"]
         reset["/forgot-password, /reset-password"]
     end
+    subgraph vsite["Vendor site (own hostname) - app/site/[vendor]"]
+        vhome["/ (vendor page)"] --> vpdp["/products/[slug]"] --> vcart["/cart"] --> vcheckout["/checkout"] --> vorder["/orders/[number]"]
+    end
     subgraph admin[Admin - AdminQueryProvider]
         alogin["/admin/login"]
         vorders["/admin/orders, /orders/[id]"]
@@ -28,6 +31,22 @@ flowchart TD
   localStorage and is dropped after sign-in (the server merges the carts).
 - Admin reads use TanStack Query (`adminKeys`); see [lists.md](lists.md).
 
+## Vendor sites
+A hostname listed in `web/lib/vendor-sites.ts` shows one vendor's shop and nothing else ([plan M](../plans/M-vendor-sites.md)).
+
+| Fact | Where |
+|---|---|
+| `web/proxy.ts` serves `/x` from `app/site/[vendor]/x`; the address bar keeps `/x` | `proxy.ts` |
+| Pages that do not exist there (`/vendors`, `/account`, `/admin`, password pages) are a 404, and so is `/site/*` on TINGO | `proxy.ts` |
+| Another vendor's product is "not found" | `product-details.tsx` |
+| Guest checkout only. The cart is separate from TINGO's, because the `Cart-Token` in localStorage is per hostname | `lib/api.ts` |
+| Its origin must be in the API's `CORS_ORIGIN`, or cart changes answer 403 `bad_origin` | `server.sameOrigin` |
+
+Quirk: vendor scoping is what the site shows, not an API rule. The API accepts any active product in a guest cart.
+
+Locally: open `http://yangla.localhost:3000` and start the API with
+`CORS_ORIGIN=http://localhost:3000,http://yangla.localhost:3000`. To add a vendor, see [DEPLOY](../DEPLOY.md#add-a-vendor-domain).
+
 ## Key components
 | Component | Role |
 |---|---|
@@ -40,8 +59,10 @@ flowchart TD
 | `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
 | `admin/list/*` | `DataTable`, `Pagination`, `SearchInput`, `FilterSelect`, `useListParams` |
 | `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping, image upload/delete/reorder, variant image picker) |
+| `site-header.tsx` | Store header; with `vendor` it shows that vendor's logo and name and drops the vendor and account links |
+| `vendor-shop.tsx`, `product-details.tsx` | Bodies of the vendor and product pages, shared by TINGO and vendor sites |
 | `product-gallery.tsx` | Storefront product image gallery with thumbnails |
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: `k-product-images` @ K5
+Verified against: `m-vendor-sites` @ M3
