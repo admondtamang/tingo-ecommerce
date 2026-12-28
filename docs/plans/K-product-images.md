@@ -16,6 +16,7 @@ Vendors upload product images through the admin form. Each product can have mult
 | 5 | Existing `image_url` | Kept on the `products` table as the **primary** image URL. When images are uploaded, the first image's URL becomes `image_url`. Existing `/products/x.jpg` or `https://…` URLs still work. |
 | 6 | Variant images | `product_images.id` is optional on `product_variants`. A variant with an image shows that image on the storefront; otherwise the product's primary image. |
 | 7 | Vercel Image | Next.js `remotePatterns` in `next.config.ts` with `S3_PUBLIC_URL` env var (the public base URL of the bucket, e.g. `http://localhost:9000/tingo` locally, `https://cdn.tingo.store` in prod). |
+| 7b | Serving (changed 2026-12-28) | The bucket stays private and the API serves images at `/api/store/images/…` (`S3_PUBLIC_URL`). Neon buckets made over S3 are always private, and site paths need no `remotePatterns` and survive a domain change. |
 | 8 | Ordering | `product_images.position` (0-based). Drag to reorder later; for now the form sends the order. |
 | 9 | Delete | DELETE `/admin/vendors/:vendor/products/:id/images/:image_id`. Removes from S3 and DB. If the deleted image was primary, the next image (by position) becomes primary; if none left, `image_url` becomes `''`. Variants pointing to it lose their image. |
 | 10 | Body limit | The existing 1 MB body limit is for JSON. The upload route uses Echo's multipart parsing with a 5 MB per-file limit and 50 MB total request limit (`middleware.BodyLimit` override on the route). |

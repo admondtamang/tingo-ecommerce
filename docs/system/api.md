@@ -19,6 +19,7 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `POST /store/checkout` `{expected_total}` | Place the order from the cart ([cart-checkout.md](cart-checkout.md)); 409 `total_changed` |
 | `GET /store/orders/:number` | Order page (access key for guests, or the owner's session) |
 | `GET /store/account/orders` | Signed-in customer's orders |
+| `GET /store/images/products/:product/:file` | An uploaded product image, read from the private bucket; cached for a year (names are never reused) |
 | `GET /store/geo/autocomplete?q=&country=` | Address suggestions ([addresses.md](addresses.md)); rate limited |
 | `GET/POST /store/account/addresses` · `PUT/DELETE …/:id` · `POST …/:id/default` | Customer address book (signed in) |
 

@@ -7,7 +7,10 @@
     "qualities": [75],
     "formats": ["image/webp"],
     "minimumCacheTTL": 14400,
-    "localPatterns": [{ "pathname": "^/products/.*$", "search": "" }]
+    "localPatterns": [
+      { "pathname": "^/products/.*$", "search": "" },
+      { "pathname": "^/api/store/images/.*$", "search": "" }
+    ]
   },
   "services": {
     "web": {

@@ -495,7 +495,7 @@ function RowInput({
 }
 
 const ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
-const MAX_FILE_MB = 5;
+const MAX_FILE_MB = 4;
 
 function ImageManager({
   vendorId,
@@ -522,8 +522,8 @@ function ImageManager({
     }
     setUploading(true);
     try {
-      const res = await adminApi.uploadImages(vendorId, productId, valid);
-      setImages(res.images);
+      // One request per file: Vercel refuses request bodies over about 4.4 MB.
+      for (const f of valid) setImages((await adminApi.uploadImages(vendorId, productId, [f])).images);
     } catch (err) {
       onError(errorMessage(err));
     } finally {
