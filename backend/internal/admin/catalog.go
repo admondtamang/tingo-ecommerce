@@ -41,10 +41,11 @@ var skuPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 // ── Shapes (web/lib/types.ts AdminProductForm / AdminProductInput) ───
 
 type VariantForm struct {
-	Size     string `json:"size"`
-	SKU      string `json:"sku"`
-	Stock    int32  `json:"stock"`
-	Position int32  `json:"position"`
+	Size     string     `json:"size"`
+	SKU      string     `json:"sku"`
+	Stock    int32      `json:"stock"`
+	Position int32      `json:"position"`
+	ImageID  *uuid.UUID `json:"image_id"`
 }
 
 type ProductForm struct {
@@ -61,6 +62,7 @@ type ProductForm struct {
 	CompareAtCents *int64        `json:"compare_at_cents"`
 	CategoryIDs    []uuid.UUID   `json:"category_ids"`
 	Variants       []VariantForm `json:"variants"`
+	Images         []ImageRef    `json:"images"`
 	UpdatedAt      time.Time     `json:"updated_at"`
 	Shipping
 }
@@ -119,7 +121,8 @@ type variantInput struct {
 	Stock int32  `json:"stock"`
 	// StockWas is the stock the form showed for an existing size; the change
 	// (Stock - StockWas) is what gets applied. Omitted for new sizes.
-	StockWas *int32 `json:"stock_was"`
+	StockWas *int32     `json:"stock_was"`
+	ImageID  *uuid.UUID `json:"image_id"`
 }
 
 type productInput struct {
@@ -259,6 +262,10 @@ func loadProductForm(ctx context.Context, q *db.Queries, p db.Product) (ProductF
 	if err != nil {
 		return ProductForm{}, fmt.Errorf("list categories: %w", err)
 	}
+	imgs, err := q.ListImagesByProduct(ctx, p.ID)
+	if err != nil {
+		return ProductForm{}, fmt.Errorf("list images: %w", err)
+	}
 	f := ProductForm{
 		ID: p.ID, Slug: p.Slug, VendorID: p.VendorID, Title: p.Title, Summary: p.Summary,
 		Description: p.Description, Color: p.Color, ImageURL: p.ImageUrl, Status: p.Status,
@@ -267,13 +274,23 @@ func loadProductForm(ctx context.Context, q *db.Queries, p db.Product) (ProductF
 			WeightG: p.WeightG, LengthMM: p.LengthMm, WidthMM: p.WidthMm, HeightMM: p.HeightMm,
 			WeightUnit: p.WeightUnit, DimUnit: p.DimUnit, FreeShipping: p.FreeShipping,
 		},
-		CategoryIDs: make([]uuid.UUID, 0, len(cats)), Variants: make([]VariantForm, 0, len(vs)),
+		CategoryIDs: make([]uuid.UUID, 0, len(cats)),
+		Variants:    make([]VariantForm, 0, len(vs)),
+		Images:      make([]ImageRef, 0, len(imgs)),
 	}
 	for _, c := range cats {
 		f.CategoryIDs = append(f.CategoryIDs, c.ID)
 	}
 	for _, v := range vs {
-		f.Variants = append(f.Variants, VariantForm{Size: v.Size, SKU: v.Sku, Stock: v.Stock, Position: v.Position})
+		vf := VariantForm{Size: v.Size, SKU: v.Sku, Stock: v.Stock, Position: v.Position}
+		if v.ImageID.Valid {
+			id := v.ImageID.UUID
+			vf.ImageID = &id
+		}
+		f.Variants = append(f.Variants, vf)
+	}
+	for _, img := range imgs {
+		f.Images = append(f.Images, ImageRef{ID: img.ID, URL: img.Url, Position: img.Position})
 	}
 	return f, nil
 }
@@ -540,6 +557,17 @@ func (h *handler) updateProduct(c echo.Context) error {
 				return httpx.New(http.StatusConflict, "stock_changed", fmt.Sprintf(
 					"Size %s sold units while you were editing, so this change would take stock below zero. Reload and try again.", v.Size))
 			}
+		}
+	}
+	for _, v := range in.Variants {
+		imgID := uuid.NullUUID{}
+		if v.ImageID != nil {
+			imgID = uuid.NullUUID{UUID: *v.ImageID, Valid: true}
+		}
+		if err := q.SetVariantImageID(ctx, db.SetVariantImageIDParams{
+			ProductID: id, Size: v.Size, ImageID: imgID,
+		}); err != nil {
+			return fmt.Errorf("set variant image: %w", err)
 		}
 	}
 	if err := setCategories(ctx, q, id, in.CategoryIDs); err != nil {

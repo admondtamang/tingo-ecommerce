@@ -22,10 +22,12 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
 )
 
 // Vendor order statuses and the moves allowed between them. Cancelling puts the
@@ -56,6 +58,7 @@ type handler struct {
 	q        *db.Queries
 	sess     *auth.Sessions
 	log      *slog.Logger
+	storage  *storage.Client
 	devLogin bool
 	now      func() time.Time
 }
@@ -63,7 +66,7 @@ type handler struct {
 // Register mounts /admin. Sign-in itself is /auth/login (shared with the
 // store); /admin/dev-login is the password-less test picker (DEV_LOGIN only).
 func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
-	h := &handler{pool: d.Pool, q: d.Q, sess: sess, log: d.Log, devLogin: d.Cfg.DevLogin, now: time.Now}
+	h := &handler{pool: d.Pool, q: d.Q, sess: sess, log: d.Log, storage: d.Storage, devLogin: d.Cfg.DevLogin, now: time.Now}
 
 	g.GET("/dev-login", h.devUsers)
 	g.POST("/dev-login", h.devSignIn)
@@ -87,6 +90,9 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	v.GET("/products/:id", h.getProduct)
 	v.PUT("/products/:id", h.updateProduct)
 	v.DELETE("/products/:id", h.archiveProduct)
+	v.POST("/products/:id/images", h.uploadImages, middleware.BodyLimit("50M"))
+	v.DELETE("/products/:id/images/:image_id", h.deleteImage)
+	v.PUT("/products/:id/images/reorder", h.reorderImages)
 	v.GET("/members", h.listMembers)
 	v.POST("/members", h.addMember, h.requireOwner)
 	v.PATCH("/members/:user", h.updateMember, h.requireOwner)

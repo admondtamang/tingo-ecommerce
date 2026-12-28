@@ -56,11 +56,17 @@ type ProductSummary struct {
 }
 
 type Variant struct {
-	ID      uuid.UUID `json:"id"`
-	Size    string    `json:"size"`
-	SKU     string    `json:"sku"`
-	InStock bool      `json:"in_stock"`
-	Stock   int32     `json:"stock"`
+	ID       uuid.UUID `json:"id"`
+	Size     string    `json:"size"`
+	SKU      string    `json:"sku"`
+	InStock  bool      `json:"in_stock"`
+	Stock    int32     `json:"stock"`
+	ImageURL *string   `json:"image_url"`
+}
+
+type ImageRef struct {
+	ID  uuid.UUID `json:"id"`
+	URL string    `json:"url"`
 }
 
 type ProductDetail struct {
@@ -68,5 +74,6 @@ type ProductDetail struct {
 	Description string        `json:"description"`
 	Categories  []CategoryRef `json:"categories"`
 	Variants    []Variant     `json:"variants"`
+	Images      []ImageRef    `json:"images"`
 	CODEligible bool          `json:"cod_eligible"`
 }

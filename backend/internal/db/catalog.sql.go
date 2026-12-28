@@ -117,6 +117,17 @@ func (q *Queries) CountCategories(ctx context.Context, ids []uuid.UUID) (int32, 
 	return column_1, err
 }
 
+const countImagesByProduct = `-- name: CountImagesByProduct :one
+SELECT count(*)::int FROM product_images WHERE product_id = $1
+`
+
+func (q *Queries) CountImagesByProduct(ctx context.Context, productID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countImagesByProduct, productID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPlatformProducts = `-- name: CountPlatformProducts :one
 SELECT count(*) FROM products p
 WHERE ($1::uuid IS NULL OR p.vendor_id = $1)
@@ -228,6 +239,23 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (P
 	return i, err
 }
 
+const deleteProductImage = `-- name: DeleteProductImage :execrows
+DELETE FROM product_images WHERE id = $1 AND product_id = $2
+`
+
+type DeleteProductImageParams struct {
+	ID        uuid.UUID `json:"id"`
+	ProductID uuid.UUID `json:"product_id"`
+}
+
+func (q *Queries) DeleteProductImage(ctx context.Context, arg DeleteProductImageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProductImage, arg.ID, arg.ProductID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteVariantsExcept = `-- name: DeleteVariantsExcept :exec
 DELETE FROM product_variants WHERE product_id = $1 AND NOT (size = ANY($2::text[]))
 `
@@ -277,6 +305,29 @@ func (q *Queries) GetProductForVendor(ctx context.Context, arg GetProductForVend
 		&i.WeightUnit,
 		&i.DimUnit,
 		&i.FreeShipping,
+	)
+	return i, err
+}
+
+const getProductImage = `-- name: GetProductImage :one
+SELECT id, product_id, url, s3_key, position, created_at FROM product_images WHERE id = $1 AND product_id = $2
+`
+
+type GetProductImageParams struct {
+	ID        uuid.UUID `json:"id"`
+	ProductID uuid.UUID `json:"product_id"`
+}
+
+func (q *Queries) GetProductImage(ctx context.Context, arg GetProductImageParams) (ProductImage, error) {
+	row := q.db.QueryRow(ctx, getProductImage, arg.ID, arg.ProductID)
+	var i ProductImage
+	err := row.Scan(
+		&i.ID,
+		&i.ProductID,
+		&i.Url,
+		&i.S3Key,
+		&i.Position,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -381,6 +432,38 @@ func (q *Queries) GetStoreVendorBySlug(ctx context.Context, slug string) (GetSto
 		&i.DispatchSla,
 		&i.CodEnabled,
 		&i.ProductCount,
+	)
+	return i, err
+}
+
+const insertProductImage = `-- name: InsertProductImage :one
+INSERT INTO product_images (product_id, url, s3_key, position)
+VALUES ($1, $2, $3, $4)
+RETURNING id, product_id, url, s3_key, position, created_at
+`
+
+type InsertProductImageParams struct {
+	ProductID uuid.UUID `json:"product_id"`
+	Url       string    `json:"url"`
+	S3Key     string    `json:"s3_key"`
+	Position  int32     `json:"position"`
+}
+
+func (q *Queries) InsertProductImage(ctx context.Context, arg InsertProductImageParams) (ProductImage, error) {
+	row := q.db.QueryRow(ctx, insertProductImage,
+		arg.ProductID,
+		arg.Url,
+		arg.S3Key,
+		arg.Position,
+	)
+	var i ProductImage
+	err := row.Scan(
+		&i.ID,
+		&i.ProductID,
+		&i.Url,
+		&i.S3Key,
+		&i.Position,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -570,6 +653,40 @@ func (q *Queries) ListCategoriesForProduct(ctx context.Context, productID uuid.U
 			&i.ParentID,
 			&i.Name,
 			&i.Slug,
+			&i.Position,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImagesByProduct = `-- name: ListImagesByProduct :many
+
+SELECT id, product_id, url, s3_key, position, created_at FROM product_images
+WHERE product_id = $1 ORDER BY position, created_at
+`
+
+// ── Product images ──────────────────────────────────────────────────
+func (q *Queries) ListImagesByProduct(ctx context.Context, productID uuid.UUID) ([]ProductImage, error) {
+	rows, err := q.db.Query(ctx, listImagesByProduct, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProductImage{}
+	for rows.Next() {
+		var i ProductImage
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.Url,
+			&i.S3Key,
 			&i.Position,
 			&i.CreatedAt,
 		); err != nil {
@@ -800,7 +917,7 @@ func (q *Queries) ListStoreVendors(ctx context.Context) ([]ListStoreVendorsRow, 
 }
 
 const listVariantsByProduct = `-- name: ListVariantsByProduct :many
-SELECT id, product_id, sku, size, position, stock FROM product_variants WHERE product_id = $1 ORDER BY position, size
+SELECT id, product_id, sku, size, position, stock, image_id FROM product_variants WHERE product_id = $1 ORDER BY position, size
 `
 
 func (q *Queries) ListVariantsByProduct(ctx context.Context, productID uuid.UUID) ([]ProductVariant, error) {
@@ -819,6 +936,7 @@ func (q *Queries) ListVariantsByProduct(ctx context.Context, productID uuid.UUID
 			&i.Size,
 			&i.Position,
 			&i.Stock,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -879,6 +997,35 @@ func (q *Queries) ProductSlugTaken(ctx context.Context, slug string) (bool, erro
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const setProductImageURL = `-- name: SetProductImageURL :exec
+UPDATE products SET image_url = $1, updated_at = now() WHERE id = $2
+`
+
+type SetProductImageURLParams struct {
+	ImageUrl string    `json:"image_url"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetProductImageURL(ctx context.Context, arg SetProductImageURLParams) error {
+	_, err := q.db.Exec(ctx, setProductImageURL, arg.ImageUrl, arg.ID)
+	return err
+}
+
+const setVariantImageID = `-- name: SetVariantImageID :exec
+UPDATE product_variants SET image_id = $1 WHERE product_id = $2 AND size = $3
+`
+
+type SetVariantImageIDParams struct {
+	ImageID   uuid.NullUUID `json:"image_id"`
+	ProductID uuid.UUID     `json:"product_id"`
+	Size      string        `json:"size"`
+}
+
+func (q *Queries) SetVariantImageID(ctx context.Context, arg SetVariantImageIDParams) error {
+	_, err := q.db.Exec(ctx, setVariantImageID, arg.ImageID, arg.ProductID, arg.Size)
+	return err
 }
 
 const updateProduct = `-- name: UpdateProduct :one
@@ -959,6 +1106,21 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (P
 		&i.FreeShipping,
 	)
 	return i, err
+}
+
+const updateProductImagePosition = `-- name: UpdateProductImagePosition :exec
+UPDATE product_images SET position = $1 WHERE id = $2 AND product_id = $3
+`
+
+type UpdateProductImagePositionParams struct {
+	Position  int32     `json:"position"`
+	ID        uuid.UUID `json:"id"`
+	ProductID uuid.UUID `json:"product_id"`
+}
+
+func (q *Queries) UpdateProductImagePosition(ctx context.Context, arg UpdateProductImagePositionParams) error {
+	_, err := q.db.Exec(ctx, updateProductImagePosition, arg.Position, arg.ID, arg.ProductID)
+	return err
 }
 
 const updateVariantDetails = `-- name: UpdateVariantDetails :exec

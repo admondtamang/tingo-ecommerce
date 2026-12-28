@@ -54,6 +54,16 @@ type Config struct {
 	UPSEnv           string // UPS_ENV: test (default) | production
 	UPSBaseURL       string // UPS_BASE_URL: tests and local fakes only; refused in production
 
+	// S3-compatible object storage for product images.
+	S3Endpoint     string // S3_ENDPOINT (e.g. localhost:9000 for MinIO)
+	S3Bucket       string // S3_BUCKET
+	S3AccessKey    string // S3_ACCESS_KEY
+	S3SecretKey    string // S3_SECRET_KEY
+	S3Region       string // S3_REGION
+	S3UsePathStyle bool   // S3_USE_PATH_STYLE (true for MinIO)
+	S3PublicURL    string // S3_PUBLIC_URL — public base URL of the bucket
+	S3UseSSL       bool   // S3_USE_SSL — use HTTPS to reach the endpoint
+
 	databaseURLSet bool
 }
 
@@ -79,12 +89,23 @@ func Load() Config {
 		UPSAccountNumber: os.Getenv("UPS_ACCOUNT_NUMBER"),
 		UPSEnv:           strings.ToLower(env("UPS_ENV", "test")),
 		UPSBaseURL:       os.Getenv("UPS_BASE_URL"),
+		S3Endpoint:     os.Getenv("S3_ENDPOINT"),
+		S3Bucket:       os.Getenv("S3_BUCKET"),
+		S3AccessKey:    os.Getenv("S3_ACCESS_KEY"),
+		S3SecretKey:    os.Getenv("S3_SECRET_KEY"),
+		S3Region:       env("S3_REGION", "us-east-1"),
+		S3UsePathStyle: os.Getenv("S3_USE_PATH_STYLE") == "true",
+		S3PublicURL:    strings.TrimRight(os.Getenv("S3_PUBLIC_URL"), "/"),
+		S3UseSSL:       os.Getenv("S3_USE_SSL") == "true",
 		databaseURLSet:   dbSet && os.Getenv("DATABASE_URL") != "",
 	}
 }
 
 // Production reports whether APP_ENV=production.
 func (c Config) Production() bool { return c.Env == "production" }
+
+// S3Enabled reports whether S3 image upload is configured.
+func (c Config) S3Enabled() bool { return c.S3Endpoint != "" }
 
 // Validate checks the settings every environment needs, and in production
 // refuses anything unsafe. It lists every problem at once.
@@ -108,6 +129,9 @@ func (c Config) Validate() error {
 	}
 	if n := countSet(c.UPSClientID, c.UPSClientSecret, c.UPSAccountNumber); n != 0 && n != 3 {
 		bad("set all of UPS_CLIENT_ID, UPS_CLIENT_SECRET and UPS_ACCOUNT_NUMBER, or none (UPS off)")
+	}
+	if n := countSet(c.S3Endpoint, c.S3Bucket, c.S3AccessKey, c.S3SecretKey, c.S3PublicURL); n != 0 && n != 5 {
+		bad("set all of S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY and S3_PUBLIC_URL, or none (image upload off)")
 	}
 	if c.UPSEnv != "" && c.UPSEnv != "test" && c.UPSEnv != "production" {
 		bad("UPS_ENV must be test or production (got %q)", c.UPSEnv)

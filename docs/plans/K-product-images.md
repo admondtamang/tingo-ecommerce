@@ -1,6 +1,6 @@
 # K — Product images (MinIO upload, multiple images, variation images)
 
-Status: **draft**
+Status: **done**
 Touches: [api.md](../system/api.md), [web.md](../system/web.md), [catalog](../system/catalog.md)
 
 ## Goal
@@ -173,6 +173,6 @@ K1 → K2 → K3 → K4 → K5
 - Mark plan done, update `PLAN.md`
 
 ## Docs to update when done
-- [ ] docs/system/api.md
-- [ ] docs/system/web.md
-- [ ] docs/PLAN.md row
+- [x] docs/system/api.md
+- [x] docs/system/web.md
+- [x] docs/PLAN.md row

@@ -1,9 +1,8 @@
-import Image from "next/image";
-import { isRemote } from "@/lib/format";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
+import { ProductGallery } from "@/components/product-gallery";
 import { ProductPurchase } from "@/components/product-purchase";
 import { SiteHeader } from "@/components/site-header";
 import { PageContainer } from "@/components/ui";
@@ -37,9 +36,7 @@ async function ProductContent({ params }: { params: Promise<{ slug: string }> })
   if (!product) notFound();
   return (
     <div className="grid gap-6 md:gap-8 md:grid-cols-[1.15fr_1fr] items-start">
-      <div className="relative aspect-[4/5] rounded-xl overflow-hidden border border-outline-variant bg-surface-container-low">
-        <Image src={product.image_url} unoptimized={isRemote(product.image_url)} alt={`${product.title} in ${product.color}`} fill priority sizes="(min-width: 768px) 640px, 100vw" className="object-cover" />
-      </div>
+      <ProductGallery images={product.images ?? []} fallback={product.image_url} alt={`${product.title} in ${product.color}`} />
       <ProductPurchase product={product} />
     </div>
   );

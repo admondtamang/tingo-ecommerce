@@ -112,6 +112,16 @@ func (h *handler) getProduct(c echo.Context) error {
 	if err != nil {
 		return fmt.Errorf("list variants: %w", err)
 	}
+	imgs, err := h.q.ListImagesByProduct(ctx, p.ID)
+	if err != nil {
+		return fmt.Errorf("list images: %w", err)
+	}
+
+	// Build a lookup for variant image URLs.
+	imgURL := make(map[uuid.UUID]string, len(imgs))
+	for _, img := range imgs {
+		imgURL[img.ID] = img.Url
+	}
 
 	detail := ProductDetail{
 		ProductSummary: ProductSummary{
@@ -123,6 +133,7 @@ func (h *handler) getProduct(c echo.Context) error {
 		Description: p.Description,
 		Categories:  make([]CategoryRef, 0, len(cats)),
 		Variants:    make([]Variant, 0, len(variants)),
+		Images:      make([]ImageRef, 0, len(imgs)),
 		CODEligible: p.CodEligible,
 	}
 	for _, cat := range cats {
@@ -130,9 +141,18 @@ func (h *handler) getProduct(c echo.Context) error {
 		detail.Categories = append(detail.Categories, CategoryRef{Name: cat.Name, Slug: cat.Slug})
 	}
 	for _, v := range variants {
-		detail.Variants = append(detail.Variants, Variant{
+		vr := Variant{
 			ID: v.ID, Size: v.Size, SKU: v.Sku, InStock: v.Stock > 0, Stock: max(v.Stock, 0),
-		})
+		}
+		if v.ImageID.Valid {
+			if u, ok := imgURL[v.ImageID.UUID]; ok {
+				vr.ImageURL = &u
+			}
+		}
+		detail.Variants = append(detail.Variants, vr)
+	}
+	for _, img := range imgs {
+		detail.Images = append(detail.Images, ImageRef{ID: img.ID, URL: img.Url})
 	}
 	return c.JSON(http.StatusOK, detail)
 }

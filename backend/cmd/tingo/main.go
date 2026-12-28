@@ -35,6 +35,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/janitor"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/notify"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/storage"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -86,7 +87,16 @@ func run(ctx context.Context, cfg config.Config, cmd string, args []string, log 
 		return err
 	}
 	defer pool.Close()
-	d := app.Deps{Cfg: cfg, Pool: pool, Q: db.New(pool), Log: log}
+	store, err := storage.New(cfg)
+	if err != nil {
+		return fmt.Errorf("storage: %w", err)
+	}
+	if store != nil {
+		if err := store.EnsureBucket(ctx, cfg.S3Region); err != nil {
+			log.Warn("storage: could not ensure bucket", "err", err)
+		}
+	}
+	d := app.Deps{Cfg: cfg, Pool: pool, Q: db.New(pool), Log: log, Storage: store}
 
 	switch cmd {
 	case "seed":

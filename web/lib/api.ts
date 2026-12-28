@@ -13,6 +13,7 @@
  */
 import type {
   AdminVendorShippingInput,
+  AdminProductImage,
   StandardPackage,
   AddressSuggestions,
   SavedAddress,
@@ -277,6 +278,27 @@ export const adminApi = {
   createProduct: (vendor: string, p: AdminProductInput) => send<AdminProductForm>("POST", `${vendorPath(vendor)}/products`, p),
   updateProduct: (vendor: string, id: string, p: AdminProductInput) => send<AdminProductForm>("PUT", productPath(vendor, id), p),
   archiveProduct: (vendor: string, id: string) => send<void>("DELETE", productPath(vendor, id)),
+
+  async uploadImages(vendor: string, productId: string, files: File[]): Promise<{ images: AdminProductImage[]; image_url: string }> {
+    const form = new FormData();
+    for (const f of files) form.append("files", f);
+    const token = getToken();
+    const headers: HeadersInit = { Accept: "application/json" };
+    if (token) (headers as Record<string, string>)["Cart-Token"] = token;
+    const res = await fetch(`${BROWSER_BASE}${productPath(vendor, productId)}/images`, {
+      method: "POST",
+      body: form,
+      headers,
+      cache: "no-store",
+    });
+    if (!res.ok) throw await parseError(res);
+    return (await res.json()) as { images: AdminProductImage[]; image_url: string };
+  },
+  deleteImage: (vendor: string, productId: string, imageId: string) =>
+    send<{ images: AdminProductImage[]; image_url: string }>("DELETE", `${productPath(vendor, productId)}/images/${encodeURIComponent(imageId)}`),
+  reorderImages: (vendor: string, productId: string, imageIds: string[]) =>
+    send<{ images: AdminProductImage[]; image_url: string }>("PUT", `${productPath(vendor, productId)}/images/reorder`, { image_ids: imageIds }),
+
   categories: () => browserFetch<AdminCategory[]>("/admin/categories"),
 
   members: (vendor: string) => browserFetch<AdminMember[]>(`${vendorPath(vendor)}/members`),

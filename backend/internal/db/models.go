@@ -194,13 +194,23 @@ type ProductCategory struct {
 	CategoryID uuid.UUID `json:"category_id"`
 }
 
-type ProductVariant struct {
+type ProductImage struct {
 	ID        uuid.UUID `json:"id"`
 	ProductID uuid.UUID `json:"product_id"`
-	Sku       string    `json:"sku"`
-	Size      string    `json:"size"`
+	Url       string    `json:"url"`
+	S3Key     string    `json:"s3_key"`
 	Position  int32     `json:"position"`
-	Stock     int32     `json:"stock"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type ProductVariant struct {
+	ID        uuid.UUID     `json:"id"`
+	ProductID uuid.UUID     `json:"product_id"`
+	Sku       string        `json:"sku"`
+	Size      string        `json:"size"`
+	Position  int32         `json:"position"`
+	Stock     int32         `json:"stock"`
+	ImageID   uuid.NullUUID `json:"image_id"`
 }
 
 type Session struct {

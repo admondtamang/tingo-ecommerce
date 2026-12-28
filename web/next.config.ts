@@ -2,12 +2,28 @@ import type { NextConfig } from "next";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
+function s3RemotePattern(): NextConfig["images"] {
+  const raw = process.env.NEXT_PUBLIC_S3_URL;
+  if (!raw) return undefined;
+  try {
+    const u = new URL(raw);
+    return {
+      remotePatterns: [
+        { protocol: u.protocol.replace(":", "") as "http" | "https", hostname: u.hostname, port: u.port, pathname: `${u.pathname}/**` },
+      ],
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 const nextConfig: NextConfig = {
   // Production image ships only .next/standalone (see web/Dockerfile).
   output: "standalone",
   poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
+  images: s3RemotePattern(),
   turbopack: {
     rules: {
       "*.css": {

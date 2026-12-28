@@ -1,6 +1,6 @@
 # Data model
 
-Schema: `backend/db/migrations` (goose). Queries: `backend/db/queries` (sqlc). Migrations so far: 00001–00011.
+Schema: `backend/db/migrations` (goose). Queries: `backend/db/queries` (sqlc). Migrations so far: 00001–00012.
 
 ```mermaid
 erDiagram
@@ -8,7 +8,9 @@ erDiagram
     users ||--o{ org_memberships : "member of"
     organizations ||--o{ vendors : owns
     vendors ||--o{ products : sells
+    products ||--o{ product_images : "gallery"
     products ||--|{ product_variants : "sizes (sku, stock)"
+    product_images |o--o{ product_variants : "variant image"
     products }o--o{ categories : "product_categories"
     categories |o--o{ categories : parent
     users |o--o| carts : "account cart"
@@ -43,7 +45,8 @@ erDiagram
 | `org_memberships` | User ↔ org with `role` | `owner` or `staff`; the last owner can't be removed |
 | `vendors` | A shop (storefront page `/vendors/:slug`) | `commission_bps` 0–10000, `dispatch_sla`, `cod_enabled`, `active`, `notification_email`, `location` (free text), description/logo/banner, `ship_from_address_id`, `cod_fee_cents` (0–100000, per order), `ups_enabled` |
 | `products` | Belongs to one vendor | `status` draft/active/archived; `price_cents`, `compare_at_cents`; `cod_eligible`; `updated_at` = optimistic lock; optional `weight_g`, `length_mm`/`width_mm`/`height_mm` (all three or none), display units `weight_unit` oz/kg and `dim_unit` mm/cm, `free_shipping` |
-| `product_variants` | Sizes | `stock >= 0`; SKU |
+| `product_images` | Product gallery images (S3/MinIO) | `url`, `s3_key` for deletion, `position` (0 = primary → `products.image_url`); CASCADE on product delete |
+| `product_variants` | Sizes | `stock >= 0`; SKU; optional `image_id` FK to `product_images` (SET NULL on delete) |
 | `categories` | Two-level tree | `parent_id` |
 | `coupons` | Platform-wide | percent (≤100) or fixed cents; `min_subtotal_cents`, `max_uses`, `used_count <= max_uses`, `expires_at` |
 | `carts` | Guest (`token_hash`) or account (`user_id`) | `customer` jsonb = contact, structured address, billing, save_address, note; `shipping_method` cod/ups/null; `shipping_rates` jsonb = cached UPS quote (not cart state, no version bump); `version` bumps on every change |
@@ -63,4 +66,4 @@ erDiagram
 - Discount is split across vendors by largest remainder, so vendor shares sum exactly to the order discount.
 - Indexes for lists and `pg_trgm` search: migration 00006 (see [lists.md](lists.md)).
 
-Verified against: `i-shipping` @ I6
+Verified against: `k-product-images` @ K5

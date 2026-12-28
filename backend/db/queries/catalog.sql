@@ -193,3 +193,32 @@ WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR p.vendor_id = sqlc.narg(vendor_id))
   AND (sqlc.narg(category_id)::uuid IS NULL OR EXISTS (
         SELECT 1 FROM product_categories pc JOIN categories c ON c.id = pc.category_id
         WHERE pc.product_id = p.id AND (c.id = sqlc.narg(category_id) OR c.parent_id = sqlc.narg(category_id))));
+
+-- ── Product images ──────────────────────────────────────────────────
+
+-- name: ListImagesByProduct :many
+SELECT id, product_id, url, s3_key, position, created_at FROM product_images
+WHERE product_id = $1 ORDER BY position, created_at;
+
+-- name: CountImagesByProduct :one
+SELECT count(*)::int FROM product_images WHERE product_id = $1;
+
+-- name: InsertProductImage :one
+INSERT INTO product_images (product_id, url, s3_key, position)
+VALUES ($1, $2, $3, $4)
+RETURNING *;
+
+-- name: GetProductImage :one
+SELECT * FROM product_images WHERE id = $1 AND product_id = $2;
+
+-- name: DeleteProductImage :execrows
+DELETE FROM product_images WHERE id = @id AND product_id = @product_id;
+
+-- name: UpdateProductImagePosition :exec
+UPDATE product_images SET position = @position WHERE id = @id AND product_id = @product_id;
+
+-- name: SetProductImageURL :exec
+UPDATE products SET image_url = @image_url, updated_at = now() WHERE id = @id;
+
+-- name: SetVariantImageID :exec
+UPDATE product_variants SET image_id = @image_id WHERE product_id = @product_id AND size = @size;

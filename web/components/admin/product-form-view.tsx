@@ -3,12 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Archive, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Archive, ChevronDown, ChevronUp, ExternalLink, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import { isRemote } from "@/lib/format";
-import type { AdminCategory, AdminProductForm, AdminProductInput, DimUnit, ProductStatus, WeightUnit } from "@/lib/types";
+import type { AdminCategory, AdminProductForm, AdminProductImage, AdminProductInput, DimUnit, ProductStatus, WeightUnit } from "@/lib/types";
 import { dimToInput, parseDim, parseWeight, weightToInput } from "@/lib/units";
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
@@ -22,6 +22,7 @@ interface SizeRow {
   stock: string;
   /** Stock the form loaded for an existing size: the server applies (stock - was). */
   was?: number;
+  image_id: string | null;
 }
 
 interface Draft {
@@ -45,7 +46,7 @@ interface Draft {
 }
 
 let rowSeq = 0;
-const newRow = (r: Partial<SizeRow> = {}): SizeRow => ({ key: `r${++rowSeq}`, size: "", sku: "", stock: "0", ...r });
+const newRow = (r: Partial<SizeRow> = {}): SizeRow => ({ key: `r${++rowSeq}`, size: "", sku: "", stock: "0", image_id: null, ...r });
 
 function toDraft(p: AdminProductForm): Draft {
   return {
@@ -58,7 +59,7 @@ function toDraft(p: AdminProductForm): Draft {
     price: centsToInput(p.price_cents),
     compare_at: centsToInput(p.compare_at_cents),
     category_ids: p.category_ids,
-    sizes: p.variants.map((v) => newRow({ size: v.size, sku: v.sku, stock: String(v.stock), was: v.stock })),
+    sizes: p.variants.map((v) => newRow({ size: v.size, sku: v.sku, stock: String(v.stock), was: v.stock, image_id: v.image_id })),
     weight: weightToInput(p.weight_g, p.weight_unit),
     weight_unit: p.weight_unit,
     length: dimToInput(p.length_mm, p.dim_unit),
@@ -99,7 +100,7 @@ function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; err
   const variants = d.sizes.map((r, i) => {
     const stock = Number(r.stock);
     if (!/^\d+$/.test(r.stock.trim())) errors[`variants.${i}.stock`] = "Enter a whole number.";
-    return { size: r.size.trim(), sku: r.sku.trim(), stock, ...(r.was !== undefined ? { stock_was: r.was } : {}) };
+    return { size: r.size.trim(), sku: r.sku.trim(), stock, ...(r.was !== undefined ? { stock_was: r.was } : {}), image_id: r.image_id };
   });
   const weight = parseWeight(d.weight, d.weight_unit);
   if (Number.isNaN(weight)) errors.weight_g = "Enter a number above 0, or leave empty.";
@@ -141,6 +142,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
   const [loaded, setLoaded] = useState<AdminProductForm | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [images, setImages] = useState<AdminProductImage[]>([]);
   const [failure, setFailure] = useState<{ text: string; reload?: boolean } | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -153,6 +155,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
       ]);
       setCategories(cats);
       setLoaded(p);
+      setImages(p?.images ?? []);
       setDraft(p ? toDraft(p) : emptyDraft());
       setErrors({});
       setFailure(null);
@@ -287,36 +290,57 @@ export function ProductFormView({ productId }: { productId?: string }) {
               Stock changes are applied as a difference, so units sold while you edit are not lost.
             </p>
             <div className="flex flex-col gap-3">
-              <div className="hidden sm:grid grid-cols-[1fr_1.4fr_110px_40px] gap-3 font-body text-label-md font-semibold text-on-surface-variant">
-                <span>Size</span>
-                <span>SKU</span>
-                <span>Stock</span>
-                <span className="sr-only">Remove</span>
-              </div>
-              {draft.sizes.map((r, i) => (
-                <fieldset key={r.key} className="grid grid-cols-2 sm:grid-cols-[1fr_1.4fr_110px_40px] gap-3 items-start border-b sm:border-0 border-outline-variant pb-3 sm:pb-0">
-                  <legend className="sr-only">Size {i + 1}</legend>
-                  <RowInput label="Size" id={`size-${r.key}`} value={r.size} onChange={(v) => setRow(r.key, { size: v })} error={err(`variants.${i}.size`)} placeholder="M" />
-                  <RowInput label="SKU" id={`sku-${r.key}`} value={r.sku} onChange={(v) => setRow(r.key, { sku: v.toUpperCase() })} error={err(`variants.${i}.sku`)} placeholder="KL-TEE-M" />
-                  <RowInput
-                    label="Stock"
-                    id={`stock-${r.key}`}
-                    value={r.stock}
-                    onChange={(v) => setRow(r.key, { stock: v })}
-                    error={err(`variants.${i}.stock`)}
-                    inputMode="numeric"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => set("sizes")(draft.sizes.filter((x) => x.key !== r.key))}
-                    disabled={draft.sizes.length === 1}
-                    aria-label={`Remove size ${r.size || i + 1}`}
-                    className="size-10 sm:size-12 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low disabled:opacity-40"
-                  >
-                    <Trash2 className="size-[18px]" aria-hidden="true" />
-                  </button>
-                </fieldset>
-              ))}
+              {images.length > 0 ? (
+                <>
+                  <div className="hidden sm:grid grid-cols-[1fr_1.2fr_90px_minmax(90px,1fr)_40px] gap-3 font-body text-label-md font-semibold text-on-surface-variant">
+                    <span>Size</span>
+                    <span>SKU</span>
+                    <span>Stock</span>
+                    <span>Image</span>
+                    <span className="sr-only">Remove</span>
+                  </div>
+                  {draft.sizes.map((r, i) => (
+                    <fieldset key={r.key} className="grid grid-cols-2 sm:grid-cols-[1fr_1.2fr_90px_minmax(90px,1fr)_40px] gap-3 items-start border-b sm:border-0 border-outline-variant pb-3 sm:pb-0">
+                      <legend className="sr-only">Size {i + 1}</legend>
+                      <RowInput label="Size" id={`size-${r.key}`} value={r.size} onChange={(v) => setRow(r.key, { size: v })} error={err(`variants.${i}.size`)} placeholder="M" />
+                      <RowInput label="SKU" id={`sku-${r.key}`} value={r.sku} onChange={(v) => setRow(r.key, { sku: v.toUpperCase() })} error={err(`variants.${i}.sku`)} placeholder="KL-TEE-M" />
+                      <RowInput label="Stock" id={`stock-${r.key}`} value={r.stock} onChange={(v) => setRow(r.key, { stock: v })} error={err(`variants.${i}.stock`)} inputMode="numeric" />
+                      <div className="min-w-0">
+                        <label htmlFor={`img-${r.key}`} className="sm:sr-only block mb-1 font-body text-label-md font-semibold">Image</label>
+                        <select id={`img-${r.key}`} value={r.image_id ?? ""} onChange={(e) => setRow(r.key, { image_id: e.target.value || null })} className={cls.input}>
+                          <option value="">Primary</option>
+                          {images.map((img) => (
+                            <option key={img.id} value={img.id}>#{img.position + 1}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <button type="button" onClick={() => set("sizes")(draft.sizes.filter((x) => x.key !== r.key))} disabled={draft.sizes.length === 1} aria-label={`Remove size ${r.size || i + 1}`} className="size-10 sm:size-12 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low disabled:opacity-40">
+                        <Trash2 className="size-[18px]" aria-hidden="true" />
+                      </button>
+                    </fieldset>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <div className="hidden sm:grid grid-cols-[1fr_1.4fr_110px_40px] gap-3 font-body text-label-md font-semibold text-on-surface-variant">
+                    <span>Size</span>
+                    <span>SKU</span>
+                    <span>Stock</span>
+                    <span className="sr-only">Remove</span>
+                  </div>
+                  {draft.sizes.map((r, i) => (
+                    <fieldset key={r.key} className="grid grid-cols-2 sm:grid-cols-[1fr_1.4fr_110px_40px] gap-3 items-start border-b sm:border-0 border-outline-variant pb-3 sm:pb-0">
+                      <legend className="sr-only">Size {i + 1}</legend>
+                      <RowInput label="Size" id={`size-${r.key}`} value={r.size} onChange={(v) => setRow(r.key, { size: v })} error={err(`variants.${i}.size`)} placeholder="M" />
+                      <RowInput label="SKU" id={`sku-${r.key}`} value={r.sku} onChange={(v) => setRow(r.key, { sku: v.toUpperCase() })} error={err(`variants.${i}.sku`)} placeholder="KL-TEE-M" />
+                      <RowInput label="Stock" id={`stock-${r.key}`} value={r.stock} onChange={(v) => setRow(r.key, { stock: v })} error={err(`variants.${i}.stock`)} inputMode="numeric" />
+                      <button type="button" onClick={() => set("sizes")(draft.sizes.filter((x) => x.key !== r.key))} disabled={draft.sizes.length === 1} aria-label={`Remove size ${r.size || i + 1}`} className="size-10 sm:size-12 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low disabled:opacity-40">
+                        <Trash2 className="size-[18px]" aria-hidden="true" />
+                      </button>
+                    </fieldset>
+                  ))}
+                </>
+              )}
             </div>
           </section>
 
@@ -389,18 +413,18 @@ export function ProductFormView({ productId }: { productId?: string }) {
               error={err("compare_at_cents")}
               hint="Shown struck through when higher than the price."
             />
-            <TextField
-              id="image_url"
-              label="Image"
-              value={draft.image_url}
-              onChange={set("image_url")}
-              error={err("image_url")}
-              placeholder="/products/tee.jpg or https://…"
-            />
-            {draft.image_url.trim() && (draft.image_url.startsWith("/") || draft.image_url.startsWith("https://")) && !err("image_url") && (
-              <div className="relative aspect-[4/5] w-32 rounded-lg overflow-hidden bg-surface-container-low border border-outline-variant">
-                <Image src={draft.image_url.trim()} unoptimized={isRemote(draft.image_url.trim())} alt="Preview" fill sizes="128px" className="object-cover" />
-              </div>
+            {loaded ? (
+              <ImageManager vendorId={vendor.id} productId={loaded.id} images={images} setImages={setImages} onError={(t) => setFailure({ text: t })} />
+            ) : (
+              <TextField
+                id="image_url"
+                label="Image URL"
+                value={draft.image_url}
+                onChange={set("image_url")}
+                error={err("image_url")}
+                placeholder="/products/tee.jpg or https://…"
+                hint="Save the product first to upload images."
+              />
             )}
             {failure && (
               <Notice>
@@ -466,6 +490,106 @@ function RowInput({
           {error}
         </p>
       )}
+    </div>
+  );
+}
+
+const ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
+const MAX_FILE_MB = 5;
+
+function ImageManager({
+  vendorId,
+  productId,
+  images,
+  setImages,
+  onError,
+}: {
+  vendorId: string;
+  productId: string;
+  images: AdminProductImage[];
+  setImages: (imgs: AdminProductImage[]) => void;
+  onError: (msg: string) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  async function handleFiles(files: FileList | null) {
+    if (!files?.length) return;
+    const valid: File[] = [];
+    for (const f of Array.from(files)) {
+      if (f.size > MAX_FILE_MB * 1024 * 1024) { onError(`${f.name} exceeds ${MAX_FILE_MB} MB.`); return; }
+      valid.push(f);
+    }
+    setUploading(true);
+    try {
+      const res = await adminApi.uploadImages(vendorId, productId, valid);
+      setImages(res.images);
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function remove(imageId: string) {
+    try {
+      const res = await adminApi.deleteImage(vendorId, productId, imageId);
+      setImages(res.images);
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }
+
+  async function move(idx: number, dir: -1 | 1) {
+    const ids = images.map((i) => i.id);
+    const target = idx + dir;
+    if (target < 0 || target >= ids.length) return;
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    try {
+      const res = await adminApi.reorderImages(vendorId, productId, ids);
+      setImages(res.images);
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className={cls.label}>Product images</p>
+      {images.length > 0 && (
+        <div className="grid grid-cols-3 gap-2">
+          {images.map((img, idx) => (
+            <div key={img.id} className="relative group aspect-square rounded-lg overflow-hidden bg-surface-container-low border border-outline-variant">
+              <Image src={img.url} unoptimized={isRemote(img.url)} alt={`Image ${idx + 1}`} fill sizes="120px" className="object-cover" />
+              {idx === 0 && (
+                <span className="absolute top-1 left-1 bg-primary text-on-primary text-[10px] font-semibold px-1.5 py-0.5 rounded">Primary</span>
+              )}
+              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100">
+                {idx > 0 && (
+                  <button type="button" onClick={() => move(idx, -1)} className="size-7 rounded-full bg-white/90 grid place-items-center" aria-label="Move left">
+                    <ChevronUp className="size-4 -rotate-90" />
+                  </button>
+                )}
+                {idx < images.length - 1 && (
+                  <button type="button" onClick={() => move(idx, 1)} className="size-7 rounded-full bg-white/90 grid place-items-center" aria-label="Move right">
+                    <ChevronDown className="size-4 -rotate-90" />
+                  </button>
+                )}
+                <button type="button" onClick={() => remove(img.id)} className="size-7 rounded-full bg-error/90 text-on-error grid place-items-center" aria-label="Delete image">
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <input ref={fileRef} type="file" accept={ACCEPT} multiple onChange={(e) => handleFiles(e.target.files)} className="sr-only" id="img-upload" />
+      <label htmlFor="img-upload" className={`${cls.btnSecondary} cursor-pointer ${uploading ? "opacity-50 pointer-events-none" : ""}`}>
+        <ImagePlus className="size-[18px]" aria-hidden="true" />
+        {uploading ? "Uploading…" : "Upload images"}
+      </label>
+      <p className="font-body text-body-sm text-on-surface-variant">JPEG, PNG, WebP or AVIF. Max {MAX_FILE_MB} MB each, up to 10 images.</p>
     </div>
   );
 }

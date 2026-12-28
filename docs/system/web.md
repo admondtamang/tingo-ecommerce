@@ -39,6 +39,9 @@ flowchart TD
 | `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
 | `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
 | `admin/list/*` | `DataTable`, `Pagination`, `SearchInput`, `FilterSelect`, `useListParams` |
-| `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping) |
+| `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping, image upload/delete/reorder, variant image picker) |
+| `product-gallery.tsx` | Storefront product image gallery with thumbnails |
 
-Verified against: `i-shipping` @ I6
+`next.config.ts` adds `images.remotePatterns` from `NEXT_PUBLIC_S3_URL` for S3/MinIO product images (Vercel Image optimization compatible).
+
+Verified against: `k-product-images` @ K5

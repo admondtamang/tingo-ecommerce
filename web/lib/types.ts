@@ -62,12 +62,19 @@ export interface ProductVariant {
   in_stock: boolean;
   /** Units available; the UI caps quantity pickers at this. */
   stock: number;
+  image_url: string | null;
+}
+
+export interface ProductImage {
+  id: string;
+  url: string;
 }
 
 export interface ProductDetail extends ProductSummary {
   description: string;
   categories: Pick<Category, "name" | "slug">[];
   variants: ProductVariant[];
+  images: ProductImage[];
   cod_eligible: boolean;
 }
 
@@ -609,6 +616,7 @@ export interface AdminVariantForm {
   sku: string;
   stock: number;
   position: number;
+  image_id: string | null;
 }
 
 /** A product as the edit form loads it. */
@@ -629,6 +637,13 @@ export interface ProductShipping {
   free_shipping: boolean;
 }
 
+/** Uploaded product image (from admin image endpoints). */
+export interface AdminProductImage {
+  id: string;
+  url: string;
+  position: number;
+}
+
 export interface AdminProductForm extends ProductShipping {
   id: string;
   slug: string;
@@ -643,6 +658,7 @@ export interface AdminProductForm extends ProductShipping {
   compare_at_cents: Cents | null;
   category_ids: string[];
   variants: AdminVariantForm[];
+  images: AdminProductImage[];
   /** Send back unchanged on save: a save based on an older version is refused (409). */
   updated_at: string;
 }
@@ -659,7 +675,7 @@ export interface AdminProductInput extends ProductShipping {
   compare_at_cents: Cents | null;
   category_ids: string[];
   /** stock_was: the stock the form showed for an existing size; the difference is applied. */
-  variants: { size: string; sku: string; stock: number; stock_was?: number }[];
+  variants: { size: string; sku: string; stock: number; stock_was?: number; image_id?: string | null }[];
   updated_at?: string;
 }
 
