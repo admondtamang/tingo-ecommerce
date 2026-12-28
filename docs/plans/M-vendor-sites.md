@@ -1,6 +1,7 @@
 # M — Vendor sites (one domain per vendor)
 
-Status: **in progress** (approved 2026-12-28 with the recommended answers to Q1 and Q2)
+Status: **done** ([PR #13](https://github.com/admondtamang/tingo-ecommerce/pull/13); live since 2026-12-28, with the recommended answers to Q1 and Q2).
+T1–T5 and T7 passed on the live site. T6 (the email link) passed locally only: the live test order had a phone number, no email
 Touches: [web](../system/web.md), [orders-emails](../system/orders-emails.md), [DEPLOY.md](../DEPLOY.md), [plan D](D-vendor-pages-masquerade.md)
 
 **TL;DR** — `yanglashop.vercel.app` becomes Yangla Clothing's own shop: its page, products, cart and checkout, and nothing
@@ -97,9 +98,9 @@ No route or response changes. `POST /store/checkout` copies the `Origin` header,
 | Risk | Handling |
 |---|---|
 | `yanglashop.vercel.app` is free today, but anyone can take it until we add it | Add it as soon as the site is deployed |
-| The Vercel docs I read show `vercel domains add` with bought domains, not `.vercel.app` names | If the command refuses, add it in the dashboard: project → Settings → Domains |
+| The Vercel docs show `vercel domains add` with bought domains, not `.vercel.app` names | **Checked live:** it accepts them |
 | Photos on the second hostname | Every photo was a 404 after the first deploy, so check each image URL (T7) |
-| Hostname as seen by Next behind Vercel Services | Documented as the visitor's hostname; confirmed by T1 on the live site |
+| Hostname as seen by Next behind Vercel Services | **Checked live (T1):** it is the visitor's hostname |
 | The same product on two addresses can split search ranking | Accepted for the demo; add canonical links before a real launch |
 
 ## Not in scope

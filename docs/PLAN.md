@@ -8,10 +8,10 @@ and checked item by item against the original requirements (see [Acceptance](#ac
 C1–C6 are merged to `main` (PRs #3–#6). **Milestone D phase 1** — vendor pages, vendor switcher, super-admin
 masquerade ([spec](plans/D-vendor-pages-masquerade.md)) — is merged (PR #7). **D follow-up** (super admins edit
 directly, Members directory, Yangla demo vendor) is on branch `e-admin-users`, awaiting review.
-Live on Vercel with demo data ([plan L](plans/L-vercel.md)); going live for real still needs working email and a domain.
+Live on Vercel with demo data ([plan L](plans/L-vercel.md)); going live for real still needs a domain.
 
 ## Waiting on a decision
-- [ ] **Go live:** host (Vercel) and Postgres (Neon) are chosen and running with demo data. Open: a valid Gmail app password, a domain, and paid plans (the free database runs out mid-month; see [plan L](plans/L-vercel.md)).
+- [ ] **Go live:** host (Vercel) and Postgres (Neon) are chosen and running with demo data. Open: a domain, and paid plans (the free database runs out mid-month; see [plan L](plans/L-vercel.md)).
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
@@ -171,7 +171,7 @@ Each needs approval before work starts.
 | **H — Cache for the public API** | Next after I | Outline at the end of the I plan |
 | **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 replaced by M | [Spec](plans/D-vendor-pages-masquerade.md) |
 | **K — Product images (MinIO/S3)** | Done: S3/MinIO storage, multi-image gallery, variant images, admin upload/delete/reorder, storefront gallery | [Plan](plans/K-product-images.md) |
-| **L — Deploy to Vercel** | Live with demo data; open: email, CI deploy job | [Plan](plans/L-vercel.md) |
+| **L — Deploy to Vercel** | Live with demo data; open: CI deploy job | [Plan](plans/L-vercel.md) |
 | **M — Vendor sites (a domain per vendor)** | `yanglashop.vercel.app` for Yangla Clothing; guest checkout only | [Plan](plans/M-vendor-sites.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments.
