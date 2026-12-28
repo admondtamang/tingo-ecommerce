@@ -10,6 +10,18 @@ No migration. New: one `proxy.ts`, five thin pages, one optional prop on two com
 order email links back to the right site. Adding the next vendor is one line, one setting and one domain.
 Checked against: commit `b730e13`, Next 16.5.1 bundled docs, Vercel docs, and the live site on 2026-12-28.
 
+## Update, 2026-12-28: `yangla.store`
+Requested and approved by the owner after buying the domain: TINGO on `tingo.yangla.store`, each vendor on its own subdomain.
+This replaces decisions 1 and 8 and the "map in the code" answer to Q2 below.
+
+| Topic | Decision |
+|---|---|
+| Vendor address | `<vendor slug>.yangla.store`, for every active vendor. A rule, not a list: a new vendor needs no code, setting or DNS change. `yanglashop.vercel.app` stays as an exception |
+| DNS | Vercel's nameservers, set at the registrar. Keeping Cloudflare would need four records, two of them only so Vercel can issue the wildcard certificate ([DEPLOY](../DEPLOY.md#domains)) |
+| Allowed origins | The API accepts a page that calls its own hostname. Listing `*.yangla.store` instead was rejected: sessions are `SameSite=Lax`, and subdomains count as the same site, so any vendor site could then act for a signed-in TINGO user |
+| Bare domain, `www` | Redirect to `tingo.yangla.store` |
+| Order of work | Deploy before DNS, or vendor subdomains show TINGO. `STORE_URL` changes only once `tingo.yangla.store` answers, because emails link to it |
+
 ## Goal
 A shopper on `yanglashop.vercel.app` sees Yangla's shop at `/`, can open only Yangla's products, and has a cart and
 checkout that hold only Yangla's items. TINGO at `tingo-ecommerce.vercel.app` does not change.

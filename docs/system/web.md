@@ -32,20 +32,24 @@ flowchart TD
 - Admin reads use TanStack Query (`adminKeys`); see [lists.md](lists.md).
 
 ## Vendor sites
-A hostname listed in `web/lib/vendor-sites.ts` shows one vendor's shop and nothing else ([plan M](../plans/M-vendor-sites.md)).
+`<vendor slug>.yangla.store` shows that vendor's shop and nothing else ([plan M](../plans/M-vendor-sites.md)). TINGO itself is
+`tingo.yangla.store`. A new vendor's site works at once: its slug is its subdomain, and slugs never change.
 
 | Fact | Where |
 |---|---|
-| `web/proxy.ts` serves `/x` from `app/site/[vendor]/x`; the address bar keeps `/x` | `proxy.ts` |
+| Hostname → vendor: the subdomain rule, plus `yanglashop.vercel.app`, which does not follow it | `lib/vendor-sites.ts` |
+| `/x` is served from `app/site/[vendor]/x`; the address bar keeps `/x` | `proxy.ts` |
 | Pages that do not exist there (`/vendors`, `/account`, `/admin`, password pages) are a 404, and so is `/site/*` on TINGO | `proxy.ts` |
-| Another vendor's product is "not found" | `product-details.tsx` |
+| Another vendor's product, and a subdomain without an active vendor, are "not found" | `product-details.tsx`, `vendor-header.tsx` |
 | Guest checkout only. The cart is separate from TINGO's, because the `Cart-Token` in localStorage is per hostname | `lib/api.ts` |
-| Its origin must be in the API's `CORS_ORIGIN`, or cart changes answer 403 `bad_origin` | `server.sameOrigin` |
+| A page may call the API on its own hostname, so vendor sites need no `CORS_ORIGIN` entry | `server.sameOrigin` |
 
-Quirk: vendor scoping is what the site shows, not an API rule. The API accepts any active product in a guest cart.
+Quirks:
+- Vendor scoping is what the site shows, not an API rule. The API accepts any active product in a guest cart.
+- A vendor named "Tingo" or "WWW" would get a subdomain that belongs to TINGO, so it would have no site of its own.
 
-Locally: open `http://yangla.localhost:3000` and start the API with
-`CORS_ORIGIN=http://localhost:3000,http://yangla.localhost:3000`. To add a vendor, see [DEPLOY](../DEPLOY.md#add-a-vendor-domain).
+Locally: open `http://<slug>.localhost:3000` and start the API with
+`CORS_ORIGIN=http://localhost:3000,http://<slug>.localhost:3000`, because the Next rewrite does not pass the hostname on.
 
 ## Key components
 | Component | Role |
@@ -65,4 +69,4 @@ Locally: open `http://yangla.localhost:3000` and start the API with
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: `m-vendor-sites` @ M3
+Verified against: `m-vendor-sites` @ `yangla.store` update

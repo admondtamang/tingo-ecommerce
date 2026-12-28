@@ -4,7 +4,7 @@
 - Email + password (`backend/internal/auth`), argon2id. Unknown emails take the same time as known ones.
 - Session = random token in the HttpOnly cookie `tingo_session`; only its SHA-256 is in `sessions`. 30 days, sliding;
   `Secure` when `STORE_URL` is https; `SameSite=Lax`; new session on every sign-in.
-- Unsafe requests from another Origin → 403 (`server.sameOrigin`).
+- Unsafe requests from another Origin → 403 (`server.sameOrigin`). Allowed: the hostname being called, `STORE_URL`, `CORS_ORIGIN`.
 - Lockout: 5 failures → 15 min. Per-IP rate limit on register, login, reset, password change (429).
 - Reset links: 1 h, single use; a reset ends every session. Change password ends the user's other sessions.
 - Dev sign-in (`/admin/dev-login`) exists only with `DEV_LOGIN=true`; production refuses to start with it.
@@ -45,4 +45,4 @@ acting, `/admin/platform/*` answers 403. The web shows a teal banner with Exit.
 Every non-GET request by a super admin is written to `admin_audit` by `auditSuperAdmin` (vendor from the path, else
 the vendor acted as, else none). New admin routes must stay inside the `adm` group to be audited.
 
-Verified against: `main` @ 72155b4
+Verified against: `main` @ 72155b4; Origin check: `m-vendor-sites` @ `yangla.store` update
