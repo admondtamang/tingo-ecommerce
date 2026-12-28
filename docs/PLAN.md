@@ -8,10 +8,10 @@ and checked item by item against the original requirements (see [Acceptance](#ac
 C1–C6 are merged to `main` (PRs #3–#6). **Milestone D phase 1** — vendor pages, vendor switcher, super-admin
 masquerade ([spec](plans/D-vendor-pages-masquerade.md)) — is merged (PR #7). **D follow-up** (super admins edit
 directly, Members directory, Yangla demo vendor) is on branch `e-admin-users`, awaiting review.
-Going live still needs a host, managed Postgres, SMTP and a domain.
+Live on Vercel with demo data ([plan L](plans/L-vercel.md)); going live for real still needs working email and a domain.
 
 ## Waiting on a decision
-- [ ] **Go live:** choose the host, managed Postgres, SMTP provider and domain; then follow [DEPLOY.md](DEPLOY.md).
+- [ ] **Go live:** host (Vercel) and Postgres (Neon) are chosen and running with demo data. Open: a valid Gmail app password, a domain, storage for image uploads, and paid plans (the free database runs out mid-month; see [plan L](plans/L-vercel.md)).
 - [ ] **Coupon on cancel:** should cancelling a vendor order give the coupon use back? (Today it does not.)
 - [ ] Delete the stale `docs-live-preview` branch on GitHub (its screenshots are in `docs/preview/live/`).
 
@@ -114,12 +114,12 @@ Original requirements vs. what shipped (verified Dec 2026).
 | Customer accounts, order history, guest cart merge | C3 | ✅ |
 | Vendor product editing, members | C4 | ✅ |
 | Platform admin: orgs, vendors, coupons, categories | C5 | ✅ |
-| Deployable: containers, HTTPS, production config checks, real SMTP | C6 | ✅ (not yet deployed) |
+| Deployable: containers, HTTPS, production config checks, real SMTP | C6 | ✅ (deployed with demo data, see L) |
 | One marketplace, a page per vendor (`/vendors/[slug]`), "Sold by" links | D | ✅ (subdomains: phase 2) |
 | Org members switch between their vendors, one at a time | D | ✅ |
 | Super admin: no switcher; platform lists + act as any vendor, enter/exit, audited | D | ✅ |
 
-Not done yet: an actual production deploy (needs accounts), analytics (see Next).
+Not done yet: a production launch with real data, analytics (see Next).
 
 ## Milestone D — vendor pages, switcher, masquerade ([spec](plans/D-vendor-pages-masquerade.md))
 Phase 1 done (PR #7):
@@ -171,6 +171,7 @@ Each needs approval before work starts.
 | **H — Cache for the public API** | Next after I | Outline at the end of the I plan |
 | **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 subdomains | [Spec](plans/D-vendor-pages-masquerade.md) |
 | **K — Product images (MinIO/S3)** | Done: S3/MinIO storage, multi-image gallery, variant images, admin upload/delete/reorder, storefront gallery | [Plan](plans/K-product-images.md) |
+| **L — Deploy to Vercel** | Live with demo data; open: email, CI deploy job | [Plan](plans/L-vercel.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments.
 

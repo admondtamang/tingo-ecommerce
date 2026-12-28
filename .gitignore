@@ -14,3 +14,4 @@ backend/bin/
 .DS_Store
 .idea/
 .vscode/
+.vercel

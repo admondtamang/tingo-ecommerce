@@ -26,6 +26,9 @@ flowchart LR
     api -- "rates (when configured)" --> ups[(UPS Rating API<br/>UPS_CLIENT_ID …)]
 ```
 
+On Vercel ([DEPLOY](../DEPLOY.md#on-vercel)) the same three parts run as two Services (`web`, `api`) and a Daemon (`worker`);
+Vercel's routing takes Caddy's place and Postgres is Neon.
+
 - Pages and `/api` share one origin (cookies, Origin check). The browser never calls the Go API on another host.
 - `tingo` subcommands (`backend/cmd/tingo/main.go`): `api`, `worker`, `dev` (api + worker + dev sign-in),
   `seed`, `create-admin`. Migrations run with goose (`make migrate`, the `migrate` service in Compose).
@@ -69,4 +72,4 @@ See [web.md](web.md). `web/lib/types.ts` is the API contract; `web/lib/api.ts` i
 - Stock and coupon use change only through conditional UPDATEs in the checkout transaction (and restock on cancel).
 - Emails only through the `outbox` table, written in the same transaction as the change that causes them.
 
-Verified against: `i-shipping` @ I6
+Verified against: `i-shipping` @ I6; Vercel part against the live deploy of 2026-12-28 (plan L)
