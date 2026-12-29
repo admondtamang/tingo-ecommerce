@@ -346,4 +346,7 @@ func TestConcurrentCancelRestocksOnce(t *testing.T) {
 	if _, got := variantStock(t, d, "TG-HD-420-CBL-M"); got != before {
 		t.Fatalf("stock = %d, want %d", got, before)
 	}
+	if n := column(t, d, `SELECT count(*)::text FROM order_events`); n != "1" {
+		t.Fatalf("%s events, want 1", n)
+	}
 }

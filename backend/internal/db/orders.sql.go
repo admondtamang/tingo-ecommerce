@@ -333,7 +333,7 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 }
 
 const getOrderByID = `-- name: GetOrderByID :one
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area FROM orders WHERE id = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -360,13 +360,14 @@ func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 		&i.ShippingMethod,
 		&i.Currency,
 		&i.DeliveryArea,
+		&i.Site,
 	)
 	return i, err
 }
 
 const getOrderByNumber = `-- name: GetOrderByNumber :one
 
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area FROM orders WHERE number = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site FROM orders WHERE number = $1
 `
 
 // ── Reads ──────────────────────────────────────────────────────────
@@ -394,15 +395,16 @@ func (q *Queries) GetOrderByNumber(ctx context.Context, number string) (Order, e
 		&i.ShippingMethod,
 		&i.Currency,
 		&i.DeliveryArea,
+		&i.Site,
 	)
 	return i, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area, site)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site
 `
 
 type InsertOrderParams struct {
@@ -422,6 +424,7 @@ type InsertOrderParams struct {
 	ShippingMethod  string          `json:"shipping_method"`
 	Currency        string          `json:"currency"`
 	DeliveryArea    *string         `json:"delivery_area"`
+	Site            string          `json:"site"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order, error) {
@@ -442,6 +445,7 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		arg.ShippingMethod,
 		arg.Currency,
 		arg.DeliveryArea,
+		arg.Site,
 	)
 	var i Order
 	err := row.Scan(
@@ -465,8 +469,38 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		&i.ShippingMethod,
 		&i.Currency,
 		&i.DeliveryArea,
+		&i.Site,
 	)
 	return i, err
+}
+
+const insertOrderEvent = `-- name: InsertOrderEvent :exec
+INSERT INTO order_events (vendor_order_id, kind, was, value, actor_id, actor_name, by_admin)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertOrderEventParams struct {
+	VendorOrderID uuid.UUID     `json:"vendor_order_id"`
+	Kind          string        `json:"kind"`
+	Was           string        `json:"was"`
+	Value         string        `json:"value"`
+	ActorID       uuid.NullUUID `json:"actor_id"`
+	ActorName     string        `json:"actor_name"`
+	ByAdmin       bool          `json:"by_admin"`
+}
+
+// In the same transaction as the change it records.
+func (q *Queries) InsertOrderEvent(ctx context.Context, arg InsertOrderEventParams) error {
+	_, err := q.db.Exec(ctx, insertOrderEvent,
+		arg.VendorOrderID,
+		arg.Kind,
+		arg.Was,
+		arg.Value,
+		arg.ActorID,
+		arg.ActorName,
+		arg.ByAdmin,
+	)
+	return err
 }
 
 const insertOrderItem = `-- name: InsertOrderItem :exec

@@ -114,6 +114,19 @@ type Order struct {
 	ShippingMethod  string          `json:"shipping_method"`
 	Currency        string          `json:"currency"`
 	DeliveryArea    *string         `json:"delivery_area"`
+	Site            string          `json:"site"`
+}
+
+type OrderEvent struct {
+	ID            int64         `json:"id"`
+	VendorOrderID uuid.UUID     `json:"vendor_order_id"`
+	Kind          string        `json:"kind"`
+	Was           string        `json:"was"`
+	Value         string        `json:"value"`
+	ActorID       uuid.NullUUID `json:"actor_id"`
+	ActorName     string        `json:"actor_name"`
+	ByAdmin       bool          `json:"by_admin"`
+	CreatedAt     time.Time     `json:"created_at"`
 }
 
 type OrderItem struct {

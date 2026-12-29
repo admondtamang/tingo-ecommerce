@@ -561,6 +561,11 @@ func (h *handler) updateTracking(c echo.Context) error {
 	if err := q.SetTrackingNumber(ctx, set); err != nil {
 		return fmt.Errorf("set tracking number: %w", err)
 	}
+	if was, now := deref(vo.TrackingNumber), deref(set.Number); was != now {
+		if err := addEvent(c, q, id, eventTracking, was, now); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit tracking tx: %w", err)
 	}
@@ -613,6 +618,9 @@ func (h *handler) updateOrder(c echo.Context) error {
 		}
 	}
 	if _, err := q.UpdateVendorOrderStatus(ctx, db.UpdateVendorOrderStatusParams{ID: id, Status: req.Status}); err != nil {
+		return err
+	}
+	if err := addEvent(c, q, id, eventStatus, vo.Status, req.Status); err != nil {
 		return err
 	}
 	d, err := h.loadOrder(ctx, q, vendorID, id)

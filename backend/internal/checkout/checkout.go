@@ -177,6 +177,7 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		ShippingCents:   view.Totals.Shipping,
 		TotalCents:      view.Totals.Total,
 		Currency:        view.Totals.Currency,
+		Site:            req.Site,
 	})
 	if err != nil {
 		return Order{}, fmt.Errorf("insert order: %w", err)

@@ -14,8 +14,8 @@ WHERE id = $1 AND active
 
 -- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area, site)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING *;
 
 -- name: InsertVendorOrder :one
@@ -151,6 +151,11 @@ RETURNING id, tracking_carrier::text AS carrier, tracking_number::text AS number
 UPDATE vendor_orders
 SET tracking = @tracking, tracking_next_check_at = CASE WHEN @delivered::bool THEN NULL ELSE now() + interval '30 minutes' END
 WHERE id = @id AND tracking_carrier = @carrier::text AND tracking_number = @number::text;
+
+-- name: InsertOrderEvent :exec
+-- In the same transaction as the change it records.
+INSERT INTO order_events (vendor_order_id, kind, was, value, actor_id, actor_name, by_admin)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: RestockVariant :exec
 UPDATE product_variants SET stock = stock + @qty::int WHERE id = @id;
