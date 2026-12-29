@@ -1,17 +1,22 @@
 "use client";
 
+import { Collapsible } from "@base-ui/react/collapsible";
 import { Dialog as Base } from "@base-ui/react/dialog";
+import { Popover } from "@base-ui/react/popover";
 import Link from "next/link";
-import { Fragment, useEffect, useId, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { IconButton } from "./button";
 import { CloseButton } from "./close-button";
 import { cx } from "./cx";
 import { backdrop } from "./dialog";
-import { ArrowLeft2, HamburgerMenu, type Icon } from "./icons";
+import { ArrowDown2, ArrowLeft2, HamburgerMenu, type Icon } from "./icons";
 import { usePortalContainer } from "./portal";
 import { Tooltip } from "./tooltip";
 
-export type NavSection = { label?: string; items: { href: string; label: string; icon: Icon }[] };
+export type NavLink = { href: string; label: string; icon: Icon };
+/** A row that opens a list of pages. One level only: a page that needs more uses Tabs. */
+export type NavGroup = { label: string; icon: Icon; items: { href: string; label: string }[] };
+export type NavSection = { label?: string; items: (NavLink | NavGroup)[] };
 
 type NavProps = {
   /** Names the list for screen readers. */
@@ -47,6 +52,8 @@ function toggleRail() {
 export function SidebarNav({ className, ...nav }: NavProps & { className: string }) {
   const id = useId();
   const rail = useRail();
+  const side = useRef<HTMLElement>(null);
+  const [panel] = useState(() => Popover.createHandle<NavGroup>());
   const action = rail ? "Expand sidebar" : "Collapse sidebar";
 
   useEffect(() => {
@@ -60,13 +67,17 @@ export function SidebarNav({ className, ...nav }: NavProps & { className: string
 
   return (
     <aside
+      ref={side}
+      // Base UI keeps a panel that was pressed open. React counts the panel as inside the sidebar, so going there is not leaving.
+      onPointerLeave={(e) => e.pointerType === "mouse" && panel.isOpen && panel.close()}
       className={cx(
         "group/side shrink-0 flex-col border-r border-divider bg-surface-raised p-3 font-sans transition-[width] duration-200 ease-out motion-reduce:transition-none",
         rail ? "w-16" : "w-55",
         className,
       )}
     >
-      <Content {...nav} id={id} rail={rail} />
+      <Content {...nav} id={id} rail={rail} panel={panel} />
+      {rail && <GroupPanel panel={panel} side={side} path={nav.path} />}
       {/* For the pointer only: the round button does the same for everyone else. */}
       <button
         type="button"
@@ -130,7 +141,9 @@ export function SidebarPanel({ open, onOpenChange, ...nav }: NavProps & { open: 
   );
 }
 
-function Content({ id, label, sections, path, top, bottom, rail }: NavProps & { id?: string; rail: boolean }) {
+type Panel = ReturnType<typeof Popover.createHandle<NavGroup>>;
+
+function Content({ id, label, sections, path, top, bottom, rail, panel }: NavProps & { id?: string; rail: boolean; panel?: Panel }) {
   return (
     <>
       <div className="flex shrink-0 flex-col gap-4 pb-4">{top(rail)}</div>
@@ -140,8 +153,8 @@ function Content({ id, label, sections, path, top, bottom, rail }: NavProps & { 
             {rail ? i > 0 && <hr className="m-2 border-divider" /> : section.label && <p className="px-2.5 pt-2 pb-1 text-caption-1 text-muted">{section.label}</p>}
             <ul aria-label={section.label} className="flex flex-col gap-0.5">
               {section.items.map((item) => (
-                <li key={item.href}>
-                  <Item {...item} rail={rail} active={path.startsWith(item.href)} />
+                <li key={item.label}>
+                  {"items" in item ? <Group group={item} path={path} rail={rail} panel={panel} /> : <Item {...item} rail={rail} active={path.startsWith(item.href)} />}
                 </li>
               ))}
             </ul>
@@ -153,23 +166,97 @@ function Content({ id, label, sections, path, top, bottom, rail }: NavProps & { 
   );
 }
 
-function Item({ href, label, icon: I, rail, active }: NavSection["items"][number] & { rail: boolean; active: boolean }) {
+const row = "relative flex w-full items-center gap-2.5 overflow-hidden rounded-md text-body-1 whitespace-nowrap focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus-ring";
+const rowIdle = "text-muted hover:bg-primary-subtle/60 hover:text-heading focus-visible:bg-primary-subtle/60 focus-visible:text-heading";
+const rowActive = "bg-primary-subtle font-medium text-primary-hover before:absolute before:inset-y-2 before:left-0 before:w-0.75 before:rounded-r-full before:bg-primary";
+/** An open group whose page is selected below it. */
+const rowParent = "font-medium text-primary-hover hover:bg-primary-subtle/60 focus-visible:bg-primary-subtle/60";
+
+function Item({ href, label, icon: I, rail, active }: NavLink & { rail: boolean; active: boolean }) {
   return (
     <Tooltip content={label} side="right" delay={0} disabled={!rail}>
-      <Link
-        href={href}
-        aria-current={active ? "page" : undefined}
-        className={cx(
-          "relative flex h-9 items-center gap-2.5 overflow-hidden rounded-md text-body-1 whitespace-nowrap focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus-ring",
-          rail ? "justify-center" : "px-2.5",
-          active
-            ? "bg-primary-subtle font-medium text-primary-hover before:absolute before:inset-y-2 before:left-0 before:w-0.75 before:rounded-r-full before:bg-primary"
-            : "text-muted hover:bg-primary-subtle/60 hover:text-heading focus-visible:bg-primary-subtle/60 focus-visible:text-heading",
-        )}
-      >
+      <Link href={href} aria-current={active ? "page" : undefined} className={cx(row, "h-9", rail ? "justify-center" : "px-2.5", active ? rowActive : rowIdle)}>
         <I className="size-5.5 shrink-0" aria-hidden="true" />
         <span className={rail ? "sr-only" : undefined}>{label}</span>
       </Link>
     </Tooltip>
+  );
+}
+
+function Group({ group, path, rail, panel }: { group: NavGroup; path: string; rail: boolean; panel?: Panel }) {
+  const { label, icon: I, items } = group;
+  const active = items.some((page) => path.startsWith(page.href));
+  const [open, setOpen] = useState(active);
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    if (active) setOpen(true);
+  }
+  // Closed, the group stands in for its selected page.
+  const current = active && (rail || !open);
+  const look = cx(row, "h-9 cursor-pointer", rail ? "justify-center" : "px-2.5", current ? rowActive : active ? rowParent : rowIdle);
+
+  if (rail) {
+    return (
+      <Popover.Trigger handle={panel} payload={group} openOnHover delay={0} aria-current={current || undefined} className={look}>
+        <I className="size-5.5 shrink-0" aria-hidden="true" />
+        <span className="sr-only">{label}</span>
+      </Popover.Trigger>
+    );
+  }
+  return (
+    <Collapsible.Root open={open} onOpenChange={setOpen}>
+      <Collapsible.Trigger aria-current={current || undefined} className={cx("group/row", look)}>
+        <I className="size-5.5 shrink-0" aria-hidden="true" />
+        {label}
+        <ArrowDown2 className="ml-auto size-5 shrink-0 transition-transform duration-200 group-aria-expanded/row:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
+        <Pages group={group} path={path} className="mt-0.5 ml-5 border-l border-divider pl-2.5" />
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
+function Pages({ group, path, className }: { group: NavGroup; path: string; className?: string }) {
+  return (
+    <ul aria-label={group.label} className={cx("flex flex-col gap-0.5", className)}>
+      {group.items.map(({ href, label }) => {
+        const active = path.startsWith(href);
+        return (
+          <li key={href}>
+            <Link href={href} aria-current={active ? "page" : undefined} className={cx(row, "h-8 px-2.5", active ? rowActive : rowIdle)}>{label}</Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Beside the collapsed sidebar: the pages of the group pointed at or pressed. One panel for all groups, so going from one to the next only changes what is in it. */
+function GroupPanel({ panel, side, path }: { panel: Panel; side: RefObject<HTMLElement | null>; path: string }) {
+  const container = usePortalContainer();
+  return (
+    // Pointing at an icon has already opened its panel, so pressing it must not close it again.
+    <Popover.Root handle={panel} onOpenChange={(open, e) => !open && e.reason === "trigger-press" && e.cancel()}>
+      {({ payload: group }) => (
+        <Popover.Portal container={container}>
+          {/* Clipped at the sidebar's edge, so the panel comes out from behind it. */}
+          <Popover.Positioner anchor={side} side="right" align="start" positionMethod="fixed" collisionPadding={0} collisionAvoidance={{ side: "none", align: "none" }} className="z-60 h-(--anchor-height) [clip-path:inset(0_-24px_0_0)]">
+            <Popover.Popup
+              onClick={(e) => e.target instanceof Element && e.target.closest("a") && panel.close()}
+              className="h-full w-52.5 overflow-y-auto border-r border-divider bg-surface-raised px-3 py-4 font-sans shadow-menu outline-none transition-[opacity,translate] duration-200 ease-out [scrollbar-width:thin] data-ending-style:-translate-x-full data-ending-style:opacity-0 data-starting-style:-translate-x-full data-starting-style:opacity-0 motion-reduce:transition-none"
+            >
+              {group && (
+                <div key={group.label} className="transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none">
+                  <Popover.Title className="mb-3 px-2.5 text-h6 text-heading">{group.label}</Popover.Title>
+                  <Pages group={group} path={path} />
+                </div>
+              )}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      )}
+    </Popover.Root>
   );
 }

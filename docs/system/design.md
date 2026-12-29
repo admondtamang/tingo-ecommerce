@@ -64,6 +64,8 @@ Menus and dialogs open at the end of `<body>`, outside the shop's themed wrapper
 | A country's two letters instead of its flag in the phone field | Flags need images |
 | "Clear" in a date field that may be empty | Pressing the chosen day again also clears it, but nobody finds that |
 | Shadow tokens are named `--oa-shadow-*` | Tailwind's own names are `--shadow-*` |
+| A closed sidebar group holding the current page has `aria-current="true"` | So that screen readers hear what the colour shows |
+| The collapsed sidebar's panel closes when the pointer leaves the whole sidebar, not only the list | Base UI keeps a panel that was pressed open until something closes it |
 
 Known and accepted: in Light, white on `primary` is 2.6:1 and links are 3.2:1, below the accessibility minimum of 4.5:1. A darker blue of
 the same hue (`#177da9`, 4.6:1) is a one-line change of `--primary` in `oa-tokens.css`.
@@ -95,7 +97,7 @@ All in `web/components/ds/`. Props are documented in the files; every one is sho
 | Progress | `Progress` | `progress.tsx` |
 | ScrollArea | `ScrollArea` | `scroll-area.tsx` |
 | Select | `Select`, `SelectField` | `select.tsx` |
-| SidebarNav | `SidebarNav`, `SidebarPanel` (phones) | `sidebar-nav.tsx` |
+| SidebarNav | `SidebarNav`, `SidebarPanel` (phones). A row is a link, or a group that opens a list of pages: under it, or in a panel beside the collapsed sidebar | `sidebar-nav.tsx` |
 | SidePanel | `SidePanel` | `side-panel.tsx` |
 | Tabs, TabPill | `Tabs`, `LinkTabs`, `TabPill` | `tabs.tsx`, `tab-pill.tsx` |
 | TextField | `TextField`, `PasswordField`, `TextArea`, `Field` (label and message around any control) | `field.tsx` |
@@ -112,4 +114,4 @@ Quirks:
   from the server. TypeScript and ESLint do not notice; the page answers 500.
 - A phone number is sent as `+9779841234567` once it is possible in its country, or else as typed. Older saved text shows unchanged.
 
-Verified against: branch `x-admin-max-width`, 2026-12-29 (admin page width); `u-design-system`, same day (the rest)
+Verified against: branch `w-admin-navigation`, 2026-12-29 (sidebar groups); `x-admin-max-width`, same day (admin page width); `u-design-system`, same day (the rest)

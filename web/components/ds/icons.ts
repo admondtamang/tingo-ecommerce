@@ -52,6 +52,7 @@ export {
   Refresh2,
   SearchNormal1,
   Send2,
+  Setting2,
   ShieldTick,
   Shop,
   Slash,

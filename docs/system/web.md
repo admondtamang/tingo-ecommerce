@@ -110,7 +110,8 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 | `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
 | `account/address-book.tsx` | `/account` Addresses section: add and edit in a SidePanel, delete, make default |
 | `admin/common.tsx`, `admin/list/use-list-params.ts`, `lib/form.ts` | What the admin screens share: page body, save handler, one page of a platform list, list state in the URL. Tables and toolbars are in `components/ds` |
-| `admin/admin-shell.tsx` | Sidebar, vendor switcher, user menu, header with breadcrumb, the "acting as" banner. `--shell-top` is the height of what sticks above it |
+| `admin/admin-shell.tsx` | Sidebar (super admins: All orders, Catalog, Coupons, Accounts, Settings; vendors: four links), vendor switcher, user menu, header with breadcrumb, the "acting as" banner. `--shell-top` is the height of what sticks above it |
+| `lib/admin-nav.ts` | Which sidebar row a page belongs to. One vendor's order or product, opened from the platform, selects the platform's list; an organization's members select Organizations. A new page under `/admin/platform/v/` needs a look here |
 | `admin/{orgs,vendors,coupons,categories,audit}-view.tsx` | The platform lists; adding and editing in a SidePanel |
 | `admin/product-form-view.tsx`, `product-sizes.tsx`, `product-images.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping, image upload/delete/reorder, variant image picker) |
 | `load-more.tsx`, `lib/use-shop.ts` | Lists that grow while scrolling, in TINGO's shop and the vendor themes ([lists.md](lists.md#shops-more-while-scrolling)) |
@@ -120,4 +121,4 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: branch `v-shop-scrolling`, 2026-12-29 (shop lists); `u-design-system`, same day (layouts, themes, components). Earlier: branch `s-shop-api`, 2026-12-29 (Developer settings); branch `r-order-history`, same day (lint, type check, build; plan R's screens in a browser, 1440 and 375 px); theme picker and vendor sites: branch `n-theme-picker`, same day
+Verified against: branch `w-admin-navigation`, 2026-12-29 (admin sidebar); `v-shop-scrolling`, same day (shop lists); `u-design-system`, same day (layouts, themes, components). Earlier: branch `s-shop-api`, 2026-12-29 (Developer settings); branch `r-order-history`, same day (lint, type check, build; plan R's screens in a browser, 1440 and 375 px); theme picker and vendor sites: branch `n-theme-picker`, same day

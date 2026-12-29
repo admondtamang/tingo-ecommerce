@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { navPath } from "@/lib/admin-nav";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import type { AdminCurrentVendor, AdminMe } from "@/lib/types";
 import { vendorSiteUrl } from "@/lib/vendor-sites";
@@ -11,7 +12,7 @@ import { Button, ButtonLink } from "../ds/button";
 import { Card } from "../ds/card";
 import { cx } from "../ds/cx";
 import { EmptyState } from "../ds/empty-state";
-import { Box, Building, Category, Code, DocumentText, Lock1, People, ReceiptText, ShieldTick, Shop, TicketDiscount, Truck, UserTag } from "../ds/icons";
+import { Box, Lock1, People, ReceiptText, Setting2, ShieldTick, Shop, TicketDiscount } from "../ds/icons";
 import { InlineAlert } from "../ds/inline-alert";
 import { LayoutHeader, type Crumb } from "../ds/layout-header";
 import { Logo } from "../ds/logo";
@@ -72,6 +73,8 @@ export function useVendorLinks() {
       product: (id: string) => `${base}/products/${id}`,
       /** Super admins only: the whole order, with the other vendors' packages. */
       primaryOrder: (number: string) => `/admin/platform/orders/${encodeURIComponent(number)}`,
+      /** Super admins only: the list a vendor's members were opened from. */
+      orgs: "/admin/platform/orgs",
       customerOrders: (contact: string) => `/admin/platform/orders?${new URLSearchParams({ q: contact, vendor_id: scoped.id })}`,
     };
   }
@@ -81,6 +84,7 @@ export function useVendorLinks() {
     order: (id: string) => `/admin/orders/${id}`,
     product: (id: string) => `/admin/products/${id}`,
     primaryOrder: undefined,
+    orgs: undefined,
     customerOrders: (contact: string) => `/admin/orders?${new URLSearchParams({ q: contact })}`,
   };
 }
@@ -153,17 +157,35 @@ const vendorNav = [
   { href: "/admin/members", label: "Members", icon: People },
 ];
 
-const platformNav = [
+const platformNav: NavSection["items"] = [
   { href: "/admin/platform/orders", label: "All orders", icon: ReceiptText },
-  { href: "/admin/platform/products", label: "All products", icon: Box },
-  { href: "/admin/platform/orgs", label: "Organizations", icon: Building },
-  { href: "/admin/platform/vendors", label: "Vendors", icon: Shop },
-  { href: "/admin/platform/users", label: "Members", icon: UserTag },
+  {
+    label: "Catalog",
+    icon: Box,
+    items: [
+      { href: "/admin/platform/products", label: "All products" },
+      { href: "/admin/platform/categories", label: "Categories" },
+    ],
+  },
   { href: "/admin/platform/coupons", label: "Coupons", icon: TicketDiscount },
-  { href: "/admin/platform/categories", label: "Categories", icon: Category },
-  { href: "/admin/platform/shipping", label: "Shipping", icon: Truck },
-  { href: "/admin/platform/developers", label: "Developer settings", icon: Code },
-  { href: "/admin/platform/audit", label: "Audit log", icon: DocumentText },
+  {
+    label: "Accounts",
+    icon: People,
+    items: [
+      { href: "/admin/platform/orgs", label: "Organizations" },
+      { href: "/admin/platform/vendors", label: "Vendors" },
+      { href: "/admin/platform/users", label: "Members" },
+    ],
+  },
+  {
+    label: "Settings",
+    icon: Setting2,
+    items: [
+      { href: "/admin/platform/shipping", label: "Shipping" },
+      { href: "/admin/platform/developers", label: "Developer settings" },
+      { href: "/admin/platform/audit", label: "Audit log" },
+    ],
+  },
 ];
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -335,17 +357,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const sections: NavSection[] = [];
   if (vendor) sections.push({ items: vendorNav });
-  if (me.is_super_admin && !acting) sections.push({ label: "Platform", items: platformNav });
+  if (me.is_super_admin && !acting) sections.push({ items: platformNav });
   const logo = (rail: boolean) => (
-    <Link href={sections[0].items[0].href} className={cx("mx-auto flex h-8 items-center rounded-md focus-ring", !rail && "ml-0 px-1")}>
+    <Link href={vendor ? "/admin/orders" : "/admin/platform/orders"} className={cx("mx-auto flex h-8 items-center rounded-md focus-ring", !rail && "ml-0 px-1")}>
       <Logo word="TINGO Admin" mark={rail} />
     </Link>
   );
   const nav = {
     label: "Admin",
     sections,
-    // One vendor's order or product, opened from the platform's list, belongs to that list.
-    path: pathname.replace(/^\/admin\/platform\/v\/[^/]+/, "/admin/platform"),
+    path: navPath(pathname),
     top: (rail: boolean) => (
       <>
         {logo(rail)}

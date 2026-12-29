@@ -16,7 +16,7 @@ import { SidePanel } from "@/components/ds/side-panel";
 import { adminApi, errorMessage } from "@/lib/api";
 import { focusInvalid } from "@/lib/form";
 import type { AdminMember, MemberRole } from "@/lib/types";
-import { AdminHeader, useAdmin, useCanManageMembers, useVendor } from "./admin-shell";
+import { AdminHeader, useAdmin, useCanManageMembers, useVendor, useVendorLinks } from "./admin-shell";
 import { AdminPage, usePagedRows, useSave } from "./common";
 import { adminKeys } from "./query-keys";
 
@@ -29,6 +29,7 @@ const col = createColumnHelper<AdminMember>();
 
 export function MembersView() {
   const vendor = useVendor();
+  const { orgs } = useVendorLinks();
   const { me } = useAdmin();
   const canManage = useCanManageMembers();
   const qc = useQueryClient();
@@ -127,7 +128,7 @@ export function MembersView() {
 
   return (
     <>
-      <AdminHeader title="Members">
+      <AdminHeader title="Members" crumbs={orgs ? [{ href: orgs, label: "Organizations" }] : undefined}>
         {canManage && <Button icon={UserAdd} onClick={add}>Add member</Button>}
       </AdminHeader>
       <AdminPage>

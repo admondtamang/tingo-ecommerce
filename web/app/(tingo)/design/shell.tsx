@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ds/button";
 import { TextArea, TextField } from "@/components/ds/field";
 import { FormSection, FormSections } from "@/components/ds/form-section";
-import { Box, Building, People, ReceiptText, Shop, Truck, User } from "@/components/ds/icons";
+import { Box, People, ReceiptText, Setting2, Shop, User } from "@/components/ds/icons";
 import { LayoutHeader } from "@/components/ds/layout-header";
 import { Logo } from "@/components/ds/logo";
 import { OrgSwitcher } from "@/components/ds/org-switcher";
@@ -29,8 +29,20 @@ export function ShellDemo() {
     label: "Example",
     path: "/people/ava",
     sections: [
-      { items: [{ href: "/orders", label: "Orders", icon: ReceiptText }, { href: "/products", label: "Products", icon: Box }, { href: "/people", label: "People", icon: People }] },
-      { label: "Settings", items: [{ href: "/company", label: "Company", icon: Building }, { href: "/shipping", label: "Shipping", icon: Truck }, { href: "/store", label: "Store page", icon: Shop }] },
+      {
+        items: [
+          { href: "/orders", label: "Orders", icon: ReceiptText },
+          { href: "/products", label: "Products", icon: Box },
+          { label: "Accounts", icon: People, items: [{ href: "/companies", label: "Companies" }, { href: "/people", label: "People" }] },
+        ],
+      },
+      {
+        label: "Your shop",
+        items: [
+          { href: "/store", label: "Store page", icon: Shop },
+          { label: "Settings", icon: Setting2, items: [{ href: "/company", label: "Company" }, { href: "/shipping", label: "Shipping" }] },
+        ],
+      },
     ],
     top: (rail: boolean) => (
       <>
