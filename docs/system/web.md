@@ -37,7 +37,7 @@ flowchart TD
 
 | Fact | Where |
 |---|---|
-| Hostname → vendor: the subdomain rule, plus `yanglashop.vercel.app`, which does not follow it | `lib/vendor-sites.ts` |
+| Hostname → vendor: the subdomain rule, plus `yangla.store` and `yanglashop.vercel.app` (both Yangla Clothing), which do not follow it | `lib/vendor-sites.ts` |
 | `/x` is served from `app/site/[vendor]/x`; the address bar keeps `/x` | `proxy.ts` |
 | Pages that do not exist there (`/vendors`, `/account`, `/admin`, password pages) are a 404, and so is `/site/*` on TINGO | `proxy.ts` |
 | Another vendor's product, and a subdomain without an active vendor, are "not found" | `product-details.tsx`, `vendor-header.tsx` |

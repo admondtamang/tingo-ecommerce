@@ -1,5 +1,8 @@
 /** Vendor shops on hostnames that do not follow the subdomain rule below. */
-const OTHER_HOSTS = new Map([["yanglashop.vercel.app", "yangla-clothing"]]);
+const OTHER_HOSTS = new Map([
+  ["yangla.store", "yangla-clothing"],
+  ["yanglashop.vercel.app", "yangla-clothing"],
+]);
 
 /** TINGO's own subdomains. */
 const TINGO = new Set(["tingo", "www"]);
