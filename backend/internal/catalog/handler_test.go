@@ -46,8 +46,8 @@ func TestCatalog(t *testing.T) {
 	t.Run("list products", func(t *testing.T) {
 		var raw []map[string]any
 		get(t, e, "/store/products", http.StatusOK, &raw)
-		if len(raw) != 12 {
-			t.Fatalf("want 12 products, got %d", len(raw))
+		if len(raw) != 10 {
+			t.Fatalf("want 10 products, got %d", len(raw))
 		}
 		for _, k := range []string{"id", "slug", "title", "summary", "color", "image_url", "price", "compare_at_price", "vendor", "category_slugs"} {
 			if _, ok := raw[0][k]; !ok {
@@ -57,10 +57,10 @@ func TestCatalog(t *testing.T) {
 
 		var ps []catalog.ProductSummary
 		get(t, e, "/store/products", http.StatusOK, &ps)
-		if ps[0].Slug != "himal-zip-hoodie" || ps[0].Price != 6900 || ps[0].Vendor.Name != "Yangla Clothing" {
+		if ps[0].Slug != "white-tee" || ps[0].Price != 800 || ps[0].Vendor.Name != "Yangla Clothing" {
 			t.Fatalf("first product: %+v", ps[0])
 		}
-		if !slices.Equal(ps[0].CategorySlugs, []string{"hoodies"}) {
+		if !slices.Equal(ps[0].CategorySlugs, []string{"tops"}) {
 			t.Fatalf("category slugs: %v", ps[0].CategorySlugs)
 		}
 		for _, p := range ps {
@@ -78,7 +78,7 @@ func TestCatalog(t *testing.T) {
 			slugs = append(slugs, p.Slug)
 		}
 		slices.Sort(slugs)
-		if !slices.Equal(slugs, []string{"everyday-pocket-tee", "french-terry-crewneck", "heavyweight-boxy-tee", "mountain-graphic-tee", "structured-overshirt", "yangla-logo-tee"}) {
+		if !slices.Equal(slugs, []string{"black-tee", "french-terry-crewneck", "heavyweight-boxy-tee", "ophanim-black-tee", "ophanim-white-tee", "structured-overshirt", "white-tee"}) {
 			t.Fatalf("tops: %v", slugs)
 		}
 

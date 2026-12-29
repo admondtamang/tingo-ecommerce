@@ -41,7 +41,7 @@ FROM (VALUES
     ('knitlab',   'Small-batch knitwear and fleece from Portland. Organic cotton, heavyweight fabrics, made to be worn every day.', '/products/crewneck_oat.jpg'),
     ('northline', 'Workwear-inspired shirts and trousers cut from durable twill, designed in Seattle for the rain and everything after.', '/products/overshirt_slate.jpg'),
     ('base-loom', 'Everyday basics from Austin: boxy tees and washed caps in honest cotton.', ''),
-    ('yangla-clothing', 'Hoodies and tees from Kathmandu, cut roomy and printed in small runs. Warm fleece for cold mornings, soft cotton for the rest.', '/products/hoodie_cobalt.jpg')
+    ('yangla-clothing', 'Graphic tees from Kathmandu in thick, cozy cotton, with a print on the front and the full artwork across the back.', '/products/yangla_ophanim_black_tee.jpg')
 ) AS d(slug, description, banner)
 WHERE v.slug = d.slug;
 
@@ -73,31 +73,29 @@ FROM (VALUES
     (1, 'base-loom', 'Washed Twill Cap', 'washed-twill-cap', 'Unstructured 6-panel, stone',
         'Unstructured six-panel cap in garment-washed cotton twill with an adjustable brass-buckle strap.',
         'Stone', '/products/cap_stone.jpg', 2800, NULL),
-    (12, 'yangla-clothing', 'Himal Zip Hoodie', 'himal-zip-hoodie', 'Brushed fleece, full zip',
-        'Full-zip hoodie in 380gsm brushed-back fleece with a lined hood, metal zip and kangaroo pockets. Warm enough for valley mornings.',
-        'Cobalt', '/products/hoodie_cobalt.jpg', 6900, 7900),
-    (11, 'yangla-clothing', 'Prayer Flag Pullover Hoodie', 'prayer-flag-pullover-hoodie', 'Heavyweight fleece, chest print',
-        'Heavyweight cotton fleece pullover with a small water-based chest print, ribbed cuffs and hem, and a roomy fit.',
-        'Heather Oat', '/products/crewneck_oat.jpg', 6200, NULL),
-    (10, 'yangla-clothing', 'Basecamp Oversized Hoodie', 'basecamp-oversized-hoodie', 'Dropped shoulder, slate',
-        'Oversized hoodie with a dropped shoulder and a deep two-panel hood, cut from soft 400gsm loopback cotton.',
-        'Charcoal Slate', '/products/overshirt_slate.jpg', 7200, NULL),
-    (9, 'yangla-clothing', 'Yangla Logo Tee', 'yangla-logo-tee', 'Ringspun cotton, chalk white',
-        '200gsm ringspun cotton tee with a small Yangla logo on the chest and a taped neck seam. Regular fit.',
-        'Chalk White', '/products/tee_chalk.jpg', 2400, NULL),
-    (8, 'yangla-clothing', 'Mountain Graphic Tee', 'mountain-graphic-tee', 'Back print, navy',
-        'Midweight cotton tee with a large hand-drawn mountain print on the back. Pre-shrunk and garment dyed.',
-        'Deep Navy', '/products/chino_navy.jpg', 2900, 3400),
-    (7, 'yangla-clothing', 'Everyday Pocket Tee', 'everyday-pocket-tee', 'Slub cotton, stone',
-        'Lightweight slub cotton tee with a chest pocket and a relaxed, slightly boxy body. The one to wear every day.',
-        'Stone', '/products/cap_stone.jpg', 2200, NULL)
+    -- Yangla's own catalog (yangla.vercel.app): Rs 1,200 each, about $8 at 148.80 NPR/USD.
+    (10, 'yangla-clothing', 'White Tee', 'white-tee', 'Thick cotton, back graphic',
+        'Thick, cozy tee in 100% cotton with a small Yangla puff print on the front and the full artwork in color across the back.',
+        'White', '/products/yangla_white_tee.jpg', 800, NULL),
+    (9, 'yangla-clothing', 'Black Tee', 'black-tee', 'Thick cotton, back graphic',
+        'Thick, cozy tee in 100% cotton with a puff print on the front and the full artwork in color across the back.',
+        'Black', '/products/yangla_black_tee.jpg', 800, NULL),
+    (8, 'yangla-clothing', 'Ophanim Black Tee', 'ophanim-black-tee', 'Thick cotton, Ophanim back print',
+        'Thick, cozy tee in 100% cotton with a puff print on the front. On the back, the Ophanim: an eye inside turning wheels, under BLOOD lettering.',
+        'Black', '/products/yangla_ophanim_black_tee.jpg', 800, NULL),
+    (7, 'yangla-clothing', 'Ophanim White Tee', 'ophanim-white-tee', 'Thick cotton, Ophanim back print',
+        'Thick, cozy tee in 100% cotton with a puff print on the front. On the back, the Ophanim: an eye inside turning wheels, under BLOOD lettering.',
+        'White', '/products/yangla_ophanim_white_tee.jpg', 800, NULL)
 ) AS p(ord, vendor, title, slug, summary, description, color, image, price, compare_at)
 JOIN vendors v ON v.slug = p.vendor;
 
--- Gallery: each product's own photo. These are files of the web app (web/public),
--- not uploads, so there is no storage key.
+-- Gallery: each product's own photo, plus three more of the White Tee. These are
+-- files of the web app (web/public), not uploads, so there is no storage key.
 INSERT INTO product_images (product_id, url, s3_key, position)
-SELECT id, image_url, '', 0 FROM products WHERE image_url <> '';
+SELECT id, image_url, '', 0 FROM products WHERE image_url <> ''
+UNION ALL
+SELECT id, '/products/yangla_white_tee_' || n || '.jpg', '', n - 1
+FROM products, generate_series(2, 4) AS n WHERE slug = 'white-tee';
 
 INSERT INTO product_categories (product_id, category_id)
 SELECT p.id, c.id
@@ -108,12 +106,10 @@ FROM (VALUES
     ('relaxed-chino-pant', 'bottoms'),
     ('french-terry-crewneck', 'tops'),
     ('washed-twill-cap', 'accessories'),
-    ('himal-zip-hoodie', 'hoodies'),
-    ('prayer-flag-pullover-hoodie', 'hoodies'),
-    ('basecamp-oversized-hoodie', 'hoodies'),
-    ('yangla-logo-tee', 'tops'),
-    ('mountain-graphic-tee', 'tops'),
-    ('everyday-pocket-tee', 'tops')
+    ('white-tee', 'tops'),
+    ('black-tee', 'tops'),
+    ('ophanim-black-tee', 'tops'),
+    ('ophanim-white-tee', 'tops')
 ) AS pc(product, category)
 JOIN products p ON p.slug = pc.product
 JOIN categories c ON c.slug = pc.category;
@@ -142,30 +138,22 @@ FROM (VALUES
     ('french-terry-crewneck', 'TG-CR-FT-OAT-L', 'L', 3, 3),
     ('french-terry-crewneck', 'TG-CR-FT-OAT-XL', 'XL', 4, 0),
     ('washed-twill-cap', 'TG-CP-TWL-STN-OS', 'One size', 1, 25),
-    ('himal-zip-hoodie', 'YG-HD-ZIP-S', 'S', 1, 6),
-    ('himal-zip-hoodie', 'YG-HD-ZIP-M', 'M', 2, 10),
-    ('himal-zip-hoodie', 'YG-HD-ZIP-L', 'L', 3, 10),
-    ('himal-zip-hoodie', 'YG-HD-ZIP-XL', 'XL', 4, 4),
-    ('prayer-flag-pullover-hoodie', 'YG-HD-PFL-S', 'S', 1, 5),
-    ('prayer-flag-pullover-hoodie', 'YG-HD-PFL-M', 'M', 2, 8),
-    ('prayer-flag-pullover-hoodie', 'YG-HD-PFL-L', 'L', 3, 7),
-    ('prayer-flag-pullover-hoodie', 'YG-HD-PFL-XL', 'XL', 4, 3),
-    ('basecamp-oversized-hoodie', 'YG-HD-BSC-S', 'S', 1, 4),
-    ('basecamp-oversized-hoodie', 'YG-HD-BSC-M', 'M', 2, 9),
-    ('basecamp-oversized-hoodie', 'YG-HD-BSC-L', 'L', 3, 9),
-    ('basecamp-oversized-hoodie', 'YG-HD-BSC-XL', 'XL', 4, 6),
-    ('yangla-logo-tee', 'YG-TE-LGO-S', 'S', 1, 20),
-    ('yangla-logo-tee', 'YG-TE-LGO-M', 'M', 2, 25),
-    ('yangla-logo-tee', 'YG-TE-LGO-L', 'L', 3, 25),
-    ('yangla-logo-tee', 'YG-TE-LGO-XL', 'XL', 4, 12),
-    ('mountain-graphic-tee', 'YG-TE-MTN-S', 'S', 1, 15),
-    ('mountain-graphic-tee', 'YG-TE-MTN-M', 'M', 2, 18),
-    ('mountain-graphic-tee', 'YG-TE-MTN-L', 'L', 3, 16),
-    ('mountain-graphic-tee', 'YG-TE-MTN-XL', 'XL', 4, 0),
-    ('everyday-pocket-tee', 'YG-TE-PKT-S', 'S', 1, 22),
-    ('everyday-pocket-tee', 'YG-TE-PKT-M', 'M', 2, 30),
-    ('everyday-pocket-tee', 'YG-TE-PKT-L', 'L', 3, 28),
-    ('everyday-pocket-tee', 'YG-TE-PKT-XL', 'XL', 4, 14)
+    ('white-tee', 'YG-TE-WHT-S', 'S', 1, 0),
+    ('white-tee', 'YG-TE-WHT-M', 'M', 2, 25),
+    ('white-tee', 'YG-TE-WHT-L', 'L', 3, 25),
+    ('white-tee', 'YG-TE-WHT-XL', 'XL', 4, 12),
+    ('black-tee', 'YG-TE-BLK-S', 'S', 1, 0),
+    ('black-tee', 'YG-TE-BLK-M', 'M', 2, 18),
+    ('black-tee', 'YG-TE-BLK-L', 'L', 3, 16),
+    ('black-tee', 'YG-TE-BLK-XL', 'XL', 4, 9),
+    ('ophanim-black-tee', 'YG-TE-OPB-S', 'S', 1, 0),
+    ('ophanim-black-tee', 'YG-TE-OPB-M', 'M', 2, 14),
+    ('ophanim-black-tee', 'YG-TE-OPB-L', 'L', 3, 15),
+    ('ophanim-black-tee', 'YG-TE-OPB-XL', 'XL', 4, 8),
+    ('ophanim-white-tee', 'YG-TE-OPW-S', 'S', 1, 0),
+    ('ophanim-white-tee', 'YG-TE-OPW-M', 'M', 2, 10),
+    ('ophanim-white-tee', 'YG-TE-OPW-L', 'L', 3, 12),
+    ('ophanim-white-tee', 'YG-TE-OPW-XL', 'XL', 4, 6)
 ) AS v(product, sku, size, pos, stock)
 JOIN products p ON p.slug = v.product;
 

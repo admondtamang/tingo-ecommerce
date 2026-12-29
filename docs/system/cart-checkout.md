@@ -50,7 +50,7 @@ The cart carries the delivery choice. Inputs: product weight/size/free shipping,
     { "method": "cod", "available": true, "total": 250, "vendors": [{ "vendor_id": "…", "cents": 250 }] },
     { "method": "ups", "available": true, "total": 1290, "service": "UPS Ground",
       "vendors": [{ "vendor_id": "…", "cents": 1290 }],
-      "warnings": [{ "code": "standard_package", "product_id": "…", "title": "Yangla Logo Tee" }] }
+      "warnings": [{ "code": "standard_package", "product_id": "…", "title": "White Tee" }] }
   ]
 }
 ```
