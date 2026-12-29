@@ -1,6 +1,6 @@
 # R — Order history, delivery emails, customer history, primary order
 
-Status: **in progress** (approved 2026-12-29, branch `r-order-history`)
+Status: **done** (approved 2026-12-29, branch `r-order-history`)
 Touches: [orders-emails](../system/orders-emails.md), [data-model](../system/data-model.md), [api](../system/api.md),
 [lists](../system/lists.md), [web](../system/web.md)
 
@@ -159,7 +159,7 @@ interface VendorOrder { id: string; /* new, the rest is unchanged */ }
 | Screen | Change |
 |---|---|
 | Vendor order | **History** card under the items, newest first: icon, text, who, when. "Send again" on a failed email. A note box on top |
-| Vendor order, customer card | "4 earlier orders: 3 collected, 1 came back" and "See their orders" (the list with `?q=<phone or email>`). First order: "First order from this customer" |
+| Vendor order, customer card | "4 earlier orders: 3 collected, 1 came back" and "See their orders" (the list with `?q=<phone, else email>`). None: "No other orders from this customer" (a later order may exist, so "first" could be wrong) |
 | Vendor order, tracking card | Hint while pending: "Add the number before you mark the order out for delivery, and the customer's email will include it." |
 | Primary order (new), `/admin/platform/orders/[number]` | Customer, addresses, all items, order totals, payment status, **Packages** card |
 | Packages card | Vendor, status, items, total, tracking, link to the package. Also on each package's page for super admins, with a link to the primary order |
@@ -192,5 +192,5 @@ interface VendorOrder { id: string; /* new, the rest is unchanged */ }
 R1 migration, events → R2 delivery emails, retry window → R3 timeline, notes, send again → R4 customer history, phone search → R5 primary order → R6 docs.
 
 ## Docs to update when done
-- [ ] system/orders-emails.md, data-model.md, api.md, lists.md, web.md
-- [ ] PLAN.md row
+- [x] system/orders-emails.md, data-model.md, api.md, lists.md, web.md
+- [x] PLAN.md row
