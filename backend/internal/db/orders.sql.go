@@ -696,6 +696,91 @@ func (q *Queries) ListAdminVendorOrders(ctx context.Context, arg ListAdminVendor
 	return items, nil
 }
 
+const listOrderEmails = `-- name: ListOrderEmails :many
+SELECT id, topic, COALESCE(payload->>'status', '')::text AS package_status, status, last_error, created_at, done_at FROM outbox
+WHERE payload->>'order_id' = $1::text
+  AND (topic = 'email.order_confirmation' OR payload->>'vendor_id' = $2::text)
+ORDER BY id
+`
+
+type ListOrderEmailsParams struct {
+	OrderID  string `json:"order_id"`
+	VendorID string `json:"vendor_id"`
+}
+
+type ListOrderEmailsRow struct {
+	ID            int64      `json:"id"`
+	Topic         string     `json:"topic"`
+	PackageStatus string     `json:"package_status"`
+	Status        string     `json:"status"`
+	LastError     *string    `json:"last_error"`
+	CreatedAt     time.Time  `json:"created_at"`
+	DoneAt        *time.Time `json:"done_at"`
+}
+
+// The emails one vendor sees on its package: the shopper's confirmation, and what is about this package.
+func (q *Queries) ListOrderEmails(ctx context.Context, arg ListOrderEmailsParams) ([]ListOrderEmailsRow, error) {
+	rows, err := q.db.Query(ctx, listOrderEmails, arg.OrderID, arg.VendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderEmailsRow{}
+	for rows.Next() {
+		var i ListOrderEmailsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Topic,
+			&i.PackageStatus,
+			&i.Status,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.DoneAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderEvents = `-- name: ListOrderEvents :many
+SELECT id, vendor_order_id, kind, was, value, actor_id, actor_name, by_admin, created_at FROM order_events WHERE vendor_order_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListOrderEvents(ctx context.Context, vendorOrderID uuid.UUID) ([]OrderEvent, error) {
+	rows, err := q.db.Query(ctx, listOrderEvents, vendorOrderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderEvent{}
+	for rows.Next() {
+		var i OrderEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.VendorOrderID,
+			&i.Kind,
+			&i.Was,
+			&i.Value,
+			&i.ActorID,
+			&i.ActorName,
+			&i.ByAdmin,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrderItems = `-- name: ListOrderItems :many
 SELECT id, order_id, vendor_order_id, product_id, variant_id, title, sku, size, color, image_url, unit_price_cents, quantity, line_total_cents FROM order_items WHERE order_id = $1 ORDER BY title, size
 `
@@ -1068,6 +1153,20 @@ type RestockVariantParams struct {
 func (q *Queries) RestockVariant(ctx context.Context, arg RestockVariantParams) error {
 	_, err := q.db.Exec(ctx, restockVariant, arg.Qty, arg.ID)
 	return err
+}
+
+const retryOutbox = `-- name: RetryOutbox :execrows
+UPDATE outbox SET status = 'pending', attempts = 0, run_at = now(), last_error = NULL
+WHERE id = $1 AND status = 'dead' AND last_error IS DISTINCT FROM 'superseded'
+`
+
+// 0 rows: it did not fail, or someone already sent it again.
+func (q *Queries) RetryOutbox(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, retryOutbox, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveTracking = `-- name: SaveTracking :exec

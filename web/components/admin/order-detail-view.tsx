@@ -12,6 +12,7 @@ import { TextField, apiFailure } from "../form";
 import { TrackingInfo } from "../tracking-info";
 import { Notice, cls } from "../ui";
 import { AdminHeader, StatusBadge, useVendor, useVendorLinks } from "./admin-shell";
+import { OrderHistory } from "./order-history";
 import { adminKeys } from "./query-keys";
 
 const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; danger?: boolean }> = {
@@ -27,7 +28,12 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
   const links = useVendorLinks();
   const qc = useQueryClient();
   const key = adminKeys.vendorItem(vendor.id, "order", id);
-  const query = useQuery({ queryKey: key, queryFn: () => adminApi.order(vendor.id, id) });
+  const query = useQuery({
+    queryKey: key,
+    queryFn: () => adminApi.order(vendor.id, id),
+    // The worker sends within seconds; show the result without a reload.
+    refetchInterval: (q) => (q.state.data?.timeline.some((e) => e.kind === "email" && e.state === "sending") ? 5000 : false),
+  });
   const order = query.data;
   const update = useMutation({
     mutationFn: (status: VendorOrderStatus) => adminApi.setOrderStatus(vendor.id, id, status),
@@ -56,7 +62,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
         {failure && <Notice>{failure}</Notice>}
         {!order && !failure && <div className="h-80 rounded-xl bg-surface-container animate-pulse" />}
         {order && (
-          <div className="grid gap-5 lg:grid-cols-[1fr_320px] items-start">
+          <div className="grid gap-5 lg:grid-cols-[1fr_320px] lg:grid-rows-[auto_1fr] items-start">
             <section className={`${cls.card} min-w-0 p-6 flex flex-col gap-4`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-title-lg font-semibold">{order.vendor_name}</h2>
@@ -105,7 +111,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
               </dl>
             </section>
 
-            <aside className="min-w-0 flex flex-col gap-5">
+            <aside className="min-w-0 flex flex-col gap-5 lg:row-span-2">
               <section className={`${cls.card} p-6 flex flex-col gap-3`}>
                 <h2 className={cls.label}>Update status</h2>
                 {order.next_statuses.length === 0 && (
@@ -168,6 +174,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                 </p>
               </section>
             </aside>
+            <OrderHistory order={order} queryKey={key} />
           </div>
         )}
       </div>
@@ -219,7 +226,9 @@ function TrackingCard({ order, queryKey }: { order: AdminOrderDetail; queryKey: 
             value={value}
             onChange={setTyped}
             error={failure?.fields.tracking_number}
-            hint="1Z and 16 letters or digits. Save it empty to remove the number."
+            hint={`1Z and 16 letters or digits. Save it empty to remove the number.${
+              order.status === "pending" && order.email ? " Add it before you mark the order out for delivery, and the customer's email includes it." : ""
+            }`}
           />
           <button type="submit" className={cls.btnSecondary} disabled={save.isPending || value === saved}>
             {save.isPending ? "Saving…" : "Save"}

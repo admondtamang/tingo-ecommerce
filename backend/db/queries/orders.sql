@@ -157,6 +157,21 @@ WHERE id = @id AND tracking_carrier = @carrier::text AND tracking_number = @numb
 INSERT INTO order_events (vendor_order_id, kind, was, value, actor_id, actor_name, by_admin)
 VALUES ($1, $2, $3, $4, $5, $6, $7);
 
+-- name: ListOrderEvents :many
+SELECT * FROM order_events WHERE vendor_order_id = $1 ORDER BY id;
+
+-- name: ListOrderEmails :many
+-- The emails one vendor sees on its package: the shopper's confirmation, and what is about this package.
+SELECT id, topic, COALESCE(payload->>'status', '')::text AS package_status, status, last_error, created_at, done_at FROM outbox
+WHERE payload->>'order_id' = @order_id::text
+  AND (topic = 'email.order_confirmation' OR payload->>'vendor_id' = @vendor_id::text)
+ORDER BY id;
+
+-- name: RetryOutbox :execrows
+-- 0 rows: it did not fail, or someone already sent it again.
+UPDATE outbox SET status = 'pending', attempts = 0, run_at = now(), last_error = NULL
+WHERE id = @id AND status = 'dead' AND last_error IS DISTINCT FROM 'superseded';
+
 -- name: RestockVariant :exec
 UPDATE product_variants SET stock = stock + @qty::int WHERE id = @id;
 

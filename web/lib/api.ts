@@ -278,6 +278,11 @@ export const adminApi = {
   /** An empty number removes it. */
   setTracking: (vendor: string, id: string, t: { carrier: Carrier; tracking_number: string }) =>
     send<AdminOrderDetail>("PUT", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}/tracking`, t),
+  addOrderNote: (vendor: string, id: string, text: string) =>
+    send<AdminOrderDetail>("POST", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}/notes`, { text }),
+  /** Only for an email that was not sent; 409 email_not_failed otherwise. */
+  retryOrderEmail: (vendor: string, id: string, email: number) =>
+    send<AdminOrderDetail>("POST", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}/emails/${email}/retry`),
   vendor: (vendor: string) => browserFetch<AdminVendorDetail>(vendorPath(vendor)),
   updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
   updateShipping: (vendor: string, s: AdminVendorShippingInput) =>

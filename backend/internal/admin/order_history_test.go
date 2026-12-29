@@ -156,3 +156,165 @@ func TestPackageStatusQueued(t *testing.T) {
 		t.Fatalf("queued:\n%s", got)
 	}
 }
+
+type entry struct {
+	Kind, By, From, To, Text, Email, Status, State, Error string
+	ID                                                    int64
+}
+
+type history struct {
+	Timeline []entry `json:"timeline"`
+}
+
+// lines prints a timeline, newest first, one entry per line.
+func (h history) lines() string {
+	out := make([]string, len(h.Timeline))
+	for i, x := range h.Timeline {
+		out[i] = strings.Join(strings.Fields(strings.Join([]string{x.Kind, x.From, x.To, x.Text, x.Email, x.Status, x.State, x.Error, x.By}, " ")), " ")
+	}
+	return strings.Join(out, "\n")
+}
+
+func timeline(t *testing.T, r testutil.Resp) history {
+	t.Helper()
+	testutil.Expect(t, r, http.StatusOK)
+	return testutil.Decode[history](t, r)
+}
+
+func TestTimeline(t *testing.T) {
+	d, e := setup(t, false)
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE vendors SET notification_email = 'ops@baseloom.example' WHERE slug = 'base-loom'`); err != nil {
+		t.Fatal(err)
+	}
+	o := buy(t, d, e, adaEmail, "TG-HD-420-CBL-M", "TG-TB-240-CHK-M") // KnitLab and Base Loom
+	path := packagePath(t, d, o.Number, "knitlab")
+	owner, admin := signIn(t, e, "owner@knitlab.co"), signIn(t, e, "admin@tingo.store")
+	name := func(email string) string { return column(t, d, `SELECT name FROM users WHERE email = $1`, email) }
+
+	// The other vendor's new-order email is not on this vendor's timeline.
+	want := "email vendor_new_order sending\nemail order_confirmation sending\nplaced"
+	if got := timeline(t, owner.Do(http.MethodGet, path, nil)).lines(); got != want {
+		t.Fatalf("new order:\n%s", got)
+	}
+
+	// Notes.
+	for _, bad := range []string{"", "  \n ", strings.Repeat("é", 1001)} {
+		r := owner.Do(http.MethodPost, path+"/notes", map[string]string{"text": bad})
+		testutil.Expect(t, r, http.StatusUnprocessableEntity)
+		if testutil.Fields(t, r)["text"] == "" {
+			t.Errorf("no error on text: %s", r.Body)
+		}
+	}
+	testutil.Expect(t, owner.Do(http.MethodPost, path+"/notes", map[string]string{"text": " Call before 5pm "}), http.StatusCreated)
+	testutil.Expect(t, admin.Do(http.MethodPatch, path, map[string]string{"status": "cancelled"}), http.StatusOK)
+	testutil.Expect(t, owner.Do(http.MethodPost, path+"/notes", map[string]string{"text": strings.Repeat("é", 1000)}), http.StatusCreated) // final orders too
+
+	h := timeline(t, owner.Do(http.MethodGet, path, nil))
+	want = strings.Join([]string{
+		"note " + strings.Repeat("é", 1000) + " " + name("owner@knitlab.co"),
+		"email package_status cancelled sending",
+		"status pending cancelled TINGO admin", // vendors don't see which admin
+		"note Call before 5pm " + name("owner@knitlab.co"),
+		"email vendor_new_order sending", "email order_confirmation sending", "placed",
+	}, "\n")
+	if h.lines() != want {
+		t.Fatalf("timeline:\n%s\nwant:\n%s", h.lines(), want)
+	}
+	if got := timeline(t, admin.Do(http.MethodGet, path, nil)).lines(); !strings.Contains(got, "status pending cancelled "+name("admin@tingo.store")+" (TINGO admin)") {
+		t.Errorf("admin's view:\n%s", got)
+	}
+
+	// Notes are private, and stay inside the vendor.
+	r := (&client{t: t, e: e}).do(http.MethodGet, "/store/orders/"+o.Number+"?key="+o.AccessKey, nil)
+	expect(t, r, http.StatusOK)
+	if strings.Contains(string(r.Body), "Call before") || strings.Contains(string(r.Body), "timeline") {
+		t.Errorf("shopper sees notes: %s", r.Body)
+	}
+	other := packagePath(t, d, o.Number, "base-loom")
+	if got := timeline(t, admin.Do(http.MethodGet, other, nil)).lines(); got != "email vendor_new_order sending\nemail order_confirmation sending\nplaced" {
+		t.Errorf("other package:\n%s", got)
+	}
+	stranger := signIn(t, e, "owner@yangla.store")
+	wrongVendor := vendorPath(vendorID(t, d, "yangla-clothing")) + path[strings.LastIndex(path, "/orders/"):]
+	for _, p := range []string{path, other, wrongVendor} {
+		testutil.Expect(t, stranger.Do(http.MethodPost, p+"/notes", map[string]string{"text": "hi"}), http.StatusNotFound)
+	}
+}
+
+func TestFailedEmails(t *testing.T) {
+	d, e := setup(t, false)
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE vendors SET notification_email = 'ops@baseloom.example' WHERE slug = 'base-loom'`); err != nil {
+		t.Fatal(err)
+	}
+	o := buy(t, d, e, adaEmail, "TG-HD-420-CBL-M", "TG-TB-240-CHK-M")
+	path := packagePath(t, d, o.Number, "knitlab")
+	owner, admin := signIn(t, e, "owner@knitlab.co"), signIn(t, e, "admin@tingo.store")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := d.Pool.Exec(context.Background(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const raw = "smtp auth: 535 internal-relay-7 refused"
+	id := func(topic, vendor string) string {
+		return column(t, d, `SELECT x.id::text FROM outbox x WHERE topic = $1 AND ($2 = '' OR payload->>'vendor_id' = (SELECT id::text FROM vendors WHERE slug = $2))`, topic, vendor)
+	}
+	confirmation, vendorMail, othersMail := id("email.order_confirmation", ""), id("email.vendor_new_order", "knitlab"), id("email.vendor_new_order", "base-loom")
+	retry := func(c *testutil.Client, email string) testutil.Resp {
+		return c.Do(http.MethodPost, path+"/emails/"+email+"/retry", nil)
+	}
+
+	exec(`UPDATE outbox SET attempts = 3, last_error = $1 WHERE id = $2::bigint`, raw, vendorMail)
+	exec(`UPDATE outbox SET status = 'dead', attempts = 56, last_error = $1 WHERE id IN ($2::bigint, $3::bigint)`, raw, confirmation, othersMail)
+	r := owner.Do(http.MethodGet, path, nil)
+	if got := timeline(t, r).lines(); got != "email vendor_new_order retrying\nemail order_confirmation not_sent\nplaced" {
+		t.Fatalf("vendor sees:\n%s", got)
+	}
+	if strings.Contains(string(r.Body), "internal-relay") {
+		t.Errorf("the vendor sees the mail server's error: %s", r.Body)
+	}
+	if got := timeline(t, admin.Do(http.MethodGet, path, nil)).lines(); !strings.Contains(got, "order_confirmation not_sent "+raw) {
+		t.Errorf("admin sees:\n%s", got)
+	}
+
+	// Send again: only what failed, only this package's emails, and once however often it is clicked.
+	r = retry(owner, vendorMail)
+	testutil.Expect(t, r, http.StatusConflict)
+	if testutil.ErrorCode(t, r) != "email_not_failed" {
+		t.Errorf("not failed: %s", r.Body)
+	}
+	for _, bad := range []string{othersMail, "999999", "x"} {
+		testutil.Expect(t, retry(owner, bad), http.StatusNotFound)
+	}
+	testutil.Expect(t, retry(signIn(t, e, "owner@yangla.store"), confirmation), http.StatusNotFound)
+	codes := make(chan int, 6)
+	for range 6 {
+		go func() {
+			c := testutil.NewClient(t, e)
+			c.SetCookie("tingo_session", owner.Cookie("tingo_session"))
+			codes <- retry(c, confirmation).Code
+		}()
+	}
+	ok := 0
+	for range 6 {
+		if <-codes == http.StatusOK {
+			ok++
+		}
+	}
+	if ok != 1 {
+		t.Errorf("%d retries accepted, want 1", ok)
+	}
+	if got := column(t, d, `SELECT status || ' ' || attempts || ' ' || COALESCE(last_error, '-') || ' ' || (run_at <= now()) FROM outbox WHERE id = $1::bigint`, confirmation); got != "pending 0 - true" {
+		t.Errorf("queued again: %s", got)
+	}
+
+	exec(`UPDATE outbox SET status = 'done', done_at = now() WHERE id = $1::bigint`, confirmation)
+	testutil.Expect(t, retry(owner, confirmation), http.StatusConflict)
+
+	// An email the order outran is not a failure.
+	exec(`UPDATE outbox SET status = 'dead', last_error = 'superseded' WHERE id = $1::bigint`, vendorMail)
+	if got := timeline(t, owner.Do(http.MethodGet, path, nil)).lines(); !strings.Contains(got, "vendor_new_order superseded") || !strings.Contains(got, "order_confirmation sent") {
+		t.Errorf("superseded:\n%s", got)
+	}
+	testutil.Expect(t, retry(owner, vendorMail), http.StatusConflict)
+}

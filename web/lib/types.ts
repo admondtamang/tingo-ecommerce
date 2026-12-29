@@ -626,7 +626,32 @@ export interface AdminOrderDetail {
   created_at: string;
   updated_at: string;
   items: AdminOrderLine[];
+  /** Newest first. */
+  timeline: TimelineEntry[];
 }
+
+export interface TimelineEmail {
+  kind: "email";
+  /** When it was sent, or queued while it isn't. */
+  at: string;
+  id: number;
+  email: "order_confirmation" | "vendor_new_order" | "package_status";
+  /** package_status: what the email says. */
+  status?: VendorOrderStatus;
+  /** superseded: dropped, because the order changed before it could be sent. */
+  state: "sending" | "retrying" | "sent" | "not_sent" | "superseded";
+  /** The mail server's words; super admins only. */
+  error?: string;
+}
+
+/** One line of a package's history. */
+export type TimelineEntry =
+  | { kind: "placed"; at: string }
+  | { kind: "status"; at: string; by: string; from: VendorOrderStatus; to: VendorOrderStatus }
+  /** A missing from or to: no number. */
+  | { kind: "tracking"; at: string; by: string; from?: string; to?: string }
+  | { kind: "note"; at: string; by: string; text: string }
+  | TimelineEmail;
 
 export interface AdminProduct {
   id: string;

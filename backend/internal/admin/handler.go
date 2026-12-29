@@ -90,6 +90,8 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions, carriers *shipping
 	v.GET("/orders/:id", h.getOrder)
 	v.PATCH("/orders/:id", h.updateOrder)
 	v.PUT("/orders/:id/tracking", h.updateTracking)
+	v.POST("/orders/:id/notes", h.addOrderNote)
+	v.POST("/orders/:id/emails/:email/retry", h.retryOrderEmail)
 	v.GET("/products", h.listProducts)
 	v.POST("/products", h.createProduct)
 	v.GET("/products/:id", h.getProduct)
@@ -439,6 +441,7 @@ type OrderDetail struct {
 	UpdatedAt       time.Time          `json:"updated_at"`
 	Tracking        *shipping.Tracking `json:"tracking"` // nil: no tracking number
 	Items           []OrderLine        `json:"items"`
+	Timeline        []TimelineEntry    `json:"timeline"` // newest first
 }
 
 type OrderLine struct {
@@ -453,8 +456,10 @@ type OrderLine struct {
 	LineTotalCents int64     `json:"line_total_cents"`
 }
 
-func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uuid.UUID) (OrderDetail, error) {
-	o, err := q.GetAdminVendorOrder(ctx, db.GetAdminVendorOrderParams{ID: id, VendorID: vendorID})
+// loadOrder reads one of the current vendor's orders as the caller may see it.
+func (h *handler) loadOrder(c echo.Context, q *db.Queries, id uuid.UUID) (OrderDetail, error) {
+	ctx := c.Request().Context()
+	o, err := q.GetAdminVendorOrder(ctx, db.GetAdminVendorOrderParams{ID: id, VendorID: currentVendor(c).ID})
 	if err != nil {
 		return OrderDetail{}, err
 	}
@@ -486,7 +491,8 @@ func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uui
 			LineTotalCents: it.UnitPriceCents * int64(it.Quantity),
 		})
 	}
-	return d, nil
+	d.Timeline, err = timeline(ctx, q, o, currentUser(c).IsSuperAdmin)
+	return d, err
 }
 
 func orderID(c echo.Context) (uuid.UUID, error) {
@@ -503,7 +509,7 @@ func (h *handler) getOrder(c echo.Context) error {
 		return err
 	}
 	ctx := c.Request().Context()
-	d, err := h.loadOrder(ctx, h.q, currentVendor(c).ID, id)
+	d, err := h.loadOrder(c, h.q, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.NotFound("Order not found.")
 	}
@@ -511,7 +517,7 @@ func (h *handler) getOrder(c echo.Context) error {
 		return err
 	}
 	if d.Tracking != nil && h.carriers.RefreshTracking(ctx, h.q, id) {
-		if d, err = h.loadOrder(ctx, h.q, currentVendor(c).ID, id); err != nil {
+		if d, err = h.loadOrder(c, h.q, id); err != nil {
 			return err
 		}
 	}
@@ -634,7 +640,7 @@ func (h *handler) updateOrder(c echo.Context) error {
 			return err
 		}
 	}
-	d, err := h.loadOrder(ctx, q, vendorID, id)
+	d, err := h.loadOrder(c, q, id)
 	if err != nil {
 		return err
 	}
