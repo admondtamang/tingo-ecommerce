@@ -82,6 +82,7 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	v.GET("", h.getVendor)
 	v.PUT("/profile", h.updateVendorProfile)
 	v.PUT("/shipping", h.updateVendorShipping)
+	v.PUT("/currency", h.updateVendorCurrency, h.requireOwner)
 	v.GET("/orders", h.listOrders)
 	v.GET("/orders/:id", h.getOrder)
 	v.PATCH("/orders/:id", h.updateOrder)
@@ -204,11 +205,11 @@ func (h *handler) requireSuperAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 // requireOwner allows org owners and super admins acting as the vendor
-// (staff may not manage members).
+// (staff may not manage members or switch the currency).
 func (h *handler) requireOwner(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		if c.Get(ctxOrgRole).(string) != RoleOwner {
-			return forbidden("Only organization owners can manage members.")
+			return forbidden("Only organization owners can do this.")
 		}
 		return next(c)
 	}
@@ -253,10 +254,11 @@ func (h *handler) requireVendor(next echo.HandlerFunc) echo.HandlerFunc {
 
 // VendorRef is one entry of the vendor switcher.
 type VendorRef struct {
-	ID     uuid.UUID `json:"id"`
-	Name   string    `json:"name"`
-	Slug   string    `json:"slug"`
-	Active bool      `json:"active"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Slug     string    `json:"slug"`
+	Active   bool      `json:"active"`
+	Currency string    `json:"currency"`
 }
 
 // OrgRef is an organization the user can work in, with its vendors.
@@ -306,7 +308,7 @@ func (h *handler) buildMe(ctx context.Context, u db.User, acting *auth.Acting) (
 		return me, err
 	}
 	me.Orgs = []OrgRef{{ID: org.ID, Name: org.Name, Role: RoleOwner,
-		Vendors: []VendorRef{{ID: v.ID, Name: v.Name, Slug: v.Slug, Active: v.Active}}}}
+		Vendors: []VendorRef{{ID: v.ID, Name: v.Name, Slug: v.Slug, Active: v.Active, Currency: v.Currency}}}}
 	me.Acting = &ActingRef{VendorID: v.ID, VendorName: v.Name, OrgName: org.Name,
 		StartedAt: acting.StartedAt, ExpiresAt: acting.ExpiresAt()}
 	return me, nil
@@ -328,7 +330,7 @@ func (h *handler) orgsForUser(ctx context.Context, userID uuid.UUID) ([]OrgRef, 
 	for _, m := range ms {
 		o := OrgRef{ID: m.OrgID, Name: m.OrgName, Role: m.Role, Vendors: []VendorRef{}}
 		for ; i < len(vs) && vs[i].OrgID == m.OrgID; i++ {
-			o.Vendors = append(o.Vendors, VendorRef{ID: vs[i].ID, Name: vs[i].Name, Slug: vs[i].Slug, Active: vs[i].Active})
+			o.Vendors = append(o.Vendors, VendorRef{ID: vs[i].ID, Name: vs[i].Name, Slug: vs[i].Slug, Active: vs[i].Active, Currency: vs[i].Currency})
 		}
 		orgs = append(orgs, o)
 	}
@@ -356,21 +358,29 @@ type VendorDetail struct {
 }
 
 func (h *handler) getVendor(c echo.Context) error {
+	d, err := h.vendorDetail(c)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, d)
+}
+
+func (h *handler) vendorDetail(c echo.Context) (VendorDetail, error) {
 	v := currentVendor(c)
 	org, err := h.q.GetOrganization(c.Request().Context(), v.OrgID)
 	if err != nil {
-		return err
+		return VendorDetail{}, err
 	}
 	out := VendorDetail{Vendor: v, OrgName: org.Name, Role: c.Get(ctxOrgRole).(string)}
 	if v.ShipFromAddressID.Valid {
 		a, err := h.q.GetAddress(c.Request().Context(), v.ShipFromAddressID.UUID)
 		if err != nil {
-			return fmt.Errorf("ship-from address: %w", err)
+			return VendorDetail{}, fmt.Errorf("ship-from address: %w", err)
 		}
 		sf := address.FromRow(a)
 		out.ShipFrom = &sf
 	}
-	return c.JSON(http.StatusOK, out)
+	return out, nil
 }
 
 // ── Orders ───────────────────────────────────────────────────────────
@@ -414,6 +424,7 @@ type OrderDetail struct {
 	Note            string          `json:"note"`
 	CouponCode      *string         `json:"coupon_code"`
 	ShippingMethod  string          `json:"shipping_method"`
+	Currency        string          `json:"currency"` // the order's, not the vendor's current one
 	SubtotalCents   int64           `json:"subtotal_cents"`
 	DiscountCents   int64           `json:"discount_cents"`
 	ShippingCents   int64           `json:"shipping_cents"` // this vendor's share
@@ -450,7 +461,7 @@ func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uui
 		VendorID: o.VendorID, VendorName: o.VendorName,
 		CustomerName: o.CustomerName, Email: o.Email, Phone: o.Phone,
 		ShippingAddress: o.ShippingAddress, BillingAddress: o.BillingAddress, Note: o.Note, CouponCode: o.CouponCode,
-		ShippingMethod: o.ShippingMethod, ShippingCents: o.ShippingCents,
+		ShippingMethod: o.ShippingMethod, Currency: o.Currency, ShippingCents: o.ShippingCents,
 		SubtotalCents: o.SubtotalCents, DiscountCents: o.DiscountCents, TotalCents: o.TotalCents,
 		CommissionCents: o.CommissionCents, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
 		Items: make([]OrderLine, 0, len(items)),

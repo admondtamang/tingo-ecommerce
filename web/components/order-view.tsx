@@ -55,7 +55,7 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
             <p className="font-headline text-title-md font-semibold">Cash on Delivery</p>
             <p className="font-body text-body-sm text-on-surface-variant">Pay in cash when your order arrives</p>
           </div>
-          <span className="font-mono text-title-lg font-medium tabular-nums">{money(order.totals.total)}</span>
+          <span className="font-mono text-title-lg font-medium tabular-nums">{money(order.totals.total, order.totals.currency)}</span>
         </div>
       </section>
 
@@ -88,7 +88,7 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
             {order.vendor_orders.length > 1 && (
               <p className="mt-2 text-body-sm text-on-surface-variant">
                 Arrives in {order.vendor_orders.length} packages:{" "}
-                {order.vendor_orders.map((v) => `${v.vendor.name} (shipping ${v.shipping === 0 ? "free" : money(v.shipping)})`).join(", ")}.
+                {order.vendor_orders.map((v) => `${v.vendor.name} (shipping ${v.shipping === 0 ? "free" : money(v.shipping, order.totals.currency)})`).join(", ")}.
               </p>
             )}
           </div>
@@ -108,7 +108,7 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
                     {i.color} · Size {i.size} · Qty {i.quantity}
                   </p>
                 </div>
-                <span className={cls.price}>{money(i.line_total)}</span>
+                <span className={cls.price}>{money(i.line_total, order.totals.currency)}</span>
               </li>
             ))}
           </ul>

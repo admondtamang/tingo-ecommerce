@@ -21,6 +21,7 @@ func line(price int64, qty, stock int32, opts ...lineOpt) db.ListCartLinesRow {
 		PriceCents: price, Quantity: qty, Stock: stock,
 		ProductStatus: "active", CodEligible: true,
 		VendorID: uuid.New(), VendorName: "Vendor", VendorActive: true, VendorCodEnabled: true,
+		Currency: USD, PriceCurrency: USD,
 	}
 	for _, o := range opts {
 		o(&l)
@@ -29,6 +30,8 @@ func line(price int64, qty, stock int32, opts ...lineOpt) db.ListCartLinesRow {
 }
 
 func vendor(id uuid.UUID) lineOpt { return func(l *db.ListCartLinesRow) { l.VendorID = id } }
+
+func npr(l *db.ListCartLinesRow) { l.Currency, l.PriceCurrency = NPR, NPR }
 
 func coupon(kind string, value int64) *db.Coupon {
 	return &db.Coupon{ID: uuid.New(), Code: "TEST", Kind: kind, Value: value, Active: true}
@@ -109,7 +112,7 @@ func TestCouponProblems(t *testing.T) {
 			if c.Blocking() {
 				t.Fatal("coupon problems must not block checkout")
 			}
-			if p := CheckCoupon(*cp, 5000, testNow); p == nil || p.Code != tt.code {
+			if p := CheckCoupon(*cp, 5000, USD, testNow); p == nil || p.Code != tt.code {
 				t.Fatalf("CheckCoupon: got %+v", p)
 			}
 		})
@@ -188,8 +191,95 @@ func TestVendorDiscountAllocationSumsExactly(t *testing.T) {
 
 func TestMoney(t *testing.T) {
 	for cents, want := range map[int64]string{0: "$0.00", 5: "$0.05", 10000: "$100.00", 123456789: "$1,234,567.89", -250: "-$2.50"} {
-		if got := Money(cents); got != want {
+		if got := Money(cents, USD); got != want {
 			t.Errorf("Money(%d) = %s, want %s", cents, got, want)
+		}
+	}
+	for cents, want := range map[int64]string{0: "Rs 0", 5: "Rs 0.05", 120000: "Rs 1,200", 120050: "Rs 1,200.50", 123456700: "Rs 1,234,567", -25000: "-Rs 250"} {
+		if got := Money(cents, NPR); got != want {
+			t.Errorf("Money(%d) = %s, want %s", cents, got, want)
+		}
+	}
+}
+
+// ── Currency ───────────────────────────────────────────────────────
+
+func TestCalculateNPRCart(t *testing.T) {
+	c := Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{line(120000, 2, 5, npr, shipOpts(15000, false))}, Coupon: coupon("percent", 10)})
+	want := Totals{Subtotal: 240000, Discount: 24000, Shipping: 15000, Total: 231000, Currency: NPR}
+	if c.Totals != want || c.Items[0].Currency != NPR || len(c.Errors) != 0 {
+		t.Fatalf("totals %+v items %+v errors %+v", c.Totals, c.Items, c.Errors)
+	}
+}
+
+// The first line decides the currency; the others are shown and flagged, but
+// count in no total, vendor group, coupon base or shipping.
+func TestCalculateMixedCart(t *testing.T) {
+	a := uuid.New()
+	first := line(1000, 1, 5, vendor(a), shipOpts(300, true))
+	other := line(120000, 2, 5, npr, shipOpts(15000, false), func(l *db.ListCartLinesRow) { l.CodEligible = false })
+	c := Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{first, other, line(500, 1, 5, vendor(a), shipOpts(300, true))},
+		Coupon: coupon("percent", 10), UPS: &Quote{Cents: map[uuid.UUID]int64{a: 900}}, Customer: Customer{Address: addr()}})
+
+	want := Totals{Subtotal: 1500, Discount: 150, Shipping: 300, Total: 1650, Currency: USD}
+	if c.Totals != want {
+		t.Fatalf("totals %+v", c.Totals)
+	}
+	if len(c.Items) != 3 || c.ItemCount != 4 || c.Items[1].Currency != NPR || c.Items[1].LineTotal != 240000 {
+		t.Fatalf("count %d items %+v", c.ItemCount, c.Items)
+	}
+	if len(c.Vendors) != 1 || c.Vendors[0].Subtotal != 1500 || len(c.Shipping.Options[0].Vendors) != 1 {
+		t.Fatalf("vendors %+v shipping %+v", c.Vendors, c.Shipping)
+	}
+	if ups := option(c, MethodUPS); !ups.Available || ups.Total != 900 {
+		t.Fatalf("the flagged item must not turn UPS off: %+v", ups)
+	}
+	if len(c.Errors) != 1 || c.Errors[0].Code != ErrCurrencyMismatch || *c.Errors[0].ItemID != other.ItemID || !c.Blocking() {
+		t.Fatalf("errors %+v", c.Errors)
+	}
+}
+
+// The vendor switched to NPR and has not repriced this $8 item: it never sells,
+// still reads $8, and neither it nor the vendor's new rupee fee is in the totals.
+func TestCalculateStalePriceCurrency(t *testing.T) {
+	stale := line(800, 1, 5, npr, shipOpts(15000, false), func(l *db.ListCartLinesRow) { l.PriceCurrency = USD })
+	shirt := line(1000, 1, 5)
+	for name, lines := range map[string][]db.ListCartLinesRow{"alone": {stale}, "first": {stale, shirt}, "second": {shirt, stale}} {
+		c := Calculate(Input{Now: testNow, Lines: lines})
+		if len(c.Errors) != 1 || c.Errors[0].Code != ErrUnavailable || *c.Errors[0].ItemID != stale.ItemID || !c.Blocking() {
+			t.Fatalf("%s: errors %+v", name, c.Errors)
+		}
+		sum := int64(1000 * (len(lines) - 1))
+		if want := (Totals{Subtotal: sum, Total: sum, Currency: USD}); c.Totals != want {
+			t.Fatalf("%s: totals %+v", name, c.Totals)
+		}
+		for _, it := range c.Items {
+			if it.Currency != USD {
+				t.Fatalf("%s: item %+v", name, it)
+			}
+		}
+	}
+}
+
+func TestCouponsInNPR(t *testing.T) {
+	withMin := func(cp *db.Coupon) *db.Coupon { cp.MinSubtotalCents = 1000; return cp }
+	expired := func(cp *db.Coupon) *db.Coupon { cp.ExpiresAt = ptr(testNow); return cp }
+	for _, tt := range []struct {
+		name string
+		cp   *db.Coupon
+		code string
+	}{
+		{"percent", coupon("percent", 10), ""},
+		{"percent with a minimum", withMin(coupon("percent", 10)), ErrCouponInvalid},
+		{"fixed", coupon("fixed", 2000), ErrCouponInvalid},
+		{"expired comes first", expired(coupon("fixed", 2000)), ErrCouponExpired},
+	} {
+		p := CheckCoupon(*tt.cp, 120000, NPR, testNow)
+		if (p == nil) != (tt.code == "") || (p != nil && p.Code != tt.code) {
+			t.Errorf("%s: %+v", tt.name, p)
+		}
+		if tt.code == ErrCouponInvalid && p != nil && p.Message != "TEST only works on orders in USD." {
+			t.Errorf("%s: message %q", tt.name, p.Message)
 		}
 	}
 }

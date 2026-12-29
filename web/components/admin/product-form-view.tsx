@@ -7,8 +7,8 @@ import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Archive, ChevronDown, ChevronUp, ExternalLink, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
-import { isRemote } from "@/lib/format";
-import type { AdminCategory, AdminProductForm, AdminProductImage, AdminProductInput, DimUnit, ProductStatus, WeightUnit } from "@/lib/types";
+import { isRemote, money } from "@/lib/format";
+import type { AdminCategory, AdminProductForm, AdminProductImage, AdminProductInput, Currency, DimUnit, ProductStatus, WeightUnit } from "@/lib/types";
 import { dimToInput, parseDim, parseWeight, weightToInput } from "@/lib/units";
 import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
@@ -48,7 +48,9 @@ interface Draft {
 let rowSeq = 0;
 const newRow = (r: Partial<SizeRow> = {}): SizeRow => ({ key: `r${++rowSeq}`, size: "", sku: "", stock: "0", image_id: null, ...r });
 
-function toDraft(p: AdminProductForm): Draft {
+/** Prices typed in another currency than the vendor's current one are left empty: they have to be typed again. */
+function toDraft(p: AdminProductForm, currency: Currency): Draft {
+  const current = p.currency === currency;
   return {
     title: p.title,
     summary: p.summary,
@@ -56,8 +58,8 @@ function toDraft(p: AdminProductForm): Draft {
     color: p.color,
     image_url: p.image_url,
     status: p.status,
-    price: centsToInput(p.price_cents),
-    compare_at: centsToInput(p.compare_at_cents),
+    price: current ? centsToInput(p.price_cents) : "",
+    compare_at: current ? centsToInput(p.compare_at_cents) : "",
     category_ids: p.category_ids,
     sizes: p.variants.map((v) => newRow({ size: v.size, sku: v.sku, stock: String(v.stock), was: v.stock, image_id: v.image_id })),
     weight: weightToInput(p.weight_g, p.weight_unit),
@@ -91,7 +93,7 @@ const emptyDraft = (): Draft => ({
 });
 
 /** Client-side checks for what the browser can tell; the server re-checks everything. */
-function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; errors: FieldErrors } {
+function toInput(d: Draft, currency: Currency, updatedAt?: string): { input?: AdminProductInput; errors: FieldErrors } {
   const errors: FieldErrors = {};
   const price = parseMoney(d.price);
   if (Number.isNaN(price)) errors.price_cents = "Enter a price like 48 or 48.50.";
@@ -118,6 +120,7 @@ function toInput(d: Draft, updatedAt?: string): { input?: AdminProductInput; err
       status: d.status,
       price_cents: price,
       compare_at_cents: compare,
+      currency,
       category_ids: d.category_ids,
       variants,
       weight_g: weight,
@@ -146,17 +149,23 @@ export function ProductFormView({ productId }: { productId?: string }) {
   const [failure, setFailure] = useState<{ text: string; reload?: boolean } | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // What the price fields are labelled with, and what a save sends.
+  const [currency, setCurrency] = useState(vendor.currency);
 
   const load = useCallback(async () => {
     try {
-      const [cats, p] = await Promise.all([
+      const [cats, v, p] = await Promise.all([
         adminApi.categories(),
+        // Read again: the currency may have been switched since the admin was opened.
+        adminApi.vendor(vendor.id),
         productId ? adminApi.product(vendor.id, productId) : Promise.resolve(null),
       ]);
       setCategories(cats);
+      setCurrency(v.currency);
       setLoaded(p);
       setImages(p?.images ?? []);
-      setDraft(p ? toDraft(p) : emptyDraft());
+      // Reloading a new product keeps what was typed, except prices: they may be in the old currency.
+      setDraft((d) => (p ? toDraft(p, v.currency) : d ? { ...d, price: "", compare_at: "" } : emptyDraft()));
       setErrors({});
       setFailure(null);
     } catch (err) {
@@ -190,7 +199,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!draft) return;
-    const { input, errors: local } = toInput(draft, loaded?.updated_at);
+    const { input, errors: local } = toInput(draft, currency, loaded?.updated_at);
     setErrors(local);
     setFailure(null);
     if (!input) {
@@ -202,7 +211,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
       if (loaded) {
         const p = await adminApi.updateProduct(vendor.id, loaded.id, input);
         setLoaded(p);
-        setDraft(toDraft(p));
+        setDraft(toDraft(p, currency));
         setSaved(true);
         void refreshLists();
       } else {
@@ -236,6 +245,11 @@ export function ProductFormView({ productId }: { productId?: string }) {
   }
 
   const err = (k: string) => errors[k];
+  /** The old amount in its own currency, when the vendor has switched since it was typed. */
+  const was = (cents: number | null | undefined) => (loaded && loaded.currency !== currency && cents != null ? `Was ${money(cents, loaded.currency)}.` : null);
+  const wasPrice = was(loaded?.price_cents);
+  const wasCompareAt = was(loaded?.compare_at_cents);
+  const sign = { USD: "$", NPR: "Rs" }[currency];
   const parents = categories.filter((c) => !c.parent_id);
   const childrenOf = (id: string) => categories.filter((c) => c.parent_id === id);
 
@@ -402,7 +416,16 @@ export function ProductFormView({ productId }: { productId?: string }) {
               <option value="active">Active (on the store)</option>
               <option value="archived">Archived</option>
             </SelectField>
-            <TextField id="price" label="Price (USD)" inputMode="decimal" value={draft.price} onChange={set("price")} error={err("price_cents")} placeholder="48.00" />
+            <TextField
+              id="price"
+              label={`Price (${currency})`}
+              inputMode="decimal"
+              value={draft.price}
+              onChange={set("price")}
+              error={err("price_cents")}
+              placeholder="48.00"
+              hint={wasPrice ? `${wasPrice} Enter the price in ${sign}.` : undefined}
+            />
             <TextField
               id="compare_at"
               label="Compare-at price"
@@ -411,7 +434,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
               value={draft.compare_at}
               onChange={set("compare_at")}
               error={err("compare_at_cents")}
-              hint="Shown struck through when higher than the price."
+              hint={wasCompareAt ? `${wasCompareAt} Enter it in ${sign}, or leave it empty.` : "Shown struck through when higher than the price."}
             />
             {loaded ? (
               <ImageManager vendorId={vendor.id} productId={loaded.id} images={images} setImages={setImages} onError={(t) => setFailure({ text: t })} />

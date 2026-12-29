@@ -12,7 +12,8 @@ import (
 )
 
 const getVariantForCart = `-- name: GetVariantForCart :one
-SELECT pv.id, pv.size, pv.stock, p.title, p.status AS product_status, v.active AS vendor_active
+SELECT pv.id, pv.size, pv.stock, p.title, p.status AS product_status, v.active AS vendor_active,
+       v.currency, p.currency AS price_currency
 FROM product_variants pv
 JOIN products p ON p.id = pv.product_id
 JOIN vendors v ON v.id = p.vendor_id
@@ -26,6 +27,8 @@ type GetVariantForCartRow struct {
 	Title         string    `json:"title"`
 	ProductStatus string    `json:"product_status"`
 	VendorActive  bool      `json:"vendor_active"`
+	Currency      string    `json:"currency"`
+	PriceCurrency string    `json:"price_currency"`
 }
 
 // A variant with what the cart needs to accept it and to explain a refusal.
@@ -39,6 +42,8 @@ func (q *Queries) GetVariantForCart(ctx context.Context, id uuid.UUID) (GetVaria
 		&i.Title,
 		&i.ProductStatus,
 		&i.VendorActive,
+		&i.Currency,
+		&i.PriceCurrency,
 	)
 	return i, err
 }

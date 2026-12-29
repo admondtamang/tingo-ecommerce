@@ -35,7 +35,8 @@ SELECT ci.id AS item_id, ci.quantity, ci.created_at,
        p.id AS product_id, p.slug, p.title, p.color, p.image_url, p.price_cents, p.status AS product_status,
        p.cod_eligible, p.weight_g, p.length_mm, p.width_mm, p.height_mm, p.free_shipping,
        v.id AS vendor_id, v.name AS vendor_name, v.cod_enabled AS vendor_cod_enabled, v.active AS vendor_active,
-       v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id
+       v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id,
+       v.currency, p.currency AS price_currency
 FROM cart_items ci
 JOIN product_variants pv ON pv.id = ci.variant_id
 JOIN products p ON p.id = pv.product_id
@@ -53,9 +54,6 @@ WHERE pv.id = $1;
 -- name: GetCartItem :one
 SELECT * FROM cart_items WHERE id = $1 AND cart_id = $2;
 
--- name: GetCartItemByVariant :one
-SELECT * FROM cart_items WHERE cart_id = $1 AND variant_id = $2;
-
 -- name: UpsertCartItem :one
 INSERT INTO cart_items (cart_id, variant_id, quantity) VALUES ($1, $2, $3)
 ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = EXCLUDED.quantity
@@ -66,6 +64,9 @@ UPDATE cart_items SET quantity = $3 WHERE id = $1 AND cart_id = $2;
 
 -- name: DeleteCartItem :execrows
 DELETE FROM cart_items WHERE id = $1 AND cart_id = $2;
+
+-- name: ClearCartItems :exec
+DELETE FROM cart_items WHERE cart_id = $1;
 
 -- name: MergeCartItems :exec
 -- Copies a guest cart's lines into the user's cart, summing quantities (capped).

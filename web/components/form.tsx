@@ -133,9 +133,9 @@ export function FieldNote({ id, error, hint }: { id: string; error?: string; hin
   return null;
 }
 
-/** Dollars typed in a form ↔ integer cents. Returns NaN for anything that isn't a price. */
+/** An amount typed in a form, with or without $ or Rs ↔ integer cents. Returns NaN for anything that isn't a price. */
 export function parseMoney(s: string): number {
-  const t = s.trim().replace(/^\$/, "").replace(/,/g, "");
+  const t = s.trim().replace(/^(\$|Rs\.?)\s*/i, "").replace(/,/g, "");
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return NaN;
   return Math.round(Number(t) * 100);
 }

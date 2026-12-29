@@ -1,12 +1,12 @@
 # O — Vendor currency
 
-Status: **in progress** (approach A and this plan approved by the owner on 2026-12-29)
+Status: **built** (O1–O6; approved by the owner on 2026-12-29). Open: O7, go live
 Touches: [data-model](../system/data-model.md), [api](../system/api.md), [cart-checkout](../system/cart-checkout.md),
 [orders-emails](../system/orders-emails.md), [lists](../system/lists.md), [web](../system/web.md), [overview](../system/overview.md)
 
 **TL;DR** — Each vendor sells in one currency, USD or NPR, picked by its owner on **Admin → Store page**. Products, cart, order,
 emails and admin show that currency. A cart holds one currency at a time; there are no exchange rates. Orders remember their currency.
-Migration 00014: one column on `vendors`, one on `orders`.
+Migration 00014: one column each on `vendors`, `orders` and `products`.
 Checked against: commits `fa4ef1b` (Yangla products) and `629a6e1` (plan N), 2026-12-29.
 
 ## Goal
@@ -29,11 +29,11 @@ types in, which keeps products live but gives uneven prices (Rs 1,190.40).
 | # | Topic | Decision |
 |---|---|---|
 | 1 | Currencies | USD and NPR. Both have 100 minor units, so `*_cents` columns keep their meaning (paisa for NPR). Another one is a line in Go, a line in TypeScript and a change to the CHECKs. One without cents (JPY) needs more work |
-| 2 | Where it lives | `vendors.currency`. Products have no currency of their own; it always comes from the vendor |
+| 2 | Where it lives | `vendors.currency` decides what the store, cart and checkout use. `products.currency` records what the price was typed in. *Added during the build:* a hidden product keeps its price number, so without it, republishing one without retyping would sell an $8.00 tee at Rs 8 |
 | 3 | Orders | `orders.currency` is a snapshot, so old orders stay right after a switch |
 | 4 | Cart | No column. The cart's currency is that of its first line; an empty cart is USD |
 | 5 | Adding another currency | Refused: 409 `currency_mismatch`. The shopper can start a new cart with that item instead |
-| 6 | A cart that is mixed anyway | Possible after a sign-in merge or a vendor's switch. Nothing is dropped: items in the other currency are flagged, left out of the totals, and block checkout until removed |
+| 6 | A cart that is mixed anyway | Possible after a sign-in merge or a vendor's switch. Nothing is dropped: items in the other currency are flagged, left out of the totals, and block checkout until removed. A product hidden by the switch reads "no longer available", at its old price in its old currency |
 | 7 | Who switches | The vendor's owners, and super admins. Not staff: it hides the shop's products |
 | 8 | COD fee | Reset to 0 by a switch, because its number means something else now. The page says so |
 | 9 | UPS | USD vendors only (UPS quotes are read as USD). A switch to NPR turns it off, and it cannot be turned on again |
@@ -62,8 +62,10 @@ Edges: Store page → switch transaction → `vendors.currency` → product pric
 ALTER TABLE vendors ADD COLUMN currency text NOT NULL DEFAULT 'USD' CHECK (currency IN ('USD', 'NPR')),
     ADD CONSTRAINT vendors_ups_usd CHECK (currency = 'USD' OR NOT ups_enabled);
 ALTER TABLE orders  ADD COLUMN currency text NOT NULL DEFAULT 'USD' CHECK (currency IN ('USD', 'NPR'));
+-- Added during the build (decision 2): what the price was typed in.
+ALTER TABLE products ADD COLUMN currency text NOT NULL DEFAULT 'USD' CHECK (currency IN ('USD', 'NPR'));
 ```
-Existing rows are USD, which is what they are. The old code keeps working with the columns, so migrate first, then deploy. Down drops both:
+Existing rows are USD, which is what they are. The old code keeps working with the columns, so migrate first, then deploy. Down drops all three:
 safe only while no vendor sells in NPR, because the numbers would read as dollars.
 
 ### API
@@ -72,8 +74,8 @@ safe only while no vendor sells in NPR, because the numbers would read as dollar
 | `PUT /admin/vendors/:vendor/currency` (new, owners) | `{currency}` → the vendor, plus `hidden_products`. Same currency: changes nothing. Unknown: 422 on `currency` |
 | `POST /store/cart/items` | Optional `replace_cart: true` empties the cart and adds the item, in one transaction. Without it, another currency answers 409 `currency_mismatch` with the cart |
 | `POST /store/checkout` | Optional `expected_currency`. If it differs: 409 `total_changed`. Covers a page left open while the vendor switched to the same number in another currency |
-| `POST`, `PUT /admin/vendors/:vendor/products` | Optional `currency`: the one the price was typed in. If the vendor has switched since: 409 `currency_changed`. Covers a product form left open in another tab |
-| `PUT /admin/vendors/:vendor/shipping` | 422 on `ups_enabled` for an NPR vendor |
+| `POST`, `PUT /admin/vendors/:vendor/products` | Optional `currency`: the one the price was typed in. If the vendor has switched since: 409 `currency_changed`. Covers a product form left open in another tab. A `PUT` without it gets the same 409 when the stored price is in the old currency |
+| `PUT /admin/vendors/:vendor/shipping` | 422 on `ups_enabled` for an NPR vendor. Optional `currency`, the one the fee was typed in: 409 `currency_changed` after a switch |
 | Responses | `currency` added to store products, cart items, vendor details, `/admin/me` vendors, admin product and order lists, order details and account orders. `totals.currency` already exists and stops being always `"USD"` |
 
 ### Go
@@ -132,7 +134,7 @@ switches and enters prices.
 Built on `n-vendor-themes`, which already uses migration 00013 and edits the same Store page, plus `yangla-products`.
 
 ## Docs to update when done
-- [ ] system/data-model.md (two columns), api.md (routes, fields), cart-checkout.md (currency rule, error codes)
-- [ ] system/orders-emails.md, lists.md (sort rule), web.md, overview.md ("currency USD" line)
-- [ ] CLAUDE.md money rule: amounts are minor units of the vendor's or the order's currency
-- [ ] PLAN.md row
+- [x] system/data-model.md (two columns), api.md (routes, fields), cart-checkout.md (currency rule, error codes)
+- [x] system/orders-emails.md, lists.md (sort rule), web.md, overview.md ("currency USD" line)
+- [x] CLAUDE.md money rule: amounts are minor units of the vendor's or the order's currency
+- [x] PLAN.md row

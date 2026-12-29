@@ -9,10 +9,13 @@ import { cls } from "./ui";
 
 export type Sort = "new" | "price-asc" | "price-desc";
 
+// Amounts in different currencies do not compare: dollars first, then by amount.
+const dollarsFirst = (a: ProductSummary, b: ProductSummary) => Number(a.currency !== "USD") - Number(b.currency !== "USD");
+
 const sorters: Record<Sort, ((a: ProductSummary, b: ProductSummary) => number) | null> = {
   new: null, // the API's order: newest first
-  "price-asc": (a, b) => a.price - b.price,
-  "price-desc": (a, b) => b.price - a.price,
+  "price-asc": (a, b) => dollarsFirst(a, b) || a.price - b.price,
+  "price-desc": (a, b) => dollarsFirst(a, b) || b.price - a.price,
 };
 
 /** Client-side category filter and sort (catalogs are small). soldOnly offers only categories these products are in. */
@@ -111,9 +114,9 @@ function ProductCard({ product: p, priority, showVendor }: { product: ProductSum
         <div className="flex flex-col md:flex-row md:items-baseline md:justify-between gap-1 md:gap-2">
           <h2 className="font-headline text-title-md font-semibold text-on-surface line-clamp-1">{p.title}</h2>
           <span className={`${cls.price} text-on-surface shrink-0`}>
-            {money(p.price)}
+            {money(p.price, p.currency)}
             {p.compare_at_price && (
-              <s className="ml-1.5 text-on-surface-variant font-normal">{money(p.compare_at_price)}</s>
+              <s className="ml-1.5 text-on-surface-variant font-normal">{money(p.compare_at_price, p.currency)}</s>
             )}
           </span>
         </div>

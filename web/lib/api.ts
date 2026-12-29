@@ -55,6 +55,7 @@ import type {
   ShippingMethod,
   Category,
   CheckoutRequest,
+  Currency,
   DevLoginUser,
   MemberRole,
   Order,
@@ -163,7 +164,9 @@ export const cartApi = {
     if (cart.version === 0) localStorage.removeItem(TOKEN_KEY);
     return cart;
   },
-  addItem: (variantId: string, quantity: number) => send<Cart>("POST", "/store/cart/items", { variant_id: variantId, quantity }),
+  /** Refuses an item in another currency than the cart (409 currency_mismatch), unless replaceCart empties the cart first. */
+  addItem: (variantId: string, quantity: number, replaceCart?: boolean) =>
+    send<Cart>("POST", "/store/cart/items", { variant_id: variantId, quantity, replace_cart: replaceCart }),
   updateItem: (itemId: string, quantity: number) => send<Cart>("PATCH", `/store/cart/items/${itemId}`, { quantity }),
   removeItem: (itemId: string) => send<Cart>("DELETE", `/store/cart/items/${itemId}`),
   applyCoupon: (code: string) => send<Cart>("POST", "/store/cart/coupon", { code }),
@@ -272,6 +275,9 @@ export const adminApi = {
   updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
   updateShipping: (vendor: string, s: AdminVendorShippingInput) =>
     send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/shipping`, s),
+  /** Owners only. Hides the active products until they are repriced; hidden_products says how many. */
+  updateCurrency: (vendor: string, currency: Currency) =>
+    send<AdminVendorDetail & { hidden_products: number }>("PUT", `${vendorPath(vendor)}/currency`, { currency }),
   products: (vendor: string, params: AdminProductParams = {}) =>
     browserFetch<ListResponse<AdminProduct>>(`${vendorPath(vendor)}/products${query(params)}`),
   product: (vendor: string, id: string) => browserFetch<AdminProductForm>(productPath(vendor, id)),

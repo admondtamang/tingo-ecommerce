@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ShoppingBag, Truck } from "lucide-react";
 import type { ProductDetail } from "@/lib/types";
-import { cartApi } from "@/lib/api";
+import { ApiRequestError, cartApi } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useCart } from "./cart-provider";
 import { QuantityStepper } from "./quantity-stepper";
@@ -24,6 +24,7 @@ export function ProductPurchase({
   const router = useRouter();
   const { run, pending } = useCart();
   const [error, setError] = useState<string | null>(null);
+  const [otherCurrency, setOtherCurrency] = useState(false);
   const firstAvailable = product.variants.find((v) => v.in_stock);
   const [variantId, setVariantId] = useState(product.variants.length === 1 ? firstAvailable?.id : undefined);
   const [qty, setQty] = useState(1);
@@ -32,10 +33,17 @@ export function ProductPurchase({
   const variant = product.variants.find((v) => v.id === variantId);
   const soldOut = !firstAvailable;
 
-  async function add() {
+  async function add(replaceCart?: boolean) {
     setTouched(true);
     if (!variant) return;
-    const err = await run(() => cartApi.addItem(variant.id, qty));
+    const err = await run(async () => {
+      try {
+        return await cartApi.addItem(variant.id, qty, replaceCart);
+      } catch (err) {
+        setOtherCurrency(err instanceof ApiRequestError && err.code === "currency_mismatch");
+        throw err;
+      }
+    });
     setError(err);
     if (!err) router.push("/cart");
   }
@@ -58,9 +66,9 @@ export function ProductPurchase({
           )}
         </p>
         <p className="font-mono text-headline-md font-medium tabular-nums">
-          {money(product.price)}
+          {money(product.price, product.currency)}
           {product.compare_at_price && (
-            <s className="ml-2 text-title-md text-on-surface-variant font-normal">{money(product.compare_at_price)}</s>
+            <s className="ml-2 text-title-md text-on-surface-variant font-normal">{money(product.compare_at_price, product.currency)}</s>
           )}
         </p>
       </div>
@@ -104,11 +112,25 @@ export function ProductPurchase({
         )}
       </fieldset>
 
-      {error && <Notice>{error}</Notice>}
+      {error && (
+        <Notice>
+          {error}
+          {otherCurrency && (
+            <span className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className={cls.btnSecondary} onClick={() => add(true)} disabled={!variant || pending}>
+                Start a new cart
+              </button>
+              <Link href="/cart" className={cls.btnSecondary}>
+                Go to cart
+              </Link>
+            </span>
+          )}
+        </Notice>
+      )}
 
       <div className="flex gap-3">
         <QuantityStepper value={qty} max={variant?.stock ?? 1} onChange={setQty} disabled={!variant || pending} />
-        <button type="button" className={`${cls.btnPrimary} flex-1`} onClick={add} disabled={pending || soldOut}>
+        <button type="button" className={`${cls.btnPrimary} flex-1`} onClick={() => add()} disabled={pending || soldOut}>
           <ShoppingBag className="size-[18px]" aria-hidden="true" />
           {soldOut ? "Sold out" : pending ? "Adding…" : "Add to cart"}
         </button>

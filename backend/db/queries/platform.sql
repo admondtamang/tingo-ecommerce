@@ -74,7 +74,7 @@ SELECT * FROM vendors WHERE id = $1;
 
 -- name: ListVendorsForUser :many
 -- The vendor switcher: every vendor of every organization the user belongs to.
-SELECT v.id, v.name, v.slug, v.active, o.id AS org_id, o.name AS org_name, m.role
+SELECT v.id, v.name, v.slug, v.active, v.currency, o.id AS org_id, o.name AS org_name, m.role
 FROM org_memberships m
 JOIN organizations o ON o.id = m.org_id
 JOIN vendors v ON v.org_id = o.id
@@ -207,3 +207,19 @@ RETURNING *;
 
 -- name: LockVendor :one
 SELECT * FROM vendors WHERE id = $1 FOR UPDATE;
+
+-- name: ShareVendorCurrency :one
+-- A product save holds this lock: a currency switch waits for it, checkouts and other saves don't.
+SELECT currency FROM vendors WHERE id = $1 FOR SHARE;
+
+-- name: SwitchVendorCurrency :one
+-- The delivery fee was typed in the old currency, and UPS quotes are in USD.
+UPDATE vendors SET currency = $2, cod_fee_cents = 0, ups_enabled = false
+WHERE id = $1
+RETURNING *;
+
+-- name: HideVendorProducts :execrows
+-- After a currency switch: nothing sells at a price typed in the old currency. The price and its
+-- currency stay, so they still read right and are right again after switching back.
+UPDATE products SET status = 'draft', updated_at = now()
+WHERE vendor_id = $1 AND status = 'active';

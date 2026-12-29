@@ -3,10 +3,13 @@
  *
  * These types are the agreement between the Next.js app and the Go backend:
  * the backend must return exactly these shapes (snake_case JSON). All money
- * values are integer cents.
+ * values are integer minor units (cents, or paisa for NPR) of the currency next to them.
  */
 
 export type Cents = number;
+
+/** What a vendor sells in. Adding one also needs the Go side (plan O, decision 1). */
+export type Currency = "USD" | "NPR";
 
 export interface VendorRef {
   id: string;
@@ -57,6 +60,8 @@ export interface ProductSummary {
   image_url: string;
   price: Cents;
   compare_at_price: Cents | null;
+  /** The vendor's. */
+  currency: Currency;
   vendor: VendorRef;
   category_slugs: string[];
 }
@@ -96,6 +101,8 @@ export type CartErrorCode =
   | "coupon_expired"
   | "coupon_min_subtotal"
   | "coupon_exhausted"
+  /** The item is priced in another currency than the cart: left out of the totals, blocks checkout. */
+  | "currency_mismatch"
   /** Info: the chosen delivery option is no longer available, another one is used. */
   | "shipping_method_changed";
 
@@ -119,6 +126,7 @@ export interface CartItem {
   unit_price: Cents;
   quantity: number;
   line_total: Cents;
+  currency: Currency;
   /** Max quantity currently purchasable (stock). */
   max_quantity: number;
 }
@@ -128,7 +136,7 @@ export interface CartTotals {
   discount: Cents;
   shipping: Cents;
   total: Cents;
-  currency: "USD";
+  currency: Currency;
 }
 
 export interface AppliedCoupon {
@@ -274,6 +282,8 @@ export interface Order {
 export interface CheckoutRequest {
   /** The total the customer saw; if the server's differs, 409 total_changed with the fresh cart. */
   expected_total: Cents;
+  /** The currency it was shown in; checked together with the total. */
+  expected_currency: Currency;
 }
 
 export interface ApiError {
@@ -294,6 +304,8 @@ export interface AdminVendorRef {
   name: string;
   slug: string;
   active: boolean;
+  /** What the vendor sells in now. */
+  currency: Currency;
 }
 
 /** An organization the user works in, with its vendors (role is per organization). */
@@ -317,6 +329,8 @@ export interface AdminVendorDetail {
   /** Image paths or links, in order, for themes that show them. */
   photos: string[];
   active: boolean;
+  /** What the vendor sells in now. */
+  currency: Currency;
   org_id: string;
   org_name: string;
   role: AdminRole;
@@ -331,6 +345,8 @@ export interface AdminVendorShippingInput {
   cod_fee_cents: Cents;
   ups_enabled: boolean;
   ship_from: FullAddress | null;
+  /** The currency the fee was typed in; after a switch elsewhere the server answers 409 `currency_changed`. */
+  currency: Currency;
 }
 
 /** Super admin: the package used for products without weight or size (grams, millimetres). */
@@ -505,6 +521,7 @@ export interface AdminOrderRow {
   id: string;
   status: VendorOrderStatus;
   total_cents: Cents;
+  currency: Currency;
   created_at: string;
   updated_at: string;
   number: string;
@@ -554,6 +571,7 @@ export interface AdminOrderDetail {
   shipping_cents: Cents;
   total_cents: Cents;
   commission_cents: Cents;
+  currency: Currency;
   created_at: string;
   updated_at: string;
   items: AdminOrderLine[];
@@ -565,6 +583,8 @@ export interface AdminProduct {
   title: string;
   status: "draft" | "active" | "archived";
   price_cents: Cents;
+  /** What the price was typed in. The vendor may have switched since; then the product is not on the store. */
+  currency: Currency;
   image_url: string;
   updated_at: string;
   vendor_id: string;
@@ -587,6 +607,7 @@ export interface Account {
 export interface AccountOrder {
   number: string;
   total: Cents;
+  currency: Currency;
   item_count: number;
   /** Distinct statuses of the order's vendor packages. */
   statuses: VendorOrderStatus[];
@@ -668,6 +689,8 @@ export interface AdminProductForm extends ProductShipping {
   status: ProductStatus;
   price_cents: Cents;
   compare_at_cents: Cents | null;
+  /** What the prices were typed in; if it is not the vendor's currency, they have to be typed again. */
+  currency: Currency;
   category_ids: string[];
   variants: AdminVariantForm[];
   images: AdminProductImage[];
@@ -685,6 +708,8 @@ export interface AdminProductInput extends ProductShipping {
   status: ProductStatus;
   price_cents: Cents;
   compare_at_cents: Cents | null;
+  /** The vendor's currency, as the form labelled the price. If the vendor has switched since, 409 currency_changed. */
+  currency?: Currency;
   category_ids: string[];
   /** stock_was: the stock the form showed for an existing size; the difference is applied. */
   variants: { size: string; sku: string; stock: number; stock_was?: number; image_id?: string | null }[];
@@ -734,8 +759,9 @@ export interface AdminCoupon {
   id: string;
   code: string;
   kind: "percent" | "fixed";
-  /** percent: 1–100; fixed: cents. */
+  /** percent: 1–100; fixed: US cents. */
   value: number;
+  /** US cents. */
   min_subtotal_cents: Cents;
   max_uses: number | null;
   used_count: number;

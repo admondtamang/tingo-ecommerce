@@ -1,10 +1,14 @@
 import { countryName } from "./countries";
-import type { BillingAddress, Cents, FullAddress } from "./types";
+import type { BillingAddress, Cents, Currency, FullAddress } from "./types";
 
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const formats: Record<Currency, Intl.NumberFormat> = {
+  USD: new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }),
+  // "Rs 1,200", and "Rs 1,200.50" only when there are paisa.
+  NPR: new Intl.NumberFormat("en-US", { style: "currency", currency: "NPR", currencyDisplay: "narrowSymbol", trailingZeroDisplay: "stripIfInteger" }),
+};
 
-export function money(cents: Cents): string {
-  return usd.format(cents / 100);
+export function money(cents: Cents, currency: Currency): string {
+  return formats[currency].format(cents / 100);
 }
 
 /** Remote (https) images skip the Next.js optimizer: it only serves allow-listed hosts. */

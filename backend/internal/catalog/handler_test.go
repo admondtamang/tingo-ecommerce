@@ -49,7 +49,7 @@ func TestCatalog(t *testing.T) {
 		if len(raw) != 10 {
 			t.Fatalf("want 10 products, got %d", len(raw))
 		}
-		for _, k := range []string{"id", "slug", "title", "summary", "color", "image_url", "price", "compare_at_price", "vendor", "category_slugs"} {
+		for _, k := range []string{"id", "slug", "title", "summary", "color", "image_url", "price", "currency", "compare_at_price", "vendor", "category_slugs"} {
 			if _, ok := raw[0][k]; !ok {
 				t.Fatalf("product JSON missing %q: %v", k, raw[0])
 			}
@@ -57,7 +57,7 @@ func TestCatalog(t *testing.T) {
 
 		var ps []catalog.ProductSummary
 		get(t, e, "/store/products", http.StatusOK, &ps)
-		if ps[0].Slug != "white-tee" || ps[0].Price != 800 || ps[0].Vendor.Name != "Yangla Clothing" {
+		if ps[0].Slug != "white-tee" || ps[0].Price != 120000 || ps[0].Currency != "NPR" || ps[0].Vendor.Name != "Yangla Clothing" {
 			t.Fatalf("first product: %+v", ps[0])
 		}
 		if !slices.Equal(ps[0].CategorySlugs, []string{"tops"}) {
@@ -92,7 +92,7 @@ func TestCatalog(t *testing.T) {
 	t.Run("detail", func(t *testing.T) {
 		var p catalog.ProductDetail
 		get(t, e, "/store/products/heavyweight-boxy-tee", http.StatusOK, &p)
-		if p.Title != "Heavyweight Boxy Tee" || p.Price != 3800 || p.Description == "" || !p.CODEligible {
+		if p.Title != "Heavyweight Boxy Tee" || p.Price != 3800 || p.Currency != "USD" || p.Description == "" || !p.CODEligible {
 			t.Fatalf("detail: %+v", p)
 		}
 		if len(p.Categories) != 1 || p.Categories[0].Slug != "tops" || p.Categories[0].Name != "Tops" {

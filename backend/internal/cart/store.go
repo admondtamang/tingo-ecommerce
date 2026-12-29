@@ -73,7 +73,7 @@ func Load(ctx context.Context, q *db.Queries, c db.Cart, now time.Time, r Rates)
 	}
 	std := shipping.Package{WeightG: int64(st.StandardWeightG), LengthMM: int64(st.StandardLengthMm),
 		WidthMM: int64(st.StandardWidthMm), HeightMM: int64(st.StandardHeightMm)}
-	ups, stale, err := quote(ctx, q, c, lines, customer, std, r, now)
+	ups, stale, err := quote(ctx, q, c, inCartCurrency(lines), customer, std, r, now)
 	if err != nil {
 		return Cart{}, nil, err
 	}

@@ -105,7 +105,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
         id: "total",
         header: "COD total",
         enableSorting: true,
-        cell: (c) => <span className="font-mono text-mono-md tabular-nums">{money(c.getValue())}</span>,
+        cell: (c) => <span className="font-mono text-mono-md tabular-nums">{money(c.getValue(), c.row.original.currency)}</span>,
         meta: { align: "right", descFirst: true },
       }),
     ],
@@ -192,7 +192,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
                     {o.vendor_name} · {o.item_count} {o.item_count === 1 ? "item" : "items"}
                   </span>
                 </span>
-                <span className="font-mono text-mono-md tabular-nums">{money(o.total_cents)}</span>
+                <span className="font-mono text-mono-md tabular-nums">{money(o.total_cents, o.currency)}</span>
               </span>
             </Link>
           )}

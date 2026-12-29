@@ -180,6 +180,59 @@ func TestAddUnavailableVariant(t *testing.T) {
 	}
 }
 
+// A cart holds one currency: another one is refused until the shopper starts a new cart.
+func TestAddOtherCurrency(t *testing.T) {
+	type replaceReq struct {
+		addReq
+		Replace bool `json:"replace_cart"`
+	}
+	d := testutil.NewDeps(t)
+	c := &client{t: t, e: server.New(d)}
+	hoodie, tee := c.variant("everyday-pullover-hoodie", "M"), c.variant("white-tee", "M")
+	c.cart(http.MethodPost, "/store/cart/items", addReq{hoodie, 2}) // 14800
+	c.cart(http.MethodPost, "/store/cart/coupon", map[string]string{"code": "WINTER20"})
+	c.cart(http.MethodPatch, "/store/cart/customer", map[string]any{"email": "ada@example.com"})
+
+	e := c.fail(http.MethodPost, "/store/cart/items", addReq{tee, 1}, http.StatusConflict, cart.ErrCurrencyMismatch)
+	if e.Message != "Your cart is in USD. Finish that order first, or start a new cart in NPR." {
+		t.Fatalf("message: %q", e.Message)
+	}
+	if e.Cart == nil || len(e.Cart.Items) != 1 || e.Cart.Totals.Subtotal != 14800 {
+		t.Fatalf("409 must carry the current cart: %+v", e.Cart)
+	}
+	// An item that can't be bought does not empty the cart.
+	c.fail(http.MethodPost, "/store/cart/items", replaceReq{addReq{c.variant("white-tee", "S"), 1}, true}, http.StatusConflict, cart.ErrUnavailable)
+	if got := c.cart(http.MethodGet, "/store/cart", nil); len(got.Items) != 1 || got.ItemCount != 2 {
+		t.Fatalf("cart after a refused replace: %+v", got)
+	}
+
+	got := c.cart(http.MethodPost, "/store/cart/items", replaceReq{addReq{tee, 2}, true})
+	want := cart.Totals{Subtotal: 240000, Total: 240000, Currency: "NPR"}
+	if len(got.Items) != 1 || got.Totals != want || got.Customer.Email != "ada@example.com" {
+		t.Fatalf("new cart: %+v", got)
+	}
+	if got.Coupon != nil || len(got.Errors) != 1 || got.Errors[0].Message != "WINTER20 only works on orders in USD." {
+		t.Fatalf("the kept coupon must say why it does not apply: %+v", got.Errors)
+	}
+	c.fail(http.MethodPost, "/store/cart/coupon", map[string]string{"code": "WINTER20"}, http.StatusUnprocessableEntity, cart.ErrCouponInvalid)
+	if got = c.cart(http.MethodPost, "/store/cart/coupon", map[string]string{"code": "WELCOME10"}); got.Totals.Discount != 24000 {
+		t.Fatalf("percent coupon: %+v", got.Totals)
+	}
+	// Replacing starts from zero; an empty cart takes either currency.
+	if got = c.cart(http.MethodPost, "/store/cart/items", replaceReq{addReq{tee, 1}, true}); got.ItemCount != 1 {
+		t.Fatalf("replaced with the same item: %+v", got)
+	}
+	c.cart(http.MethodDelete, "/store/cart/items/"+got.Items[0].ID.String(), nil)
+	if got = c.cart(http.MethodPost, "/store/cart/items", addReq{hoodie, 1}); got.Totals.Currency != "USD" || got.Totals.Subtotal != 7400 {
+		t.Fatalf("empty cart: %+v", got.Totals)
+	}
+	// A price typed in another currency than the vendor's can't be bought.
+	if _, err := d.Pool.Exec(t.Context(), "UPDATE products SET currency = 'NPR' WHERE slug = 'washed-twill-cap'"); err != nil {
+		t.Fatal(err)
+	}
+	c.fail(http.MethodPost, "/store/cart/items", addReq{c.variant("washed-twill-cap", "One size"), 1}, http.StatusConflict, cart.ErrUnavailable)
+}
+
 func TestAddItemValidation(t *testing.T) {
 	c := newClient(t)
 	capID := c.variant("washed-twill-cap", "One size")

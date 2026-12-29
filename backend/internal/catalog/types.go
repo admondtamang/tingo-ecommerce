@@ -52,6 +52,7 @@ type ProductSummary struct {
 	Color          string    `json:"color"`
 	ImageURL       string    `json:"image_url"`
 	Price          int64     `json:"price"`
+	Currency       string    `json:"currency"`
 	CompareAtPrice *int64    `json:"compare_at_price"`
 	Vendor         VendorRef `json:"vendor"`
 	CategorySlugs  []string  `json:"category_slugs"`

@@ -63,8 +63,9 @@ func Register(g *echo.Group, d app.Deps, ups shipping.Rater) {
 // ── Requests ───────────────────────────────────────────────────────
 
 type addItemRequest struct {
-	VariantID uuid.UUID `json:"variant_id"`
-	Quantity  int       `json:"quantity"`
+	VariantID   uuid.UUID `json:"variant_id"`
+	Quantity    int       `json:"quantity"`
+	ReplaceCart bool      `json:"replace_cart"` // empty the cart first (it was in another currency)
 }
 
 type updateItemRequest struct {
@@ -145,18 +146,31 @@ func (h *handler) addItem(c echo.Context) error {
 		}
 
 		qty := req.Quantity
-		existing, err := tc.q.GetCartItemByVariant(ctx, db.GetCartItemByVariantParams{CartID: tc.cart.ID, VariantID: v.ID})
-		switch {
-		case err == nil:
-			qty += int(existing.Quantity)
-		case !errors.Is(err, pgx.ErrNoRows):
-			return fmt.Errorf("get cart item: %w", err)
+		if !req.ReplaceCart {
+			lines, err := tc.q.ListCartLines(ctx, tc.cart.ID)
+			if err != nil {
+				return fmt.Errorf("list cart lines: %w", err)
+			}
+			if len(lines) > 0 && lines[0].PriceCurrency != v.Currency {
+				return tc.conflict(ctx, ErrCurrencyMismatch, fmt.Sprintf(
+					"Your cart is in %s. Finish that order first, or start a new cart in %s.", lines[0].PriceCurrency, v.Currency))
+			}
+			for _, l := range lines {
+				if l.VariantID == v.ID {
+					qty += int(l.Quantity)
+				}
+			}
 		}
 		if qty > int(v.Stock) {
 			return tc.conflict(ctx, ErrInsufficientStock, stockMessage(v))
 		}
 		if qty > maxLineQuantity {
 			return httpx.Validation(map[string]string{"quantity": fmt.Sprintf("You can add at most %d of an item.", maxLineQuantity)})
+		}
+		if req.ReplaceCart {
+			if err := tc.q.ClearCartItems(ctx, tc.cart.ID); err != nil {
+				return fmt.Errorf("clear cart: %w", err)
+			}
 		}
 		if _, err := tc.q.UpsertCartItem(ctx, db.UpsertCartItemParams{
 			CartID: tc.cart.ID, VariantID: v.ID, Quantity: int32(qty),
@@ -246,7 +260,7 @@ func (h *handler) applyCoupon(c echo.Context) error {
 		if err != nil {
 			return err
 		}
-		if p := CheckCoupon(cp, current.Totals.Subtotal, tc.now); p != nil {
+		if p := CheckCoupon(cp, current.Totals.Subtotal, current.Totals.Currency, tc.now); p != nil {
 			return tc.couponError(ctx, p.Code, p.Message)
 		}
 		if err := tc.q.SetCartCoupon(ctx, db.SetCartCouponParams{
@@ -429,7 +443,7 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 // ── Helpers ────────────────────────────────────────────────────────
 
 func purchasable(v db.GetVariantForCartRow) bool {
-	return v.ProductStatus == "active" && v.VendorActive && v.Stock > 0
+	return v.ProductStatus == "active" && v.VendorActive && v.Stock > 0 && v.PriceCurrency == v.Currency
 }
 
 func stockMessage(v db.GetVariantForCartRow) string {

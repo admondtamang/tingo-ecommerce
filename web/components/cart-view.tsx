@@ -69,7 +69,7 @@ export function CartView() {
                         {multiVendor && <> · {item.vendor.name}</>}
                       </p>
                     </div>
-                    <span className={`${cls.price} shrink-0`}>{money(item.line_total)}</span>
+                    <span className={`${cls.price} shrink-0`}>{money(item.line_total, item.currency)}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <QuantityStepper

@@ -514,8 +514,8 @@ function couponInput(d: CouponDraft): { input?: AdminCouponInput; errors: FieldE
 }
 
 function describeCoupon(c: AdminCoupon): string {
-  const off = c.kind === "percent" ? `${c.value}% off` : `${money(c.value)} off`;
-  return c.min_subtotal_cents ? `${off} orders over ${money(c.min_subtotal_cents)}` : off;
+  const off = c.kind === "percent" ? `${c.value}% off` : `${money(c.value, "USD")} off`;
+  return c.min_subtotal_cents ? `${off} orders over ${money(c.min_subtotal_cents, "USD")}` : off;
 }
 
 const couponCol = createColumnHelper<AdminCoupon>();
@@ -646,8 +646,25 @@ export function CouponsView() {
                   <option value="percent">Percent off</option>
                   <option value="fixed">Amount off (USD)</option>
                 </SelectField>
-                <TextField id="c-value" label={editing.d.kind === "percent" ? "Percent" : "Amount"} inputMode="decimal" value={editing.d.value} onChange={set("value")} error={save.errors.value} />
-                <TextField id="c-min" label="Minimum subtotal" optional inputMode="decimal" value={editing.d.min} onChange={set("min")} error={save.errors.min_subtotal_cents} />
+                <TextField
+                  id="c-value"
+                  label={editing.d.kind === "percent" ? "Percent" : "Amount (USD)"}
+                  inputMode="decimal"
+                  value={editing.d.value}
+                  onChange={set("value")}
+                  error={save.errors.value}
+                  hint={editing.d.kind === "fixed" ? "Not accepted on carts in rupees." : undefined}
+                />
+                <TextField
+                  id="c-min"
+                  label="Minimum subtotal (USD)"
+                  optional
+                  inputMode="decimal"
+                  value={editing.d.min}
+                  onChange={set("min")}
+                  error={save.errors.min_subtotal_cents}
+                  hint="A coupon with a minimum is not accepted on carts in rupees."
+                />
                 <TextField
                   id="c-max"
                   label="Maximum uses"

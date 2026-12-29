@@ -17,7 +17,8 @@
   generated code in `backend/internal/db` (never edit by hand; run `sqlc generate`).
 
 ## Rules
-- Money is integer cents (`bigint` / `number`). Never floats.
+- Money is integer minor units (`bigint` / `number`) of the vendor's or the order's currency (USD cents, NPR paisa). Never
+  floats, never added up across currencies; format with `cart.Money(cents, currency)` / `money(cents, currency)`.
 - The server is the single source of truth for the cart: every cart endpoint returns the full recalculated cart.
   Only the cart calculator computes totals.
 - Stock and coupon usage change only through conditional UPDATEs inside the checkout transaction

@@ -44,6 +44,15 @@ func (q *Queries) BumpCartVersion(ctx context.Context, id uuid.UUID) (int32, err
 	return version, err
 }
 
+const clearCartItems = `-- name: ClearCartItems :exec
+DELETE FROM cart_items WHERE cart_id = $1
+`
+
+func (q *Queries) ClearCartItems(ctx context.Context, cartID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearCartItems, cartID)
+	return err
+}
+
 const createGuestCart = `-- name: CreateGuestCart :one
 INSERT INTO carts (token_hash) VALUES ($1) RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates
 `
@@ -201,28 +210,6 @@ func (q *Queries) GetCartItem(ctx context.Context, arg GetCartItemParams) (CartI
 	return i, err
 }
 
-const getCartItemByVariant = `-- name: GetCartItemByVariant :one
-SELECT id, cart_id, variant_id, quantity, created_at FROM cart_items WHERE cart_id = $1 AND variant_id = $2
-`
-
-type GetCartItemByVariantParams struct {
-	CartID    uuid.UUID `json:"cart_id"`
-	VariantID uuid.UUID `json:"variant_id"`
-}
-
-func (q *Queries) GetCartItemByVariant(ctx context.Context, arg GetCartItemByVariantParams) (CartItem, error) {
-	row := q.db.QueryRow(ctx, getCartItemByVariant, arg.CartID, arg.VariantID)
-	var i CartItem
-	err := row.Scan(
-		&i.ID,
-		&i.CartID,
-		&i.VariantID,
-		&i.Quantity,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const getPurchasableVariant = `-- name: GetPurchasableVariant :one
 SELECT pv.id, pv.stock, p.status AS product_status, v.active AS vendor_active
 FROM product_variants pv
@@ -256,7 +243,8 @@ SELECT ci.id AS item_id, ci.quantity, ci.created_at,
        p.id AS product_id, p.slug, p.title, p.color, p.image_url, p.price_cents, p.status AS product_status,
        p.cod_eligible, p.weight_g, p.length_mm, p.width_mm, p.height_mm, p.free_shipping,
        v.id AS vendor_id, v.name AS vendor_name, v.cod_enabled AS vendor_cod_enabled, v.active AS vendor_active,
-       v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id
+       v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id,
+       v.currency, p.currency AS price_currency
 FROM cart_items ci
 JOIN product_variants pv ON pv.id = ci.variant_id
 JOIN products p ON p.id = pv.product_id
@@ -294,6 +282,8 @@ type ListCartLinesRow struct {
 	CodFeeCents       int64         `json:"cod_fee_cents"`
 	VendorUpsEnabled  bool          `json:"vendor_ups_enabled"`
 	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
+	Currency          string        `json:"currency"`
+	PriceCurrency     string        `json:"price_currency"`
 }
 
 // Everything the calculator needs, read fresh on every request.
@@ -335,6 +325,8 @@ func (q *Queries) ListCartLines(ctx context.Context, cartID uuid.UUID) ([]ListCa
 			&i.CodFeeCents,
 			&i.VendorUpsEnabled,
 			&i.ShipFromAddressID,
+			&i.Currency,
+			&i.PriceCurrency,
 		); err != nil {
 			return nil, err
 		}

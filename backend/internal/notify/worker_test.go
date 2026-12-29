@@ -152,9 +152,9 @@ func TestProcessBatchSendsBothEmails(t *testing.T) {
 	if cust.Subject != "Your TINGO order "+o.Number+" is confirmed" {
 		t.Errorf("customer subject %q", cust.Subject)
 	}
-	pay := "Pay " + cart.Money(o.Totals.Total) + " in cash on delivery"
+	pay := "Pay " + cart.Money(o.Totals.Total, o.Totals.Currency) + " in cash on delivery"
 	for _, want := range []string{"Shipping (Cash on delivery): Free", "Portland, OR 97201", pay, "Everyday Pullover Hoodie", "Heavyweight Boxy Tee", "KnitLab Studio", "Base Loom Co.",
-		cart.Money(o.Totals.Discount), "12 Analytical St"} {
+		cart.Money(o.Totals.Discount, o.Totals.Currency), "12 Analytical St"} {
 		if !strings.Contains(cust.Text, want) {
 			t.Errorf("customer text missing %q", want)
 		}
@@ -179,7 +179,7 @@ func TestProcessBatchSendsBothEmails(t *testing.T) {
 			knitTotal = vo.Total
 		}
 	}
-	for _, want := range []string{cart.Money(knitTotal), "ada@example.com", "+1 503 555 0100", "Ring twice"} {
+	for _, want := range []string{cart.Money(knitTotal, o.Totals.Currency), "ada@example.com", "+1 503 555 0100", "Ring twice"} {
 		if !strings.Contains(vendor.Text, want) {
 			t.Errorf("vendor text missing %q", want)
 		}
@@ -196,6 +196,29 @@ func TestProcessBatchSendsBothEmails(t *testing.T) {
 	// Nothing left to do.
 	if n, err := NewProcessor(d, m).ProcessBatch(context.Background()); n != 0 || err != nil {
 		t.Errorf("second batch %d %v", n, err)
+	}
+}
+
+// Both emails show the order's currency, also after the vendor switched to another.
+func TestEmailsInNPR(t *testing.T) {
+	d := testutil.NewDeps(t)
+	placeOrder(t, d, request(), "WELCOME10", [2]string{"white-tee", "M"})
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE vendors SET currency = 'USD' WHERE slug = 'yangla-clothing'`); err != nil {
+		t.Fatal(err)
+	}
+	m := &fakeMailer{}
+	if n, err := NewProcessor(d, m).ProcessBatch(context.Background()); err != nil || n != 2 || len(m.sent) != 2 {
+		t.Fatalf("processed %d, sent %d, err %v", n, len(m.sent), err)
+	}
+	for _, msg := range m.sent {
+		for _, want := range []string{"Rs 1,200", "Rs 120", "Rs 1,080"} { // price, discount, total
+			if !strings.Contains(msg.Text, want) || !strings.Contains(msg.HTML, want) {
+				t.Errorf("%s: missing %q in %s", msg.To, want, msg.Text)
+			}
+		}
+		if strings.Contains(msg.Text, "$") {
+			t.Errorf("%s: dollars in an NPR order: %s", msg.To, msg.Text)
+		}
 	}
 }
 

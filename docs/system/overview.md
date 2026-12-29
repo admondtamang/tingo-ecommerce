@@ -67,9 +67,10 @@ flowchart TD
 See [web.md](web.md). `web/lib/types.ts` is the API contract; `web/lib/api.ts` is the only module that calls the API.
 
 ## Cross-cutting rules
-- Money is integer cents everywhere (`bigint` / `number`), currency USD.
+- Money is integer minor units everywhere (`bigint` / `number`): cents for USD, paisa for NPR. Each vendor sells in one currency,
+  a cart holds one, and an order keeps the one it was placed in. There are no exchange rates.
 - The server owns the cart; every cart call returns the full recalculated cart.
 - Stock and coupon use change only through conditional UPDATEs in the checkout transaction (and restock on cancel).
 - Emails only through the `outbox` table, written in the same transaction as the change that causes them.
 
-Verified against: `i-shipping` @ I6; Vercel part against the live deploy of 2026-12-28 (plan L)
+Verified against: `o-vendor-currency` @ O3; Vercel part against the live deploy of 2026-12-28 (plan L)

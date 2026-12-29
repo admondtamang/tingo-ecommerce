@@ -106,9 +106,10 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	}
 	// 3b. The total moved since the customer looked (prices, or a delivery
 	//     fallback they were not shown): show them the new cart instead of charging it.
-	if view.Totals.Total != *req.ExpectedTotal {
+	if view.Totals.Total != *req.ExpectedTotal ||
+		(req.ExpectedCurrency != nil && *req.ExpectedCurrency != view.Totals.Currency) {
 		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: ErrTotalChanged,
-			Message: fmt.Sprintf("Your total is now %s. Please review it and place the order again.", cart.Money(view.Totals.Total)),
+			Message: fmt.Sprintf("Your total is now %s. Please review it and place the order again.", cart.Money(view.Totals.Total, view.Totals.Currency)),
 			Cart:    view}
 	}
 
@@ -174,6 +175,7 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		DiscountCents:   view.Totals.Discount,
 		ShippingCents:   view.Totals.Shipping,
 		TotalCents:      view.Totals.Total,
+		Currency:        view.Totals.Currency,
 	})
 	if err != nil {
 		return Order{}, fmt.Errorf("insert order: %w", err)
@@ -315,7 +317,7 @@ func shippingDetail(view cart.Cart) map[string]any {
 func blockingMessage(view cart.Cart) string {
 	for _, p := range view.Errors {
 		switch p.Code {
-		case cart.ErrInsufficientStock, cart.ErrUnavailable, cart.ErrCODUnavailable:
+		case cart.ErrInsufficientStock, cart.ErrUnavailable, cart.ErrCODUnavailable, cart.ErrCurrencyMismatch:
 			if n := countBlocking(view); n > 1 {
 				return fmt.Sprintf("%s Please review the %d items flagged in your cart.", p.Message, n)
 			}
@@ -329,7 +331,7 @@ func countBlocking(view cart.Cart) int {
 	n := 0
 	for _, p := range view.Errors {
 		switch p.Code {
-		case cart.ErrInsufficientStock, cart.ErrUnavailable, cart.ErrCODUnavailable:
+		case cart.ErrInsufficientStock, cart.ErrUnavailable, cart.ErrCODUnavailable, cart.ErrCurrencyMismatch:
 			n++
 		}
 	}

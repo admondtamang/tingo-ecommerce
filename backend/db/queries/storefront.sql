@@ -8,7 +8,8 @@ ORDER BY pc.product_id, c.position, c.name;
 
 -- name: GetVariantForCart :one
 -- A variant with what the cart needs to accept it and to explain a refusal.
-SELECT pv.id, pv.size, pv.stock, p.title, p.status AS product_status, v.active AS vendor_active
+SELECT pv.id, pv.size, pv.stock, p.title, p.status AS product_status, v.active AS vendor_active,
+       v.currency, p.currency AS price_currency
 FROM product_variants pv
 JOIN products p ON p.id = pv.product_id
 JOIN vendors v ON v.id = p.vendor_id

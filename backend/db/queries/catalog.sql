@@ -4,7 +4,7 @@
 -- Active products of active vendors; a category filter also matches its
 -- children. Optionally one vendor's (vendor page).
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,
-       v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug
+       v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug, v.currency
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.status = 'active' AND v.active
@@ -19,7 +19,7 @@ WHERE p.status = 'active' AND v.active
 ORDER BY p.created_at, p.title;
 
 -- name: GetStoreProductBySlug :one
-SELECT p.*, v.name AS vendor_name, v.slug AS vendor_slug
+SELECT p.*, v.name AS vendor_name, v.slug AS vendor_slug, v.currency AS vendor_currency
 FROM products p
 JOIN vendors v ON v.id = p.vendor_id
 WHERE p.slug = $1 AND p.status = 'active' AND v.active;
@@ -60,7 +60,7 @@ ORDER BY c.position, c.name;
 -- name: ListAdminProducts :many
 -- One vendor's products, paged; sort is validated by httpx.ParseList.
 SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
-       v.id AS vendor_id, v.name AS vendor_name, st.total_stock,
+       v.id AS vendor_id, v.name AS vendor_name, p.currency, st.total_stock,
        COALESCE((SELECT array_agg(c.name ORDER BY c.position)
                  FROM product_categories pc JOIN categories c ON c.id = pc.category_id
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
@@ -79,6 +79,7 @@ ORDER BY
   CASE WHEN @sort::text = '-updated_at' THEN p.updated_at END DESC,
   CASE WHEN @sort::text = 'title'       THEN p.title END ASC,
   CASE WHEN @sort::text = '-title'      THEN p.title END DESC,
+  CASE WHEN @sort::text IN ('price', '-price') THEN p.currency END,
   CASE WHEN @sort::text = 'price'       THEN p.price_cents END ASC,
   CASE WHEN @sort::text = '-price'      THEN p.price_cents END DESC,
   CASE WHEN @sort::text = 'stock'       THEN st.total_stock END ASC,
@@ -100,10 +101,10 @@ SELECT * FROM products WHERE id = @id AND vendor_id = @vendor_id;
 
 -- name: CreateProduct :one
 INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status,
-                      cod_eligible, price_cents, compare_at_cents, attributes,
+                      cod_eligible, currency, price_cents, compare_at_cents, attributes,
                       weight_g, length_mm, width_mm, height_mm, weight_unit, dim_unit, free_shipping)
 VALUES (@vendor_id, @title, @slug, @summary, @description, @color, @image_url, @status,
-        @cod_eligible, @price_cents, @compare_at_cents, @attributes,
+        @cod_eligible, @currency, @price_cents, @compare_at_cents, @attributes,
         @weight_g, @length_mm, @width_mm, @height_mm, @weight_unit, @dim_unit, @free_shipping)
 RETURNING *;
 
@@ -111,7 +112,8 @@ RETURNING *;
 -- Optimistic: 0 rows when someone saved the product since @expected_updated_at was read.
 UPDATE products SET
     title = @title, summary = @summary, description = @description, color = @color,
-    image_url = @image_url, status = @status, price_cents = @price_cents, compare_at_cents = @compare_at_cents,
+    image_url = @image_url, status = @status,
+    currency = @currency, price_cents = @price_cents, compare_at_cents = @compare_at_cents,
     weight_g = @weight_g, length_mm = @length_mm, width_mm = @width_mm, height_mm = @height_mm,
     weight_unit = @weight_unit, dim_unit = @dim_unit, free_shipping = @free_shipping,
     updated_at = now()
@@ -159,7 +161,7 @@ DELETE FROM product_variants WHERE product_id = @product_id AND NOT (size = ANY(
 
 -- name: ListPlatformProducts :many
 SELECT p.id, p.slug, p.title, p.status, p.price_cents, p.image_url, p.updated_at,
-       v.id AS vendor_id, v.name AS vendor_name, st.total_stock,
+       v.id AS vendor_id, v.name AS vendor_name, p.currency, st.total_stock,
        COALESCE((SELECT array_agg(c.name ORDER BY c.position)
                  FROM product_categories pc JOIN categories c ON c.id = pc.category_id
                  WHERE pc.product_id = p.id), '{}')::text[] AS category_names
@@ -178,6 +180,7 @@ ORDER BY
   CASE WHEN @sort::text = '-updated_at' THEN p.updated_at END DESC,
   CASE WHEN @sort::text = 'title'       THEN p.title END ASC,
   CASE WHEN @sort::text = '-title'      THEN p.title END DESC,
+  CASE WHEN @sort::text IN ('price', '-price') THEN p.currency END,
   CASE WHEN @sort::text = 'price'       THEN p.price_cents END ASC,
   CASE WHEN @sort::text = '-price'      THEN p.price_cents END DESC,
   CASE WHEN @sort::text = 'stock'       THEN st.total_stock END ASC,

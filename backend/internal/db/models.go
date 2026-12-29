@@ -111,6 +111,7 @@ type Order struct {
 	CreatedAt       time.Time       `json:"created_at"`
 	BillingAddress  json.RawMessage `json:"billing_address"`
 	ShippingMethod  string          `json:"shipping_method"`
+	Currency        string          `json:"currency"`
 }
 
 type OrderItem struct {
@@ -187,6 +188,7 @@ type Product struct {
 	WeightUnit     string          `json:"weight_unit"`
 	DimUnit        string          `json:"dim_unit"`
 	FreeShipping   bool            `json:"free_shipping"`
+	Currency       string          `json:"currency"`
 }
 
 type ProductCategory struct {
@@ -262,6 +264,7 @@ type Vendor struct {
 	UpsEnabled        bool          `json:"ups_enabled"`
 	Theme             string        `json:"theme"`
 	Photos            []string      `json:"photos"`
+	Currency          string        `json:"currency"`
 }
 
 type VendorOrder struct {
