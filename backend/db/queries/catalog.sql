@@ -2,7 +2,7 @@
 
 -- name: ListStoreProducts :many
 -- Active products of active vendors; a category filter also matches its
--- children. Optionally one vendor's (vendor page).
+-- children. Optionally one vendor's (vendor page), and one page of them (/v1; no limit: all).
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,
        v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug, v.currency
 FROM products p
@@ -16,7 +16,23 @@ WHERE p.status = 'active' AND v.active
         LEFT JOIN categories parent ON parent.id = c.parent_id
         WHERE pc.product_id = p.id
           AND (c.slug = sqlc.narg(category_slug) OR parent.slug = sqlc.narg(category_slug))))
-ORDER BY p.created_at, p.title;
+ORDER BY CASE WHEN @newest::bool THEN p.created_at END DESC, p.created_at, p.title, p.id
+LIMIT sqlc.narg(lim)::int OFFSET @off::int;
+
+-- name: CountStoreProducts :one
+-- Same filters as ListStoreProducts.
+SELECT count(*)
+FROM products p
+JOIN vendors v ON v.id = p.vendor_id
+WHERE p.status = 'active' AND v.active
+  AND (sqlc.narg(vendor_slug)::text IS NULL OR v.slug = sqlc.narg(vendor_slug))
+  AND (sqlc.narg(category_slug)::text IS NULL OR EXISTS (
+        SELECT 1
+        FROM product_categories pc
+        JOIN categories c ON c.id = pc.category_id
+        LEFT JOIN categories parent ON parent.id = c.parent_id
+        WHERE pc.product_id = p.id
+          AND (c.slug = sqlc.narg(category_slug) OR parent.slug = sqlc.narg(category_slug))));
 
 -- name: GetStoreProductBySlug :one
 SELECT p.*, v.name AS vendor_name, v.slug AS vendor_slug, v.currency AS vendor_currency

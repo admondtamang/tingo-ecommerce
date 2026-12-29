@@ -88,6 +88,11 @@ vendor switched to another: `$74.00`, `Rs 1,200` (`cart.Money`).
 no longer the one in the payload, the email is dropped (`status = dead`, `last_error = superseded`), so a late retry never tells
 the shopper something that is no longer true.
 
+**Orders from other websites (`/v1`).** Two switches per website (Admin → Platform → Developer settings): the customer's emails
+(`order_confirmation`, `package_status`) and the vendors' (`vendor_new_order`). They are read when an email would be written to the outbox, so a
+change counts from then on, and nothing already queued is stopped. The link goes to the website's own order page
+(`api_clients.order_url`), or is left out when it has none: TINGO can't open the order without its key (`orderLink` in the worker).
+
 ## Order history
 What the vendor's order page shows under **History**, newest first (`timeline` in `GET …/orders/:id`,
 `backend/internal/admin/order_history.go`):
@@ -119,4 +124,4 @@ other packages (404 / 403).
 | Outbox processor | 1 s | Sends emails as above |
 | Janitor | 1 h | Deletes guest carts idle 30 days, expired sessions, old password links |
 
-Verified against: branch `r-order-history`, 2026-12-29 (plan R: order history, primary order)
+Verified against: branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `r-order-history` (plan R), same day

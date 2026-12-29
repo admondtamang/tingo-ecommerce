@@ -861,6 +861,24 @@ export interface AdminCoupon {
 
 export type AdminCouponInput = Omit<AdminCoupon, "id" | "used_count" | "created_at">;
 
+/** Another website that sells through /v1. */
+export interface AdminApiClient {
+  id: string;
+  name: string;
+  /** Public: it names the website, it is no password. */
+  key: string;
+  /** Where browsers may call from. Empty: only a server calls. */
+  origins: string[];
+  /** The website's own order page, with {number} in it; "" = no link in the email. */
+  order_url: string;
+  email_customer: boolean;
+  email_vendor: boolean;
+  active: boolean;
+  created_at: string;
+}
+
+export type AdminApiClientInput = Omit<AdminApiClient, "id" | "key" | "created_at">;
+
 export interface AdminCategoryInput {
   name: string;
   slug?: string;

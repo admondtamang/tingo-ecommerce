@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/apiclient"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
@@ -40,12 +41,19 @@ type handler struct {
 // Register mounts the cart routes under /store.
 func Register(g *echo.Group, d app.Deps, carriers *shipping.Carriers) {
 	h := &handler{pool: d.Pool, q: d.Q, carriers: carriers, now: time.Now}
-	// Address and delivery changes can call UPS: cap them per IP so a script can't burn the UPS quota.
+	// Address and delivery changes can call UPS: cap them per IP so a script can't burn the UPS quota
+	// (on /v1 per cart: there only the website's request limit holds a script back).
 	limit := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
 		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
 			Rate: rate.Every(time.Second), Burst: 30, ExpiresIn: 10 * time.Minute,
 		}),
-		IdentifierExtractor: func(c echo.Context) (string, error) { return c.RealIP(), nil },
+		IdentifierExtractor: func(c echo.Context) (string, error) {
+			// Another website's server sends every shopper's requests from one IP.
+			if t := c.Request().Header.Get(TokenHeader); t != "" && apiclient.Is(c) {
+				return string(HashToken(t)), nil // kept in memory, and the header can be anything of any length
+			}
+			return c.RealIP(), nil
+		},
 		DenyHandler: func(c echo.Context, _ string, _ error) error {
 			return httpx.New(http.StatusTooManyRequests, "rate_limited", "Too many changes. Please wait a moment.")
 		},
@@ -57,6 +65,7 @@ func Register(g *echo.Group, d app.Deps, carriers *shipping.Carriers) {
 	g.POST("/cart/coupon", h.applyCoupon)
 	g.DELETE("/cart/coupon", h.removeCoupon)
 	g.PATCH("/cart/customer", h.updateCustomer, limit)
+	g.GET("/cart/shipping", h.getShipping)
 	g.PUT("/cart/shipping", h.setShipping, limit)
 }
 
@@ -99,23 +108,44 @@ type shippingRequest struct {
 // ── Handlers ───────────────────────────────────────────────────────
 
 func (h *handler) get(c echo.Context) error {
+	view, err := h.view(c)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, view)
+}
+
+// GET /cart/shipping: the cart's delivery options on their own.
+func (h *handler) getShipping(c echo.Context) error {
+	view, err := h.view(c)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, struct {
+		Currency string `json:"currency"`
+		Shipping
+	}{view.Totals.Currency, view.Shipping})
+}
+
+// view is the request's cart, or an empty one.
+func (h *handler) view(c echo.Context) (Cart, error) {
 	ctx := c.Request().Context()
 	owner := OwnerOf(c)
 	dbCart, err := Find(ctx, h.q, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return c.JSON(http.StatusOK, EmptyView())
+		return EmptyView(), nil
 	}
 	if err != nil {
-		return fmt.Errorf("find cart: %w", err)
+		return Cart{}, fmt.Errorf("find cart: %w", err)
 	}
 	view, _, err := Load(ctx, h.q, dbCart, h.now(), Rates{Carriers: h.carriers, Live: true})
 	if err != nil {
-		return err
+		return Cart{}, err
 	}
 	if owner.Token != "" {
 		c.Response().Header().Set(TokenHeader, owner.Token)
 	}
-	return c.JSON(http.StatusOK, view)
+	return view, nil
 }
 
 func (h *handler) addItem(c echo.Context) error {

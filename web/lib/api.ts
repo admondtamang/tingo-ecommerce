@@ -18,6 +18,8 @@ import type {
   AddressSuggestions,
   SavedAddress,
   SavedAddressInput,
+  AdminApiClient,
+  AdminApiClientInput,
   AdminAuditPage,
   AdminAuditParams,
   AdminCouponParams,
@@ -362,6 +364,10 @@ export const adminApi = {
     updateCoupon: (id: string, c: AdminCouponInput) => send<AdminCoupon>("PUT", `${platform}/coupons/${encodeURIComponent(id)}`, c),
     /** Deletes an unused coupon; a used one is deactivated instead (deleted: false). */
     deleteCoupon: (id: string) => send<{ deleted: boolean }>("DELETE", `${platform}/coupons/${encodeURIComponent(id)}`),
+    /** Other websites that sell through /v1. Never deleted, orders point at them: turn one off instead. */
+    apiClients: (params: ListParams = {}) => browserFetch<ListResponse<AdminApiClient>>(`${platform}/api-clients${query(params)}`),
+    createApiClient: (c: AdminApiClientInput) => send<AdminApiClient>("POST", `${platform}/api-clients`, c),
+    updateApiClient: (id: string, c: AdminApiClientInput) => send<AdminApiClient>("PUT", `${platform}/api-clients/${encodeURIComponent(id)}`, c),
     categories: () => browserFetch<AdminCategory[]>(`${platform}/categories`),
     createCategory: (c: AdminCategoryInput) => send<AdminCategory>("POST", `${platform}/categories`, c),
     updateCategory: (id: string, c: AdminCategoryInput) => send<AdminCategory>("PUT", `${platform}/categories/${encodeURIComponent(id)}`, c),

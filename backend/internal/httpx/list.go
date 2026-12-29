@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -85,6 +86,9 @@ func ParseList(c echo.Context, spec ListSpec) (List, error) {
 		} else {
 			l.PerPage = min(n, MaxPerPage)
 		}
+	}
+	if l.Page > math.MaxInt32/l.PerPage { // Offset must fit
+		fields["page"] = "There is no such page."
 	}
 	if s := strings.TrimSpace(c.QueryParam("sort")); s != "" {
 		if !slices.Contains(spec.Sorts, strings.TrimPrefix(s, "-")) {

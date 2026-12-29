@@ -400,7 +400,7 @@ func (q *Queries) GetCustomerHistory(ctx context.Context, arg GetCustomerHistory
 }
 
 const getOrderByID = `-- name: GetOrderByID :one
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site FROM orders WHERE id = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site, api_client_id, cart_token_hash FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -428,13 +428,15 @@ func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 		&i.Currency,
 		&i.DeliveryArea,
 		&i.Site,
+		&i.ApiClientID,
+		&i.CartTokenHash,
 	)
 	return i, err
 }
 
 const getOrderByNumber = `-- name: GetOrderByNumber :one
 
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site FROM orders WHERE number = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site, api_client_id, cart_token_hash FROM orders WHERE number = $1
 `
 
 // ── Reads ──────────────────────────────────────────────────────────
@@ -463,15 +465,18 @@ func (q *Queries) GetOrderByNumber(ctx context.Context, number string) (Order, e
 		&i.Currency,
 		&i.DeliveryArea,
 		&i.Site,
+		&i.ApiClientID,
+		&i.CartTokenHash,
 	)
 	return i, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area, site)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area, site,
+                    api_client_id, cart_token_hash)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site, api_client_id, cart_token_hash
 `
 
 type InsertOrderParams struct {
@@ -492,6 +497,8 @@ type InsertOrderParams struct {
 	Currency        string          `json:"currency"`
 	DeliveryArea    *string         `json:"delivery_area"`
 	Site            string          `json:"site"`
+	ApiClientID     uuid.NullUUID   `json:"api_client_id"`
+	CartTokenHash   []byte          `json:"cart_token_hash"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order, error) {
@@ -513,6 +520,8 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		arg.Currency,
 		arg.DeliveryArea,
 		arg.Site,
+		arg.ApiClientID,
+		arg.CartTokenHash,
 	)
 	var i Order
 	err := row.Scan(
@@ -537,6 +546,8 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		&i.Currency,
 		&i.DeliveryArea,
 		&i.Site,
+		&i.ApiClientID,
+		&i.CartTokenHash,
 	)
 	return i, err
 }

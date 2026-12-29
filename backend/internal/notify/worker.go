@@ -189,6 +189,10 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, pl checkout.Order
 	if o.Email == nil || *o.Email == "" {
 		return permanent("order %s has no email address", o.Number)
 	}
+	link, err := p.orderLink(ctx, pl.OrderID, pl.Site)
+	if err != nil {
+		return err
+	}
 	data := customerEmail{
 		Number:   o.Number,
 		Name:     o.CustomerName,
@@ -197,7 +201,7 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, pl checkout.Order
 		Method:   cart.MethodName(o.ShippingMethod, o.DeliveryArea),
 		Total:    cart.Money(o.Totals.Total, o.Totals.Currency),
 		Address:  addressOf(o),
-		OrderURL: orderURL(cmp.Or(pl.Site, p.d.Cfg.StoreURL), o.Number),
+		OrderURL: link,
 	}
 	if b := o.BillingAddress; b.Name != o.CustomerName || strings.Join(b.Lines(), "|") != strings.Join(o.ShippingAddress.Lines(), "|") {
 		data.Billing = &addressLines{Name: b.Name, Lines: b.Lines()}
@@ -301,8 +305,11 @@ func (p *Processor) sendPackageStatus(ctx context.Context, pl checkout.PackageSt
 	if o.Email == nil || *o.Email == "" {
 		return permanent("order %s has no email address", o.Number)
 	}
-	data := packageEmail{Number: o.Number, Name: o.CustomerName, Address: addressOf(o),
-		OrderURL: orderURL(cmp.Or(row.Site, p.d.Cfg.StoreURL), o.Number)}
+	link, err := p.orderLink(ctx, row.ID, row.Site)
+	if err != nil {
+		return err
+	}
+	data := packageEmail{Number: o.Number, Name: o.CustomerName, Address: addressOf(o), OrderURL: link}
 	found := false
 	for _, vo := range o.VendorOrders {
 		if vo.Vendor.ID != pl.VendorID {
@@ -397,6 +404,24 @@ func (p *Processor) sendPasswordEmail(ctx context.Context, pl auth.PasswordEmail
 		return permanentError{err}
 	}
 	return p.mailer.Send(ctx, Message{To: u.Email, Subject: subject, Text: text, HTML: html})
+}
+
+// orderLink is where the customer can open an order: on the site it was placed
+// on ("" = STORE_URL), or on another website's own order page. "" when that
+// one has none: TINGO can't open the order without its key.
+func (p *Processor) orderLink(ctx context.Context, id uuid.UUID, site string) (string, error) {
+	o, err := p.d.Q.GetOrderByID(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("get order: %w", err)
+	}
+	if !o.ApiClientID.Valid {
+		return orderURL(cmp.Or(site, p.d.Cfg.StoreURL), o.Number), nil
+	}
+	cl, err := p.d.Q.GetApiClient(ctx, o.ApiClientID.UUID)
+	if err != nil {
+		return "", fmt.Errorf("get api client: %w", err)
+	}
+	return strings.ReplaceAll(cl.OrderUrl, "{number}", o.Number), nil
 }
 
 func orderURL(base, number string) string {

@@ -6,6 +6,9 @@ The cart lives on the server (`carts`, `cart_items`). A guest is identified by a
 SHA-256 is stored; the web keeps the raw token in localStorage). A signed-in shopper has one account cart; at sign-in
 the guest cart merges into it (quantities summed, capped at 99; coupon and contact kept).
 
+A cart also belongs to where it was made: `carts.api_client_id` is empty for TINGO and names the website for `/v1`. Every lookup by token
+compares it, so a token works only there, and a cart from another website is never merged at sign-in.
+
 **One currency per cart (plan O).** The cart has no currency column: it is the one its first line's price was typed in, and an empty
 cart is USD. Adding an item in another currency answers 409 `currency_mismatch` with the cart; the same request with `replace_cart: true`
 deletes every line and adds the item in one transaction (coupon and contact stay). Nothing is converted.
@@ -187,6 +190,17 @@ sequenceDiagram
 - Every order is paid in cash (`payment_method = 'cod'`); `shipping_method` is how it travels.
 - Saving the address skips an address already in the book and a full book (20).
 
+## Shop API (`/v1`)
+Other websites use the same cart and checkout ([plan S](../plans/S-shop-api.md)). What differs, all in `checkout.Service.Place`:
+
+- **Sent twice, ordered once.** The order stores the cart token's SHA-256 (`orders.cart_token_hash`, unique). When the cart is gone, before or
+  while waiting for its lock, `alreadyPlaced` looks for the order of that token and website and answers it again (201). TINGO's own
+  checkout still answers `cart_empty`.
+- **Access key** = HMAC of the cart token, so the repeated answer has it too although only its hash is stored.
+- **`order_limit`** (429): more than 10 orders of one visitor (key + IP, in memory, asked right before stock is taken so failed tries don't
+  count) or 60 of one website (counted in `orders`) in a minute. The second is a safety stop: it is read before the transaction, so orders at the same moment can pass together.
+- **Emails** follow the website's two switches ([orders-emails.md](orders-emails.md#outbox-and-emails)).
+
 ## Error codes
 | Code | Status | Meaning |
 |---|---|---|
@@ -198,6 +212,7 @@ sequenceDiagram
 | `total_changed` | 409 | The total or its currency changed since the customer saw it; the fresh cart is attached |
 | `cart_empty` | 409 | Nothing to buy |
 | `validation_failed` | 422 | `fields` holds per-field messages |
-| `rate_limited` | 429 | `PATCH /store/cart/customer` and `PUT /store/cart/shipping`: 1 per second per IP, burst 30 (they can call UPS) |
+| `rate_limited` | 429 | `PATCH /store/cart/customer` and `PUT /store/cart/shipping`: 1 per second per IP, burst 30 (they can call UPS); on `/v1` per cart. Any `/v1` request: 10 per second per visitor of a website, burst 50. Both are counted in memory, per API instance |
+| `invalid_api_key` · `api_key_off` · `origin_not_allowed` · `order_limit` | 401 · 403 · 403 · 429 | `/v1` only, see [api.md](api.md#shop-api-for-other-websites-v1) |
 
-Verified against: branch `q-ups-tracking`, 2026-12-29 (plan Q: carriers and tracking)
+Verified against: branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `q-ups-tracking` (plan Q)
