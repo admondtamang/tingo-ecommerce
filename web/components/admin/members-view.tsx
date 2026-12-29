@@ -17,7 +17,7 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { focusInvalid } from "@/lib/form";
 import type { AdminMember, MemberRole } from "@/lib/types";
 import { AdminHeader, useAdmin, useCanManageMembers, useVendor } from "./admin-shell";
-import { AdminPage, useSave } from "./common";
+import { AdminPage, usePagedRows, useSave } from "./common";
 import { adminKeys } from "./query-keys";
 
 const roles: { value: MemberRole; label: string }[] = [
@@ -33,6 +33,7 @@ export function MembersView() {
   const canManage = useCanManageMembers();
   const qc = useQueryClient();
   const query = useQuery({ queryKey: adminKeys.vendorList(vendor.id, "members"), queryFn: () => adminApi.members(vendor.id) });
+  const { items, bar } = usePagedRows(query.data);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -132,10 +133,10 @@ export function MembersView() {
       <AdminPage>
         {notice && <InlineAlert tone="success" live>{notice}</InlineAlert>}
         {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
-        <Card compact>
+        <Card compact className="flex flex-col gap-3">
           <DataTable
             columns={columns}
-            data={query.data}
+            data={items}
             loading={query.isFetching}
             empty={`No members yet.${canManage ? " Add the first owner." : ""}`}
             error={query.isError ? errorMessage(query.error) : undefined}
@@ -144,6 +145,7 @@ export function MembersView() {
             minWidth={300}
             caption="Members"
           />
+          {bar}
         </Card>
         <p className="text-muted">Owners manage members; staff handle orders and products. An organization always keeps at least one owner.</p>
       </AdminPage>

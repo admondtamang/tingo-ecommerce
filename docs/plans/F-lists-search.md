@@ -1,6 +1,6 @@
 # F — Lists: pagination, sorting, filters, search (tech-lead review + plan)
 
-Status: **approved, in progress.** F1–F5 and F8 done (API + admin web on TanStack Query/Table). F9 found work left (below). F6–F7 not started. Builds on PR #8 (`e-admin-users`).
+Status: **approved, in progress.** F1–F5 and F8 done (API + admin web on TanStack Query/Table). F9 found work left (below). F6–F7 not started: their paging is [plan V](V-pagination.md), search and price filters stay open. The audit log got numbered pages there too, instead of the keyset feed described below. Builds on PR #8 (`e-admin-users`).
 
 ## 1. Review: what we have today
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strconv"
 	"testing"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
@@ -123,7 +122,7 @@ func TestOrderListParams(t *testing.T) {
 }
 
 func TestPlatformListParams(t *testing.T) {
-	d, e := setup(t, false)
+	_, e := setup(t, false)
 	super := signIn(t, e, "admin@tingo.store")
 
 	type named struct {
@@ -148,7 +147,7 @@ func TestPlatformListParams(t *testing.T) {
 		t.Fatalf("super admins = %+v", u)
 	}
 
-	// Audit feed: 3 rows, 2 per page through the cursor.
+	// Audit log: 3 rows, 2 per page.
 	for _, name := range []string{"A", "B", "C"} {
 		testutil.Expect(t, super.Do(http.MethodPost, "/admin/platform/orgs", map[string]string{"name": "Org " + name}), http.StatusCreated)
 	}
@@ -156,22 +155,25 @@ func TestPlatformListParams(t *testing.T) {
 	if o := testutil.Decode[page[named]](t, super.Do(http.MethodGet, "/admin/platform/orgs?q=Org+A", nil)); o.Total != 1 || o.Items[0].FirstVendorID != nil {
 		t.Fatalf("new org = %+v", o)
 	}
-	first := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit", nil))
-	if len(first.Items) != 3 || first.NextCursor != nil {
-		t.Fatalf("audit = %+v", first)
+	first := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?per_page=2", nil))
+	last := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?per_page=2&page=2", nil))
+	if len(first.Items) != 2 || len(last.Items) != 1 || first.Total != 3 || last.Total != 3 || last.Page != 2 || last.PerPage != 2 {
+		t.Fatalf("audit pages = %+v, %+v", first, last)
 	}
-	var newest int64
-	if err := d.Pool.QueryRow(context.Background(), "SELECT max(id) FROM admin_audit").Scan(&newest); err != nil {
-		t.Fatal(err)
+	if a, b, c := first.Items[0].ID, first.Items[1].ID, last.Items[0].ID; a <= b || b <= c {
+		t.Fatalf("not newest first, each once: %d, %d, %d", a, b, c)
 	}
-	if a := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?cursor="+strconv.FormatInt(newest, 10), nil)); len(a.Items) != 2 {
-		t.Fatalf("after cursor = %+v", a)
+	if a := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?page=9", nil)); a.Items == nil || len(a.Items) != 0 || a.Total != 3 {
+		t.Fatalf("past the end = %+v", a)
 	}
-	if a := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?q=nobody", nil)); len(a.Items) != 0 {
+	if a := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?q=nobody", nil)); len(a.Items) != 0 || a.Total != 0 {
 		t.Fatalf("actor filter = %+v", a)
 	}
-	if a := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?failed=true", nil)); len(a.Items) != 0 {
+	if a := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?failed=true", nil)); len(a.Items) != 0 || a.Total != 0 {
 		t.Fatalf("failed filter = %+v", a)
 	}
-	testutil.Expect(t, super.Do(http.MethodGet, "/admin/platform/audit?cursor=x", nil), http.StatusUnprocessableEntity)
+	if a := testutil.Decode[page[auditRow]](t, super.Do(http.MethodGet, "/admin/platform/audit?failed=false&action=request&q=admin", nil)); len(a.Items) != 3 || a.Total != 3 {
+		t.Fatalf("all filters = %+v", a)
+	}
+	testutil.Expect(t, super.Do(http.MethodGet, "/admin/platform/audit?page=x", nil), http.StatusUnprocessableEntity)
 }

@@ -12,8 +12,12 @@ Every admin list uses one contract (decided in [plans/F-lists-search.md](../plan
 | filters | typed (uuid, enum, bool, date); bad values → 422 |
 
 ## Response
-`{items, total, page, per_page, sort}`. Vendor and platform orders add `counts` (per status). The audit log is a keyset
-feed `{items, next_cursor}`.
+`{items, total, page, per_page, sort}`. Vendor and platform orders add `counts` (per status).
+
+| Exception | How |
+|---|---|
+| Audit log | No sort: always newest first. A new entry moves the others down, so going to the next page can show a row twice, never skip one |
+| Categories, a vendor's members | The API sends the whole list (it also fills menus, and is short); `usePagedRows` cuts it into pages in the browser |
 
 ## SQL pattern
 - Sort: one `CASE` per direction plus an `id` tie-breaker, so offset pages never repeat or skip rows.
@@ -36,7 +40,11 @@ flowchart LR
 | `DataTable` (loading, empty, error with "Try again", phone cards, pinned columns), `Pagination` | `components/ds/data-table.tsx` |
 | `TableToolbar`, `SearchInput`, `FilterSelect` (a search box above 20 options) | `components/ds/table-toolbar.tsx` |
 | `DateRangeFilter`: one filter for `from` and `to` | `components/ds/date-picker.tsx` |
-| `useListParams` (URL state), `ListBox`, `SortSelect` (phones), `usePlatformList` | `components/admin/list/use-list-params.ts`, `components/admin/common.tsx` |
+| `useListParams` (URL state), `ListBox`, `SortSelect` (phones), `usePlatformList`, `usePagedRows` (a list the API sends whole) | `components/admin/list/use-list-params.ts`, `components/admin/common.tsx` |
+
+`Pagination` is under every list that has rows, also when they fit on one page. With more pages, pressing the count
+("26–50 of 193") opens the list of pages; typing a number finds one. It offers the first 500 pages. A page past the end (its
+last row was deleted, an old link) says "0 of 25" and Previous leads back to the last page.
 
 Paging, sort and filters `router.push` (Back works); search-only changes replace. Any change other than the page resets
 to page 1.
@@ -48,4 +56,4 @@ products (F6–F7 not built).
 
 Date filters are days in UTC, in the API too: "Today" in Nepal starts at 05:45, so earlier orders count as yesterday's.
 
-Verified against: branch `u-design-system`, 2026-12-29 (admin web); `main` @ 72155b4; currency sort `o-vendor-currency` @ O3; phone search `r-order-history`, 2026-12-29
+Verified against: branch `v-pagination`, 2026-12-29 (admin web, audit log); `main` @ 72155b4; currency sort `o-vendor-currency` @ O3; phone search `r-order-history`, 2026-12-29

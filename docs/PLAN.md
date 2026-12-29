@@ -181,6 +181,7 @@ Each needs approval before work starts.
 | **S — Shop API for other websites** | Built: other websites sell everything on TINGO through `/api/v1` with their own cart and checkout pages; a super admin adds each website and its email switches in Admin → Developer settings. Not built: online payment, telling the website about order changes | [Plan](plans/S-shop-api.md) · [Guide](integration.md) |
 | **T — Carrier setting without a company name** | Release 1 built: a vendor stores which delivery company it ships with (`shipping_carrier`) instead of `ups_enabled`; nothing changes on screen. Open: release 2 drops the old column, at least a day after release 1 is live | [Plan](plans/T-vendor-carrier.md) |
 | **U — One design system** | Built: TINGO's store, account pages and admin are rebuilt from the OA design system, in Light, Dark and Vineyard; vendor shops keep their own look, in their own folder and stylesheet; ESLint refuses native controls and one-off colours; sessions pull in new components from the artifact. Open: OA's blue is below the contrast minimum for text (one line to change) | [Plan](plans/U-design-system.md) · [Rules](system/design.md) |
+| **V — Pages in the admin, endless scrolling in the shops** | Release 1 built: a page bar under every admin list, with a menu to jump to a page; the audit log has numbered pages and a total. Open: release 2, the shops, `/vendors` and the customer's order history load more while scrolling | [Plan](plans/V-pagination.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments.
 

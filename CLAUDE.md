@@ -46,8 +46,8 @@
   production get a check there.
 - Deployment lives in `deploy/` (Compose + Caddy) and `docs/DEPLOY.md`. Pages and `/api` must stay on one origin.
 - Lists: every admin list uses `httpx.ParseList` (page, per_page ≤ 100, allow-listed `sort`, `q`) and answers
-  `{items,total,page,per_page,sort}`; SQL sorts with a CASE per direction and ends with an `id` tie-breaker. The audit log
-  is a keyset feed (`next_cursor`). The pool plans each query with its real values (`plan_cache_mode`), which these
+  `{items,total,page,per_page,sort}`; SQL sorts with a CASE per direction and ends with an `id` tie-breaker. The page bar
+  (`Pagination`) is under every list with rows. The pool plans each query with its real values (`plan_cache_mode`), which these
   optional-filter queries need.
 - Design: everything TINGO owns is built from the OA design system, `docs/system/design.md` (rules, themes, components).
   - Before any task that touches `web/`, compare the artifact with `docs/design/manifest.json` as that page says. A new or

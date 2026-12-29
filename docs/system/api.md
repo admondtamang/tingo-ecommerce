@@ -93,7 +93,7 @@ Text: key → on → address → limit → handler. CORS lets any website pass t
 | `GET /orders` · `GET /products` | All vendors' orders (one row per package) and products |
 | `GET /orders/:number` | The primary order with all its packages, same shape as `GET /store/orders/:number`. Read-only |
 | `GET /users` · `GET/PATCH /users/:id` · `POST /users/:id/password-reset` | Members directory |
-| `GET /audit` | Audit feed (keyset, `next_cursor`) |
+| `GET /audit` | Audit log, newest first, paged like every list |
 | `GET/PUT /settings/shipping` | Standard package for products without weight or size |
 | `GET/PUT/DELETE /settings/carriers/:carrier` | A delivery company's credentials; `ups` is the only one (else 404). Answers never contain the secret (`secret_saved` says whether it is on). PUT `{client_id, client_secret, account_number, environment}`: an empty secret keeps the saved one; UPS has to accept a sign-in, a sample quote and a tracking lookup first, else 422 `carrier_refused` (with UPS's words) or 503 `carrier_unavailable` and nothing is saved; 503 `settings_key_missing` without `SETTINGS_KEY`. DELETE turns it off |
 

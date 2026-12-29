@@ -1,19 +1,15 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
-import { useMemo } from "react";
-import { Button } from "@/components/ds/button";
 import { Card } from "@/components/ds/card";
-import { DataTable } from "@/components/ds/data-table";
+import { DataTable, Pagination } from "@/components/ds/data-table";
 import { DateRangeFilter } from "@/components/ds/date-picker";
 import { FilterSelect, SearchInput, TableToolbar } from "@/components/ds/table-toolbar";
 import { adminApi, errorMessage } from "@/lib/api";
 import type { AdminAuditParams, AdminAuditRow } from "@/lib/types";
 import { AdminHeader } from "./admin-shell";
-import { AdminPage, OnOffBadge } from "./common";
+import { AdminPage, OnOffBadge, usePlatformList } from "./common";
 import { useListParams } from "./list/use-list-params";
-import { adminKeys } from "./query-keys";
 import { VendorFilter } from "./vendor-filter";
 
 const auditTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -49,17 +45,11 @@ const columns = [
   }),
 ];
 
-/** What super admins changed (including refused changes), and their masquerades. Newest first, 50 at a time. */
+/** What super admins changed (including refused changes), and their masquerades. Newest first. */
 export function AuditView() {
   const lp = useListParams({ defaultSort: "", filters: ["vendor_id", "action", "failed", "from", "to"] as const });
-  const params = { q: lp.q || undefined, ...lp.filters } as Omit<AdminAuditParams, "cursor">;
-  const query = useInfiniteQuery({
-    queryKey: adminKeys.platform("audit", params),
-    queryFn: ({ pageParam }) => adminApi.platform.audit({ ...params, cursor: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-  });
-  const rows = useMemo(() => query.data?.pages.flatMap((p) => p.items), [query.data]);
+  const query = usePlatformList("audit", lp.params as AdminAuditParams, adminApi.platform.audit);
+  const data = query.data;
   const { vendor_id = "", action = "", failed = "", from = "", to = "" } = lp.filters;
   const filtered = Object.keys(lp.filters).length > 0;
 
@@ -104,8 +94,8 @@ export function AuditView() {
           </TableToolbar>
           <DataTable
             columns={columns}
-            data={rows}
-            loading={query.isFetching && !query.isFetchingNextPage}
+            data={data?.items}
+            loading={query.isFetching}
             empty={filtered || lp.q ? "Nothing matches these filters." : "Nothing logged yet."}
             error={query.isError ? errorMessage(query.error) : undefined}
             onRetry={() => query.refetch()}
@@ -113,11 +103,7 @@ export function AuditView() {
             minWidth={860}
             caption="Audit log"
           />
-          {query.hasNextPage && (
-            <Button variant="secondary" className="self-center" onClick={() => query.fetchNextPage()} pending={query.isFetchingNextPage}>
-              Load older entries
-            </Button>
-          )}
+          {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
         </Card>
       </AdminPage>
     </>

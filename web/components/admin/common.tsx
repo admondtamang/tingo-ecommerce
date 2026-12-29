@@ -1,12 +1,13 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ds/badge";
 import { cx } from "@/components/ds/cx";
+import { Pagination } from "@/components/ds/data-table";
 import { Select } from "@/components/ds/select";
 import { apiFailure, type FieldErrors } from "@/lib/form";
-import type { ListParamsState } from "./list/use-list-params";
+import { useListParams, type ListParamsState } from "./list/use-list-params";
 import { adminKeys } from "./query-keys";
 
 export const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -24,6 +25,17 @@ export function ListBox({ children }: { children: ReactNode }) {
 /** One page of a platform list, kept while the next page loads. */
 export function usePlatformList<P extends object, R>(list: string, params: P, load: (p: P) => Promise<R>) {
   return useQuery({ queryKey: adminKeys.platform(list, params), queryFn: () => load(params), placeholderData: keepPreviousData });
+}
+
+/** For a list the API sends whole: the rows of the page in the URL, and the page bar. */
+export function usePagedRows<T>(rows: T[] | undefined) {
+  const lp = useListParams({ defaultSort: "" });
+  const perPage = Math.max(1, Math.min(lp.perPage ?? 25, 100));
+  const page = rows ? Math.min(lp.page, Math.max(1, Math.ceil(rows.length / perPage))) : lp.page;
+  return {
+    items: useMemo(() => rows?.slice((page - 1) * perPage, page * perPage), [rows, page, perPage]),
+    bar: rows && <Pagination page={page} perPage={perPage} total={rows.length} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />,
+  };
 }
 
 /** On phones, where a list shows cards and has no column headers to sort by. */

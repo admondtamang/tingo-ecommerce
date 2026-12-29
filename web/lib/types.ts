@@ -515,7 +515,8 @@ export interface AdminCouponParams extends ListParams {
 }
 
 export interface AdminAuditParams {
-  cursor?: string;
+  page?: number;
+  per_page?: number;
   /** Actor email contains. */
   q?: string;
   vendor_id?: string;
@@ -523,12 +524,6 @@ export interface AdminAuditParams {
   failed?: boolean | "true" | "false";
   from?: string;
   to?: string;
-}
-
-/** The audit feed: newest first; next_cursor fetches the next (older) page. */
-export interface AdminAuditPage {
-  items: AdminAuditRow[];
-  next_cursor: string | null;
 }
 
 /** GET /admin/platform/users/:id */

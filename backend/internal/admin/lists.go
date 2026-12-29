@@ -2,7 +2,6 @@ package admin
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
@@ -287,52 +286,37 @@ func (h *handler) listUsers(c echo.Context) error {
 	return c.JSON(http.StatusOK, httpx.NewListResponse(l, rows, total))
 }
 
-// ── Audit feed (keyset) ──────────────────────────────────────────────
-
-// AuditPage is one page of the audit feed, newest first. NextCursor is the
-// before_id for the next page, or null at the end.
-type AuditPage struct {
-	Items      []db.ListAuditRow `json:"items"`
-	NextCursor *string           `json:"next_cursor"`
-}
-
-const auditPageSize = 50
+// ── Audit log ────────────────────────────────────────────────────────
 
 func (h *handler) listAudit(c echo.Context) error {
+	l, err := httpx.ParseList(c, httpx.ListSpec{DefaultSort: "-created_at"}) // q: the actor's email
+	if err != nil {
+		return err
+	}
 	fields := map[string]string{}
 	p := db.ListAuditParams{
 		VendorID:    httpx.UUIDParam(c, "vendor_id", fields),
 		Action:      httpx.EnumParam(c, "action", auditActions, fields),
+		Actor:       l.Q,
 		Failed:      pgBool(httpx.BoolParam(c, "failed", fields)),
 		CreatedFrom: httpx.DateParam(c, "from", false, fields),
 		CreatedTo:   httpx.DateParam(c, "to", true, fields),
-		Lim:         auditPageSize + 1, // one extra row tells whether there is a next page
+		Lim:         l.Limit(),
+		Off:         l.Offset(),
 	}
-	if s := c.QueryParam("cursor"); s != "" {
-		id, err := strconv.ParseInt(s, 10, 64)
-		if err != nil || id < 1 {
-			fields["cursor"] = "Invalid cursor."
-		} else {
-			p.BeforeID = &id
-		}
-	}
-	l, err := httpx.ParseList(c, httpx.ListSpec{}) // only q: the actor's email
-	if err != nil {
-		return err
-	}
-	p.Actor = l.Q
 	if err := httpx.FieldsError(fields); err != nil {
 		return err
 	}
-	rows, err := h.q.ListAudit(c.Request().Context(), p)
+	ctx := c.Request().Context()
+	total, err := h.q.CountAudit(ctx, db.CountAuditParams{
+		VendorID: p.VendorID, Action: p.Action, Actor: p.Actor, Failed: p.Failed, CreatedFrom: p.CreatedFrom, CreatedTo: p.CreatedTo,
+	})
 	if err != nil {
 		return err
 	}
-	page := AuditPage{Items: rows}
-	if len(rows) > auditPageSize {
-		page.Items = rows[:auditPageSize]
-		next := strconv.FormatInt(page.Items[auditPageSize-1].ID, 10)
-		page.NextCursor = &next
+	rows, err := h.q.ListAudit(ctx, p)
+	if err != nil {
+		return err
 	}
-	return c.JSON(http.StatusOK, page)
+	return c.JSON(http.StatusOK, httpx.NewListResponse(l, rows, total))
 }

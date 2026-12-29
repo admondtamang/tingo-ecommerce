@@ -1,10 +1,12 @@
 "use client";
 
+import { Combobox } from "@base-ui/react/combobox";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnMeta, type RowData, type SortingState } from "@tanstack/react-table";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, IconButton } from "./button";
 import { Card } from "./card";
 import { CheckboxOnly } from "./choice";
+import { Menu } from "./combobox";
 import { cx } from "./cx";
 import { ArrowDown, ArrowLeft2, ArrowRight2 } from "./icons";
 import { Select } from "./select";
@@ -332,7 +334,9 @@ export function DataTable<T>({
 
 const pageSizes = [25, 50, 100];
 
-/** Page size, "1–25 of 132", previous/next. Hidden when everything fits on the first page at the smallest size. */
+const range = (page: number, perPage: number, total: number) => `${(page - 1) * perPage + 1}–${Math.min(page * perPage, total)}`;
+
+/** Under every list with rows: page size, "1–25 of 132", previous and next. Pressing the count opens the list of pages. */
 export function Pagination({
   page,
   perPage,
@@ -347,10 +351,10 @@ export function Pagination({
   onPerPage?: (perPage: number) => void;
 }) {
   const sizeId = useId();
-  const pages = Math.max(1, Math.ceil(total / perPage));
-  if (page === 1 && total <= Math.min(perPage, pageSizes[0])) return null;
-  const first = total === 0 ? 0 : (page - 1) * perPage + 1;
-  const last = Math.min(page * perPage, total);
+  if (total === 0) return null;
+  const pages = Math.ceil(total / perPage);
+  // Past the end: the last row of the last page was just deleted, or an old link.
+  const count = page > pages ? `0 of ${total}` : `${range(page, perPage, total)} of ${total}`;
   return (
     <nav className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2 pt-1 font-sans text-body-1 text-body" aria-label="Pages">
       {onPerPage && (
@@ -366,12 +370,34 @@ export function Pagination({
         </span>
       )}
       <span className="flex items-center gap-1">
-        <span className="px-3 whitespace-nowrap tabular-nums" aria-live="polite">
-          {first}–{last} of {total}
-        </span>
-        <IconButton label="Previous page" icon={ArrowLeft2} disabled={page <= 1} onClick={() => onPage(page - 1)} />
+        <span className="sr-only" aria-live="polite">{count}</span>
+        {pages > 1 ? <PageMenu count={count} page={page} pages={pages} perPage={perPage} total={total} onPage={onPage} /> : <span className="px-3 whitespace-nowrap tabular-nums" aria-hidden="true">{count}</span>}
+        <IconButton label="Previous page" icon={ArrowLeft2} disabled={page <= 1} onClick={() => onPage(Math.min(page - 1, pages))} />
         <IconButton label="Next page" icon={ArrowRight2} disabled={page >= pages} onClick={() => onPage(page + 1)} />
       </span>
     </nav>
+  );
+}
+
+/** The count; opens the pages, each with its rows. Typing a number finds that page. */
+function PageMenu({ count, page, pages, perPage, total, onPage }: { count: string; page: number; pages: number; perPage: number; total: number; onPage: (page: number) => void }) {
+  // shortcut: the first 500 pages; let the box take any number when a list gets longer than that.
+  const items = Array.from({ length: Math.min(pages, 500) }, (_, i) => ({ value: String(i + 1), label: `Page ${i + 1}`, note: range(i + 1, perPage, total) }));
+  return (
+    <Combobox.Root items={items} value={items[page - 1] ?? null} onValueChange={(o) => o && onPage(Number(o.value))} isItemEqualToValue={(a, b) => a.value === b.value} autoHighlight>
+      <Combobox.Trigger aria-label={`${count}, choose a page`} className="h-8 cursor-pointer rounded-sm px-3 whitespace-nowrap tabular-nums transition-colors duration-150 hover:bg-tint-hover aria-expanded:bg-tint-hover focus-ring">
+        {count}
+      </Combobox.Trigger>
+      <Menu
+        search="Go to page"
+        className="w-52"
+        row={(o) => (
+          <span className="flex w-full justify-between gap-4 tabular-nums">
+            {o.label}
+            <span className="text-muted">{o.note}</span>
+          </span>
+        )}
+      />
+    </Combobox.Root>
   );
 }
