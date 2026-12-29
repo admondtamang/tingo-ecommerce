@@ -5,12 +5,13 @@ import { Shop } from "@/components/ds/icons";
 import { Skeleton } from "@/components/ds/spinner";
 import { PageContainer } from "@/components/page-container";
 import { SiteHeader } from "@/components/site-header";
-import { VendorCard } from "@/components/vendor-page";
+import { VendorDirectory } from "@/components/vendor-directory";
 import { listVendors } from "@/lib/api";
+import { PER_PAGE, readPage } from "@/lib/shop";
 
 export const metadata = { title: "Vendors" };
 
-export default function VendorsPage() {
+export default function VendorsPage({ searchParams }: PageProps<"/vendors">) {
   return (
     <>
       <SiteHeader />
@@ -20,16 +21,16 @@ export default function VendorsPage() {
           <p className="text-muted">Independent shops on TINGO. One cart, Cash on Delivery for all of them.</p>
         </div>
         <Suspense fallback={<DirectorySkeleton />}>
-          <Directory />
+          <Directory searchParams={searchParams} />
         </Suspense>
       </PageContainer>
     </>
   );
 }
 
-async function Directory() {
-  const vendors = await listVendors();
-  if (vendors.length === 0) {
+async function Directory({ searchParams }: Pick<PageProps<"/vendors">, "searchParams">) {
+  const vendors = await listVendors({ page: readPage(await searchParams), per_page: PER_PAGE });
+  if (vendors.total === 0) {
     return (
       <Card>
         <EmptyState icon={Shop} title="No vendors yet">
@@ -38,15 +39,7 @@ async function Directory() {
       </Card>
     );
   }
-  return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {vendors.map((v) => (
-        <li key={v.id}>
-          <VendorCard vendor={v} />
-        </li>
-      ))}
-    </ul>
-  );
+  return <VendorDirectory first={vendors} />;
 }
 
 function DirectorySkeleton() {

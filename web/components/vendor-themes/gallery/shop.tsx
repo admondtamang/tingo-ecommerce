@@ -2,17 +2,19 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Button } from "@/components/ds/button";
 import { Select } from "@/components/ds/select";
+import { FromStart, LoadMore } from "@/components/load-more";
 import { isRemote, money } from "@/lib/format";
-import type { Category, ProductSummary } from "@/lib/types";
-import { sorts, useProductFilter } from "@/lib/use-product-filter";
+import { sorts } from "@/lib/shop";
+import type { ProductSummary } from "@/lib/types";
+import { useShop, type ShopProps } from "@/lib/use-shop";
 
 /** Gallery product grid: no boxes; with enough products the first one is shown large. */
-export function GalleryShop({ products, categories }: { products: ProductSummary[]; categories: Category[] }) {
-  const { filters, active, setActive, sort, setSort, visible } = useProductFilter(products, categories, true);
-  // One, two and four products fill two columns; other counts get three, led by a large one.
-  const lead = visible.length === 3 || visible.length > 4;
+export function GalleryShop({ count, ...props }: ShopProps & { /** Products in the whole shop. */ count: number }) {
+  const { filters, sort, setSort, pending, rows, rowsRef, more, href } = useShop(props);
+  // One, two and four products fill two columns; other counts get three, led by a large one. From the total, so the
+  // grid stays as it is when more products load.
+  const lead = more.total === 3 || more.total > 4;
 
   return (
     <section id="shop" aria-labelledby="shop-heading" className="mt-20 md:mt-36 scroll-mt-24">
@@ -22,17 +24,15 @@ export function GalleryShop({ products, categories }: { products: ProductSummary
       <div className="mt-6 md:mt-8 flex flex-wrap items-center justify-center gap-2">
         {filters.length > 2 &&
           filters.map((c) => (
-            <Button
-              variant="bare"
-              key={c.slug}
-              aria-pressed={c.slug === active}
-              onClick={() => setActive(c.slug)}
-              className="h-10 rounded-button border border-control-hover px-5 font-sans text-body-md font-medium text-heading hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            <Link
+              key={c.link.href}
+              {...c.link}
+              className="inline-flex h-10 items-center rounded-button border border-control-hover px-5 font-sans text-body-md font-medium text-heading hover:border-primary aria-[current=true]:border-primary aria-[current=true]:bg-primary aria-[current=true]:text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               {c.name}
-            </Button>
+            </Link>
           ))}
-        {products.length > 4 && (
+        {count > 4 && (
           <Select
             aria-label="Sort products"
             value={sort}
@@ -43,14 +43,18 @@ export function GalleryShop({ products, categories }: { products: ProductSummary
         )}
       </div>
 
-      <ul className={`mt-8 md:mt-12 grid grid-cols-2 gap-x-3 gap-y-8 md:gap-x-6 md:gap-y-12 ${lead ? "md:grid-cols-3" : ""}`}>
-        {visible.map((p, i) => (
+      <div className="mt-4 flex justify-center">
+        <FromStart page={props.shop.page} href={href} />
+      </div>
+      <ul ref={rowsRef} aria-busy={pending} className={`mt-4 md:mt-8 grid grid-cols-2 gap-x-3 gap-y-8 transition-opacity duration-150 aria-busy:opacity-60 md:gap-x-6 md:gap-y-12 ${lead ? "md:grid-cols-3" : ""}`}>
+        {rows.map((p, i) => (
           <li key={p.id} className={lead && i === 0 ? "col-span-2 md:row-span-2" : ""}>
             <Product product={p} large={lead && i === 0} />
           </li>
         ))}
       </ul>
-      {visible.length === 0 && <p className="mt-10 text-center font-sans text-body-lg text-muted">No products here yet.</p>}
+      {more.total === 0 && <p className="mt-10 text-center font-sans text-body-lg text-muted">No products here yet.</p>}
+      <LoadMore more={more} noun="products" href={href} className="mt-10 md:mt-16" />
     </section>
   );
 }

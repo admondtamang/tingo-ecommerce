@@ -49,14 +49,17 @@ WHERE vo.order_id = $1
 ORDER BY v.name;
 
 -- name: ListUserOrders :many
--- A signed-in customer's order history, newest first.
+-- One page of a signed-in customer's order history.
 SELECT o.number, o.total_cents, o.currency, o.created_at,
        (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id)::int AS item_count,
        COALESCE((SELECT array_agg(DISTINCT vo.status) FROM vendor_orders vo WHERE vo.order_id = o.id), '{}')::text[] AS statuses
 FROM orders o
-WHERE o.user_id = $1
-ORDER BY o.created_at DESC
-LIMIT 50;
+WHERE o.user_id = @user_id
+ORDER BY CASE WHEN @sort::text = 'created_at' THEN o.created_at END ASC, o.created_at DESC, o.id DESC
+LIMIT @lim OFFSET @off;
+
+-- name: CountUserOrders :one
+SELECT count(*) FROM orders WHERE user_id = $1;
 
 -- ── Vendor admin: one vendor's orders ─────────────────────────────
 

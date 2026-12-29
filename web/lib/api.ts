@@ -118,14 +118,21 @@ async function serverGet<T>(path: string): Promise<T | null> {
   return (await res.json()) as T;
 }
 
-/** Active products; with vendor, only that vendor's (vendor page). */
-export async function listProducts(opts: { vendor?: string } = {}): Promise<ProductSummary[]> {
-  return (await serverGet<ProductSummary[]>(`/store/products${query(opts)}`)) ?? [];
+type Paging = { page?: number; per_page?: number };
+export type ProductParams = Paging & { vendor?: string; category?: string; sort?: string };
+
+async function serverList<T>(path: string): Promise<ListResponse<T>> {
+  return (await serverGet<ListResponse<T>>(path)) ?? { items: [], total: 0, page: 1, per_page: 1, sort: "" };
 }
 
-export async function listVendors(): Promise<VendorSummary[]> {
-  return (await serverGet<VendorSummary[]>("/store/vendors")) ?? [];
-}
+/** One page of the active products; with vendor, only that vendor's (vendor page). */
+export const listProducts = (params: ProductParams) => serverList<ProductSummary>(`/store/products${query(params)}`);
+
+export const listVendors = (params: Paging) => serverList<VendorSummary>(`/store/vendors${query(params)}`);
+
+/** The next pages of the same lists, asked for by the browser. */
+export const moreProducts = (params: ProductParams) => browserFetch<ListResponse<ProductSummary>>(`/store/products${query(params)}`);
+export const moreVendors = (params: Paging) => browserFetch<ListResponse<VendorSummary>>(`/store/vendors${query(params)}`);
 
 export async function getVendor(slug: string): Promise<VendorProfile | null> {
   return serverGet<VendorProfile>(`/store/vendors/${encodeURIComponent(slug)}`);
@@ -135,8 +142,9 @@ export async function getProduct(slug: string): Promise<ProductDetail | null> {
   return serverGet<ProductDetail>(`/store/products/${encodeURIComponent(slug)}`);
 }
 
-export async function listCategories(): Promise<Category[]> {
-  return (await serverGet<Category[]>("/store/categories")) ?? [];
+/** With vendor, only the categories it sells in. */
+export async function listCategories(vendor?: string): Promise<Category[]> {
+  return (await serverGet<Category[]>(`/store/categories${query({ vendor })}`)) ?? [];
 }
 
 // ── Cart & checkout (browser) ───────────────────────────────────────
@@ -238,7 +246,7 @@ export const authApi = {
     localStorage.removeItem(TOKEN_KEY);
     return me;
   },
-  orders: () => browserFetch<AccountOrder[]>("/store/account/orders"),
+  orders: (params: Paging) => browserFetch<ListResponse<AccountOrder>>(`/store/account/orders${query(params)}`),
 };
 
 /** Customer address book (signed in). */

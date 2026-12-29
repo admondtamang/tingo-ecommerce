@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/catalog"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
 )
@@ -15,10 +16,10 @@ func TestVendorPages(t *testing.T) {
 	e := server.New(d)
 	ctx := context.Background()
 
-	var vs []catalog.VendorSummary
-	get(t, e, "/store/vendors", http.StatusOK, &vs)
-	if len(vs) != 4 || vs[0].Slug != "base-loom" || vs[0].ProductCount != 2 || vs[1].Description == "" {
-		t.Fatalf("directory = %+v", vs)
+	var list httpx.ListResponse[catalog.VendorSummary]
+	get(t, e, "/store/vendors", http.StatusOK, &list)
+	if vs := list.Items; len(vs) != 4 || list.Total != 4 || list.PerPage != 24 || vs[0].Slug != "base-loom" || vs[0].ProductCount != 2 || vs[1].Description == "" {
+		t.Fatalf("directory = %+v", list)
 	}
 
 	var v catalog.VendorProfile
@@ -28,12 +29,12 @@ func TestVendorPages(t *testing.T) {
 	}
 
 	// The vendor's products, with a link back to the vendor.
-	var ps []catalog.ProductSummary
+	var ps httpx.ListResponse[catalog.ProductSummary]
 	get(t, e, "/store/products?vendor=knitlab", http.StatusOK, &ps)
-	if len(ps) != 2 {
+	if len(ps.Items) != 2 || ps.Total != 2 {
 		t.Fatalf("knitlab products = %+v", ps)
 	}
-	for _, p := range ps {
+	for _, p := range ps.Items {
 		if p.Vendor.Slug != "knitlab" {
 			t.Fatalf("vendor filter leaked %+v", p.Vendor)
 		}
@@ -55,9 +56,9 @@ func TestVendorPages(t *testing.T) {
 	if _, err := d.Pool.Exec(ctx, "UPDATE products SET status = 'draft' WHERE slug = 'washed-twill-cap'"); err != nil {
 		t.Fatal(err)
 	}
-	get(t, e, "/store/vendors", http.StatusOK, &vs)
-	if len(vs) != 3 {
-		t.Fatalf("directory with an empty vendor = %+v", vs)
+	get(t, e, "/store/vendors", http.StatusOK, &list)
+	if len(list.Items) != 3 || list.Total != 3 {
+		t.Fatalf("directory with an empty vendor = %+v", list)
 	}
 
 	// An inactive vendor has no page and no products.
@@ -68,7 +69,7 @@ func TestVendorPages(t *testing.T) {
 	get(t, e, "/store/vendors/northline", http.StatusNotFound, &notFound)
 	get(t, e, "/store/vendors/nobody", http.StatusNotFound, &notFound)
 	get(t, e, "/store/products?vendor=northline", http.StatusOK, &ps)
-	if len(ps) != 0 {
+	if len(ps.Items) != 0 || ps.Total != 0 {
 		t.Fatalf("inactive vendor products = %+v", ps)
 	}
 }

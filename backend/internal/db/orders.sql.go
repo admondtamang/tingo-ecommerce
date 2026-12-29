@@ -242,6 +242,17 @@ func (q *Queries) CountPlatformVendorOrdersByStatus(ctx context.Context, arg Cou
 	return items, nil
 }
 
+const countUserOrders = `-- name: CountUserOrders :one
+SELECT count(*) FROM orders WHERE user_id = $1
+`
+
+func (q *Queries) CountUserOrders(ctx context.Context, userID uuid.NullUUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserOrders, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const decrementStock = `-- name: DecrementStock :execrows
 
 UPDATE product_variants SET stock = stock - $1::int
@@ -1011,9 +1022,16 @@ SELECT o.number, o.total_cents, o.currency, o.created_at,
        COALESCE((SELECT array_agg(DISTINCT vo.status) FROM vendor_orders vo WHERE vo.order_id = o.id), '{}')::text[] AS statuses
 FROM orders o
 WHERE o.user_id = $1
-ORDER BY o.created_at DESC
-LIMIT 50
+ORDER BY CASE WHEN $2::text = 'created_at' THEN o.created_at END ASC, o.created_at DESC, o.id DESC
+LIMIT $4 OFFSET $3
 `
+
+type ListUserOrdersParams struct {
+	UserID uuid.NullUUID `json:"user_id"`
+	Sort   string        `json:"sort"`
+	Off    int32         `json:"off"`
+	Lim    int32         `json:"lim"`
+}
 
 type ListUserOrdersRow struct {
 	Number     string    `json:"number"`
@@ -1024,9 +1042,14 @@ type ListUserOrdersRow struct {
 	Statuses   []string  `json:"statuses"`
 }
 
-// A signed-in customer's order history, newest first.
-func (q *Queries) ListUserOrders(ctx context.Context, userID uuid.NullUUID) ([]ListUserOrdersRow, error) {
-	rows, err := q.db.Query(ctx, listUserOrders, userID)
+// One page of a signed-in customer's order history.
+func (q *Queries) ListUserOrders(ctx context.Context, arg ListUserOrdersParams) ([]ListUserOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listUserOrders,
+		arg.UserID,
+		arg.Sort,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

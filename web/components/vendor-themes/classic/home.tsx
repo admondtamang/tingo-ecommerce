@@ -2,18 +2,19 @@ import Image from "next/image";
 import { Location, Truck, Wallet } from "@/components/ds/icons";
 import { listCategories, listProducts } from "@/lib/api";
 import { dispatchText, isRemote } from "@/lib/format";
+import { shopParams, type Shop } from "@/lib/shop";
 import type { VendorProfile } from "@/lib/types";
 import { cls } from "../shared/styles";
 import { VendorLogo } from "../shared/vendor-logo";
 import { ClassicShop } from "./shop";
 
 /** Classic home: the vendor's banner and facts, then a grid of products. Live prices and stock on every request. */
-export async function ClassicHome({ vendor }: { vendor: VendorProfile }) {
-  const [products, categories] = await Promise.all([listProducts({ vendor: vendor.slug }), listCategories()]);
+export async function ClassicHome({ vendor, shop }: { vendor: VendorProfile; shop: Shop }) {
+  const [products, categories] = await Promise.all([listProducts(shopParams(shop, vendor.slug)), listCategories(vendor.slug)]);
   return (
     <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 md:px-8 py-6 md:py-8 flex flex-col gap-6">
       <Hero vendor={vendor} />
-      <ClassicShop products={products} categories={categories} />
+      <ClassicShop products={products} categories={categories} shop={shop} path="/" vendor={vendor.slug} />
     </main>
   );
 }

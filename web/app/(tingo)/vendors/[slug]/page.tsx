@@ -18,7 +18,7 @@ export default function VendorPage(props: PageProps<"/vendors/[slug]">) {
         <ButtonLink href="/vendors" variant="tertiary" size="sm" icon={ArrowLeft} className="-ml-3 self-start">
           All vendors
         </ButtonLink>
-        <VendorShop slug={props.params.then((p) => p.slug)} />
+        <VendorShop {...props} />
       </PageContainer>
     </>
   );

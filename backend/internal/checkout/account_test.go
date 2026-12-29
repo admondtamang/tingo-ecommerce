@@ -2,9 +2,13 @@ package checkout_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
 	"github.com/google/uuid"
@@ -109,11 +113,7 @@ func TestAccountCartAndOrders(t *testing.T) {
 	if err := d.Pool.QueryRow(ctx, "SELECT user_id IS NOT NULL FROM orders WHERE number = $1", number).Scan(&owned); err != nil || !owned {
 		t.Fatalf("order not linked to the account (%v)", err)
 	}
-	list := testutil.Decode[[]struct {
-		Number    string   `json:"number"`
-		ItemCount int      `json:"item_count"`
-		Statuses  []string `json:"statuses"`
-	}](t, shop.Do(http.MethodGet, "/store/account/orders", nil))
+	list := testutil.Decode[httpx.ListResponse[checkout.AccountOrder]](t, shop.Do(http.MethodGet, "/store/account/orders", nil)).Items
 	if len(list) != 1 || list[0].Number != number || list[0].ItemCount != 4 || len(list[0].Statuses) == 0 {
 		t.Fatalf("account orders = %+v", list)
 	}
@@ -123,8 +123,59 @@ func TestAccountCartAndOrders(t *testing.T) {
 	stranger := testutil.NewClient(t, e)
 	testutil.Expect(t, stranger.Do(http.MethodPost, "/auth/register", map[string]string{"email": "eve@example.com", "password": "eavesdropper-1", "name": "Eve"}), http.StatusCreated)
 	testutil.Expect(t, stranger.Do(http.MethodGet, "/store/orders/"+number, nil), http.StatusNotFound)
-	if l := testutil.Decode[[]any](t, stranger.Do(http.MethodGet, "/store/account/orders", nil)); len(l) != 0 {
-		t.Fatalf("stranger sees orders: %v", l)
+	if l := testutil.Decode[httpx.ListResponse[checkout.AccountOrder]](t, stranger.Do(http.MethodGet, "/store/account/orders", nil)); l.Items == nil || len(l.Items) != 0 || l.Total != 0 {
+		t.Fatalf("stranger sees orders: %+v", l)
 	}
 	testutil.Expect(t, testutil.NewClient(t, e).Do(http.MethodGet, "/store/account/orders", nil), http.StatusUnauthorized)
+}
+
+// Every order can be reached, however many there are, and nobody else's.
+func TestAccountOrderPages(t *testing.T) {
+	d := testutil.NewDeps(t)
+	e := server.New(d)
+	add := func(email, prefix string, n int) { // three at the same moment, so only the id keeps the pages apart
+		t.Helper()
+		if _, err := d.Pool.Exec(t.Context(), `INSERT INTO orders (number, access_key_hash, user_id, customer_name, phone, shipping_address, billing_address, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, created_at)
+			SELECT $2::text || n, decode(md5($2::text || n), 'hex'), u.id, 'x', 'x', '{}', '{}', 0, 0, 0, 0, 'cod', 'USD', timestamptz '2026-01-01' + n / 3 * interval '1 hour'
+			FROM generate_series(1, $3::int) n, users u WHERE u.email = $1`, email, prefix, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("shopper@tingo.store", "TG-S", 55)
+	add("owner@knitlab.co", "TG-O", 5)
+
+	shop := testutil.NewClient(t, e)
+	testutil.Expect(t, shop.Do(http.MethodPost, "/auth/login", map[string]string{"email": "shopper@tingo.store", "password": "tingo-demo-pass"}), http.StatusOK)
+	page := func(query string) httpx.ListResponse[checkout.AccountOrder] {
+		t.Helper()
+		r := shop.Do(http.MethodGet, "/store/account/orders"+query, nil)
+		testutil.Expect(t, r, http.StatusOK)
+		return testutil.Decode[httpx.ListResponse[checkout.AccountOrder]](t, r)
+	}
+	var got, want []string
+	for p, n := range []int{24, 24, 7, 0} {
+		l := page(fmt.Sprintf("?per_page=24&page=%d", p+1))
+		if l.Items == nil || len(l.Items) != n || l.Total != 55 || l.Sort != "-created_at" {
+			t.Fatalf("page %d: %d items of %d, want %d; sort %s", p+1, len(l.Items), l.Total, n, l.Sort)
+		}
+		for _, o := range l.Items {
+			got = append(got, o.Number)
+		}
+	}
+	if err := d.Pool.QueryRow(t.Context(), `SELECT array_agg(number ORDER BY created_at DESC, id DESC) FROM orders WHERE number LIKE 'TG-S%'`).Scan(&want); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("pages gave %v, want %v", got, want)
+	}
+	if l := page("?sort=created_at"); l.PerPage != 24 || l.Items[0].Number != "TG-S1" && l.Items[0].Number != "TG-S2" {
+		t.Errorf("oldest first starts with %+v, %d per page", l.Items[0], l.PerPage)
+	}
+
+	r := shop.Do(http.MethodGet, "/store/account/orders?page=x&sort=total", nil)
+	testutil.Expect(t, r, http.StatusUnprocessableEntity)
+	if f := testutil.Fields(t, r); f["page"] == "" || f["sort"] == "" {
+		t.Errorf("fields: %v", f)
+	}
+	testutil.Expect(t, testutil.NewClient(t, e).Do(http.MethodGet, "/store/account/orders?page=2", nil), http.StatusUnauthorized)
 }

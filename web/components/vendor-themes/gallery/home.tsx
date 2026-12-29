@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { dispatchText, isRemote } from "@/lib/format";
 import { listCategories, listProducts } from "@/lib/api";
+import { shopParams, type Shop } from "@/lib/shop";
 import type { VendorProfile } from "@/lib/types";
 import { cls } from "../shared/styles";
 import { GalleryShop } from "./shop";
@@ -24,11 +25,15 @@ function Photo({ src, sizes, className, priority }: { src: string; sizes: string
 }
 
 /** Gallery home: photos, headline, facts, products, more photos. */
-export async function GalleryHome({ vendor }: { vendor: VendorProfile }) {
-  const [products, categories] = await Promise.all([listProducts({ vendor: vendor.slug }), listCategories()]);
+export async function GalleryHome({ vendor, shop }: { vendor: VendorProfile; shop: Shop }) {
   // Without photos of its own, the shop opens with its banner and newest products.
   const own = vendor.photos.length > 0;
-  const photos = own ? vendor.photos : [...new Set([vendor.banner_url, ...products.map((p) => p.image_url)])].filter(Boolean).slice(0, 3);
+  const [products, categories, newest] = await Promise.all([
+    listProducts(shopParams(shop, vendor.slug)),
+    listCategories(vendor.slug),
+    own ? null : listProducts({ vendor: vendor.slug, sort: "-created_at", per_page: 3 }),
+  ]);
+  const photos = !newest ? vendor.photos : [...new Set([vendor.banner_url, ...newest.items.map((p) => p.image_url)])].filter(Boolean).slice(0, 3);
   const opening = photos.slice(0, 3);
   const more = photos.slice(3);
   // On phones the first photo takes the full width, except in a pair: the second would stand next to a hole.
@@ -70,7 +75,7 @@ export async function GalleryHome({ vendor }: { vendor: VendorProfile }) {
         </ul>
       </section>
 
-      <GalleryShop products={products} categories={categories} />
+      <GalleryShop products={products} categories={categories} shop={shop} path="/" vendor={vendor.slug} count={vendor.product_count} />
 
       {more.length > 0 && (
         <div className="mt-20 md:mt-32 flex gap-3 md:gap-6 overflow-x-auto snap-x no-scrollbar -mx-4 px-4 md:mx-0 md:px-0">

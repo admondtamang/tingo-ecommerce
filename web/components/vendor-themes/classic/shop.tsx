@@ -2,40 +2,36 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Button } from "@/components/ds/button";
 import { Select } from "@/components/ds/select";
-import type { Category, ProductSummary } from "@/lib/types";
+import { FromStart, LoadMore } from "@/components/load-more";
 import { isRemote, money } from "@/lib/format";
-import { sorts, useProductFilter } from "@/lib/use-product-filter";
+import { sorts } from "@/lib/shop";
+import type { ProductSummary } from "@/lib/types";
+import { useShop, type ShopProps } from "@/lib/use-shop";
 import { cls } from "../shared/styles";
 
-/** Product grid with category filter and sort. Only categories this vendor sells are offered. */
-export function ClassicShop({ products, categories }: { products: ProductSummary[]; categories: Category[] }) {
-  const { filters, active, setActive, sort, setSort, visible } = useProductFilter(products, categories, true);
+/** Product grid with category filter and sort; more products load while scrolling. */
+export function ClassicShop(props: ShopProps) {
+  const { filters, sort, setSort, pending, rows, rowsRef, more, href } = useShop(props);
 
   return (
     <div className="flex flex-col gap-5 md:gap-6">
       <div className="flex items-center gap-3">
         <nav aria-label="Product categories" className="-mx-4 px-4 md:mx-0 md:px-0 flex gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
-        {filters.map((c) => {
-          const on = c.slug === active;
-          return (
-            <Button
-              variant="bare"
-              key={c.slug}
-              aria-pressed={on}
-              onClick={() => setActive(c.slug)}
-              className={
-                "shrink-0 px-3.5 py-1.5 rounded-full border font-sans text-label-md font-semibold transition-colors duration-[120ms] " +
-                (on
-                  ? "border-primary bg-surface-muted text-primary"
-                  : "border-control bg-surface-raised text-muted hover:text-heading hover:border-primary")
-              }
-            >
-              {c.name}
-            </Button>
-          );
-        })}
+        {filters.map((c) => (
+          <Link
+            key={c.link.href}
+            {...c.link}
+            className={
+              "shrink-0 px-3.5 py-1.5 rounded-full border font-sans text-label-md font-semibold transition-colors duration-[120ms] " +
+              (c.link["aria-current"]
+                ? "border-primary bg-surface-muted text-primary"
+                : "border-control bg-surface-raised text-muted hover:text-heading hover:border-primary")
+            }
+          >
+            {c.name}
+          </Link>
+        ))}
       </nav>
         <span className="shrink-0 flex items-center gap-2 font-sans text-label-md text-muted">
           <span className="hidden sm:inline">Sort</span>
@@ -50,18 +46,20 @@ export function ClassicShop({ products, categories }: { products: ProductSummary
         </span>
       </div>
 
-      <ul className="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-6">
-        {visible.map((p, i) => (
+      <FromStart page={props.shop.page} href={href} />
+      <ul ref={rowsRef} aria-busy={pending} className="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-6 transition-opacity duration-[120ms] aria-busy:opacity-60">
+        {rows.map((p, i) => (
           <li key={p.id}>
             <ProductCard product={p} priority={i < 3} />
           </li>
         ))}
       </ul>
-      {visible.length === 0 && (
+      {more.total === 0 && (
         <p className="font-sans text-body-md text-muted">
-          {products.length === 0 ? "No products here yet." : "No products in this category yet."}
+          {props.shop.category ? "No products in this category yet." : "No products here yet."}
         </p>
       )}
+      <LoadMore more={more} noun="products" href={href} />
     </div>
   );
 }

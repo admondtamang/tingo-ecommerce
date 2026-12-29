@@ -10,6 +10,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
 	"github.com/google/uuid"
@@ -96,7 +97,7 @@ func TestCheckoutCurrency(t *testing.T) {
 	if got := testutil.Decode[checkout.Order](t, shop.Do(http.MethodGet, "/store/orders/"+o.Number, nil)); got.Totals != o.Totals {
 		t.Errorf("order after the vendor's switch: %+v", got.Totals)
 	}
-	list := testutil.Decode[[]checkout.AccountOrder](t, shop.Do(http.MethodGet, "/store/account/orders", nil))
+	list := testutil.Decode[httpx.ListResponse[checkout.AccountOrder]](t, shop.Do(http.MethodGet, "/store/account/orders", nil)).Items
 	if len(list) != 1 || list[0].Currency != "NPR" || list[0].Total != 130000 {
 		t.Errorf("account orders %+v", list)
 	}

@@ -4,15 +4,16 @@ import { PageContainer } from "@/components/page-container";
 import { SiteHeader } from "@/components/site-header";
 import { Storefront } from "@/components/storefront";
 import { listCategories, listProducts } from "@/lib/api";
+import { readShop, shopParams } from "@/lib/shop";
 
-export default function HomePage() {
+export default function HomePage({ searchParams }: PageProps<"/">) {
   return (
     <>
       <SiteHeader />
       <PageContainer>
         <h1 className="sr-only">Shop all products</h1>
         <Suspense fallback={<GridSkeleton />}>
-          <Catalog />
+          <Catalog searchParams={searchParams} />
         </Suspense>
       </PageContainer>
     </>
@@ -20,9 +21,10 @@ export default function HomePage() {
 }
 
 /** Live catalog: prices and availability are always fresh. */
-async function Catalog() {
-  const [products, categories] = await Promise.all([listProducts(), listCategories()]);
-  return <Storefront products={products} categories={categories} />;
+async function Catalog({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const shop = readShop(await searchParams);
+  const [products, categories] = await Promise.all([listProducts(shopParams(shop)), listCategories()]);
+  return <Storefront products={products} categories={categories} shop={shop} path="/" />;
 }
 
 function GridSkeleton() {

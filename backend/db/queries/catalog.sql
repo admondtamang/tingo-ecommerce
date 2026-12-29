@@ -2,7 +2,8 @@
 
 -- name: ListStoreProducts :many
 -- Active products of active vendors; a category filter also matches its
--- children. Optionally one vendor's (vendor page), and one page of them (/v1; no limit: all).
+-- children. Optionally one vendor's (vendor page). Price sorts put dollars
+-- first both ways: amounts in different currencies do not compare.
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,
        v.id AS vendor_id, v.name AS vendor_name, v.slug AS vendor_slug, v.currency
 FROM products p
@@ -16,8 +17,13 @@ WHERE p.status = 'active' AND v.active
         LEFT JOIN categories parent ON parent.id = c.parent_id
         WHERE pc.product_id = p.id
           AND (c.slug = sqlc.narg(category_slug) OR parent.slug = sqlc.narg(category_slug))))
-ORDER BY CASE WHEN @newest::bool THEN p.created_at END DESC, p.created_at, p.title, p.id
-LIMIT sqlc.narg(lim)::int OFFSET @off::int;
+ORDER BY
+  CASE WHEN @sort::text = '-created_at' THEN p.created_at END DESC,
+  CASE WHEN @sort::text IN ('price', '-price') THEN v.currency <> 'USD' END,
+  CASE WHEN @sort::text = 'price'       THEN p.price_cents END ASC,
+  CASE WHEN @sort::text = '-price'      THEN p.price_cents END DESC,
+  p.created_at, p.title, p.id
+LIMIT @lim OFFSET @off;
 
 -- name: CountStoreProducts :one
 -- Same filters as ListStoreProducts.
@@ -42,13 +48,21 @@ WHERE p.slug = $1 AND p.status = 'active' AND v.active;
 
 -- name: ListStoreVendors :many
 -- The vendor directory: active vendors with at least one active product.
+-- One page of them, or all without a limit (/v1).
 SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url,
        count(p.id)::int AS product_count
 FROM vendors v
 JOIN products p ON p.vendor_id = v.id AND p.status = 'active'
 WHERE v.active
 GROUP BY v.id
-ORDER BY v.name;
+ORDER BY CASE WHEN @sort::text = '-name' THEN v.name END DESC, v.name, v.id
+LIMIT sqlc.narg(lim)::int OFFSET @off::int;
+
+-- name: CountStoreVendors :one
+-- Same vendors as ListStoreVendors.
+SELECT count(*)
+FROM vendors v
+WHERE v.active AND EXISTS (SELECT 1 FROM products p WHERE p.vendor_id = v.id AND p.status = 'active');
 
 -- name: GetStoreVendorBySlug :one
 SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url, v.banner_url, v.dispatch_sla, v.cod_enabled, v.theme, v.photos,
@@ -58,6 +72,20 @@ WHERE v.slug = $1 AND v.active;
 
 -- name: ListVariantsByProduct :many
 SELECT * FROM product_variants WHERE product_id = $1 ORDER BY position, size;
+
+-- name: ListStoreCategories :many
+-- With a vendor: only those in which ListStoreProducts finds something of
+-- theirs, so a category or the parent of one.
+SELECT c.id, c.parent_id, c.name, c.slug
+FROM categories c
+WHERE sqlc.narg(vendor_slug)::text IS NULL OR c.id IN (
+        SELECT unnest(ARRAY[own.id, own.parent_id])
+        FROM products p
+        JOIN vendors v ON v.id = p.vendor_id
+        JOIN product_categories pc ON pc.product_id = p.id
+        JOIN categories own ON own.id = pc.category_id
+        WHERE p.status = 'active' AND v.active AND v.slug = sqlc.narg(vendor_slug))
+ORDER BY c.position, c.name;
 
 -- name: ListCategories :many
 SELECT c.*,

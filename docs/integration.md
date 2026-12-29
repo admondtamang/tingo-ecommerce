@@ -127,10 +127,10 @@ item starts a new cart **with a new token**, which would overwrite the one you n
 ## 4. Requests
 | Request | Body | Answer |
 |---|---|---|
-| `GET /products` | Query: `page`, `per_page` (50, at most 100), `sort` (`created_at`, or `-created_at` for newest first), `vendor`, `category` (slugs) | `{items, total, page, per_page, sort}` |
+| `GET /products` | Query: `page`, `per_page` (50, at most 100), `sort`, `vendor`, `category` (slugs; a category includes its subcategories). `sort` is `created_at` (oldest first, if you send none), `-created_at` (newest first), `price` or `-price` (highest first). Both price sorts list USD products before NPR ones | `{items, total, page, per_page, sort}` |
 | `GET /products/:slug` | | Product with `description`, `variants`, `images`, `categories` |
 | `GET /vendors` | | List: `id`, `name`, `slug`, `location`, `description`, `logo_url` (`""` = none), `product_count` |
-| `GET /categories` | | List: `id`, `name`, `slug`, `parent_slug` |
+| `GET /categories` | Query: `vendor` (slug), for only the categories that vendor sells in | List: `id`, `name`, `slug`, `parent_slug` |
 | `GET /cart` | | Cart; an empty one without a token |
 | `POST /cart/items` | `variant_id`, `quantity`, optional `replace_cart` | Cart. Adding the same size again adds to its quantity, at most 99 |
 | `PATCH /cart/items/:id` | `quantity`, 1 to 99 | Cart. `:id` is the item's `id`, not the variant's |
@@ -313,4 +313,4 @@ and `access_key` on your server too and show the order when they are signed in. 
 
 Not possible yet: paying online, cancelling or changing an order, customer accounts, a list of your orders. Ask TINGO for those.
 
-Verified against: branch `s-shop-api`, 2026-12-29 (plan S)
+Verified against: branch `s-shop-api`, 2026-12-29 (plan S); price sorts and the categories filter: plan V, same day
