@@ -26,6 +26,7 @@ UPDATE outbox SET run_at = $2, last_error = $3 WHERE id = $1;
 UPDATE outbox SET status = 'dead', last_error = $2 WHERE id = $1;
 
 -- ── Analytics (org-scoped) ─────────────────────────────────────────
+-- Nothing calls these yet. Vendors sell in different currencies: add GROUP BY currency before showing a sum.
 
 -- name: AnalyticsSummary :one
 SELECT

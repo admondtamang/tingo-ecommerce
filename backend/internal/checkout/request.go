@@ -13,7 +13,9 @@ import (
 type Request struct {
 	// ExpectedTotal is the total the customer saw; a different server total is a 409 total_changed.
 	ExpectedTotal *int64 `json:"expected_total"`
-	Site          string `json:"-"` // origin the order is placed from ("" if none was sent); set by the handler
+	// ExpectedCurrency (optional) is the currency of that total: the same number can mean another amount after a vendor's switch.
+	ExpectedCurrency *string `json:"expected_currency"`
+	Site             string  `json:"-"` // origin the order is placed from ("" if none was sent); set by the handler
 }
 
 const (

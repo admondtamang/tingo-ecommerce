@@ -6,6 +6,10 @@ The cart lives on the server (`carts`, `cart_items`). A guest is identified by a
 SHA-256 is stored; the web keeps the raw token in localStorage). A signed-in shopper has one account cart; at sign-in
 the guest cart merges into it (quantities summed, capped at 99; coupon and contact kept).
 
+**One currency per cart (plan O).** The cart has no currency column: it is the one its first line's price was typed in, and an empty
+cart is USD. Adding an item in another currency answers 409 `currency_mismatch` with the cart; the same request with `replace_cart: true`
+deletes every line and adds the item in one transaction (coupon and contact stay). Nothing is converted.
+
 ```mermaid
 sequenceDiagram
     participant W as Web (cart-provider)
@@ -23,11 +27,17 @@ sequenceDiagram
 
 ### `Calculate()` (`backend/internal/cart/calc.go`)
 A pure function, the **only** place totals are computed. For each line:
-- unavailable (product not active, vendor inactive, stock 0) → `unavailable`
+- unavailable (product not active, vendor inactive, stock 0, or a price typed in another currency than the vendor's) →
+  `unavailable`
+- in another currency than the cart (after a sign-in merge or a vendor's switch) → `currency_mismatch`, blocking
 - quantity > stock → `insufficient_stock`
 
+A line's `currency` is the one its price was typed in. When that or the vendor's currency is not the cart's, the line stays in
+`items` and `item_count` but is left out of the subtotal, vendor groups, coupon and shipping (`counts`).
+
 Then: subtotal; coupon (`coupon_invalid|expired|exhausted|min_subtotal` are reported but not blocking — the coupon just
-doesn't apply; coupons never touch shipping); vendor groups; discount split per vendor (largest remainder); **shipping**
+doesn't apply; coupons never touch shipping; amounts in coupons are USD, so a fixed value or a minimum is `coupon_invalid` on
+an NPR cart, and a percentage without a minimum works in both); vendor groups; discount split per vendor (largest remainder); **shipping**
 (below); `total = subtotal - discount + shipping`.
 
 Response shape (`Cart` in `web/lib/types.ts`):
@@ -111,14 +121,14 @@ UPS is never called while a cart row is locked: mutations read the cache inside 
 
 ## Checkout (`POST /store/checkout`)
 
-Body: `{expected_total}`. Contact, addresses, note and delivery method come **from the cart**.
+Body: `{expected_total, expected_currency?}`. Contact, addresses, note and delivery method come **from the cart**.
 
 ```mermaid
 sequenceDiagram
     participant W as Web
     participant S as checkout.Service.Place
     participant DB as Postgres
-    W->>S: POST /store/checkout {expected_total}
+    W->>S: POST /store/checkout {expected_total, expected_currency}
     S->>S: cart.Load live (refresh the UPS quote, no locks held)
     S->>DB: BEGIN, SELECT cart FOR UPDATE
     S->>S: cart.Load (cache only) + Calculate
@@ -127,14 +137,14 @@ sequenceDiagram
         S-->>W: 409 cart_invalid + fresh cart
     else coupon attached but no longer valid
         S-->>W: 409 coupon_* + fresh cart
-    else total differs from expected_total
+    else total or currency differs from what was expected
         S-->>W: 409 total_changed + fresh cart
     end
     loop items sorted by variant id (no deadlocks)
         S->>DB: UPDATE variants SET stock = stock - qty WHERE stock >= qty
     end
     S->>DB: UPDATE coupons SET used_count+1 WHERE used_count < max_uses
-    S->>DB: INSERT orders (shipping_method), vendor_orders (shipping_cents, shipping_detail), order_items
+    S->>DB: INSERT orders (currency, shipping_method), vendor_orders (shipping_cents, shipping_detail), order_items
     S->>DB: INSERT outbox (customer confirmation, vendor new-order)
     S->>DB: save the address to the book (signed in and save_address)
     S->>DB: DELETE cart, COMMIT
@@ -146,6 +156,8 @@ sequenceDiagram
 - Field keys of the 422: `contact`, `email`, `phone`, `name`, `address.<field>`, `billing.name`, `billing.<field>`, `note`.
 - A failed stock or coupon UPDATE rolls back and answers 409 with the fresh cart, so the UI shows what changed.
 - Concurrency is tested: 20 concurrent checkouts for the last unit → exactly one order.
+- `ListCartLines` reads price, status and currency in one statement, so a checkout racing a vendor's currency switch places the
+  order as it was shown or answers `cart_invalid` (tested).
 - Vendor order totals: `total = subtotal - discount share + shipping`; `commission = (subtotal - discount share) ×
   commission_bps / 10000` (never on shipping). `orders.shipping_cents` = Σ vendor shipping.
 - Every order is paid in cash (`payment_method = 'cod'`); `shipping_method` is how it travels.
@@ -155,12 +167,13 @@ sequenceDiagram
 | Code | Status | Meaning |
 |---|---|---|
 | `insufficient_stock`, `unavailable`, `cod_unavailable` | 409 (blocking) | Fix the cart before checkout (`cod_unavailable` only when no delivery option is left) |
+| `currency_mismatch` | 409 on add / blocking in cart | An item in another currency than the cart's |
 | `coupon_invalid`, `coupon_expired`, `coupon_exhausted`, `coupon_min_subtotal` | 409 at checkout / info in cart | Coupon doesn't apply |
 | `shipping_method_changed` | info in cart | The chosen delivery option is unavailable; another one is used |
 | `shipping_unavailable` | 409 | `PUT /store/cart/shipping` for an unavailable option |
-| `total_changed` | 409 | The total moved since the customer saw it; the fresh cart is attached |
+| `total_changed` | 409 | The total or its currency changed since the customer saw it; the fresh cart is attached |
 | `cart_empty` | 409 | Nothing to buy |
 | `validation_failed` | 422 | `fields` holds per-field messages |
 | `rate_limited` | 429 | `PATCH /store/cart/customer` and `PUT /store/cart/shipping`: 1 per second per IP, burst 30 (they can call UPS) |
 
-Verified against: `i-shipping` @ I6
+Verified against: `o-vendor-currency` @ O6

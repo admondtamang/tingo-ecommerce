@@ -94,7 +94,7 @@ func (h *handler) listProducts(c echo.Context) error {
 	for _, r := range rows {
 		out = append(out, ProductSummary{
 			ID: r.ID, Slug: r.Slug, Title: r.Title, Summary: r.Summary, Color: r.Color, ImageURL: r.ImageUrl,
-			Price: r.PriceCents, CompareAtPrice: r.CompareAtCents,
+			Price: r.PriceCents, Currency: r.Currency, CompareAtPrice: r.CompareAtCents,
 			Vendor:        VendorRef{ID: r.VendorID, Name: r.VendorName, Slug: r.VendorSlug},
 			CategorySlugs: nonNil(slugs[r.ID]),
 		})
@@ -149,7 +149,7 @@ func (h *handler) getProduct(c echo.Context) error {
 	detail := ProductDetail{
 		ProductSummary: ProductSummary{
 			ID: p.ID, Slug: p.Slug, Title: p.Title, Summary: p.Summary, Color: p.Color, ImageURL: p.ImageUrl,
-			Price: p.PriceCents, CompareAtPrice: p.CompareAtCents,
+			Price: p.PriceCents, Currency: p.VendorCurrency, CompareAtPrice: p.CompareAtCents,
 			Vendor:        VendorRef{ID: p.VendorID, Name: p.VendorName, Slug: p.VendorSlug},
 			CategorySlugs: make([]string, 0, len(cats)),
 		},

@@ -16,6 +16,8 @@ interface AdminContextValue {
   vendor: AdminCurrentVendor | null;
   /** Switch to another of the user's vendors. */
   selectVendor: (id: string) => void;
+  /** Reads /admin/me again, e.g. after the vendor's currency changed. */
+  refresh: () => Promise<void>;
 }
 
 /** Every vendor the user can open, flattened from their organizations. */
@@ -80,7 +82,7 @@ export function PlatformVendorScope({ vendorId, children }: { vendorId: string; 
     let alive = true;
     adminApi
       .vendor(vendorId)
-      .then((v) => alive && setVendor({ id: v.id, name: v.name, slug: v.slug, active: v.active, org_id: v.org_id, org_name: v.org_name, role: v.role }))
+      .then((v) => alive && setVendor({ id: v.id, name: v.name, slug: v.slug, active: v.active, currency: v.currency, org_id: v.org_id, org_name: v.org_name, role: v.role }))
       .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
     return () => {
       alive = false;
@@ -225,6 +227,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     };
   }, [onUnauthorized]);
 
+  const refresh = useCallback(async () => setMe(await adminApi.me()), []);
+
   async function signOut() {
     await adminApi.signOut().catch(() => undefined);
     // Full load: drop every cached admin view of this session.
@@ -310,7 +314,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AdminContext.Provider value={{ me, vendor, selectVendor: chooseVendor }}>
+    <AdminContext.Provider value={{ me, vendor, selectVendor: chooseVendor, refresh }}>
       {acting && <ActingBanner vendor={acting.vendor_name} org={acting.org_name} expiresAt={acting.expires_at} />}
       <div className="flex-1 flex flex-col md:flex-row min-h-screen">
         <aside className={`md:w-60 md:shrink-0 md:sticky ${acting ? "md:top-12 md:h-[calc(100vh-3rem)]" : "md:top-0 md:h-screen"} border-b md:border-b-0 md:border-r border-outline-variant bg-surface-container-lowest flex flex-col`}>

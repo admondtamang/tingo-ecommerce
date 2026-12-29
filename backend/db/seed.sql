@@ -25,14 +25,14 @@ WHERE (o.slug, u.email) IN (('northwind', 'owner@knitlab.co'), ('yangla', 'owner
 
 -- Base Loom has no notification email on purpose: shows that vendor emails
 -- are skipped when not configured.
-INSERT INTO vendors (org_id, name, slug, location, notification_email, commission_bps, dispatch_sla)
-SELECT o.id, v.name, v.slug, v.location, v.email, v.bps, v.sla
+INSERT INTO vendors (org_id, name, slug, location, notification_email, commission_bps, dispatch_sla, currency)
+SELECT o.id, v.name, v.slug, v.location, v.email, v.bps, v.sla, v.currency
 FROM (VALUES
-    ('northwind', 'KnitLab Studio',    'knitlab',   'Portland, OR', 'ops@knitlab.co',     1200, '24h'),
-    ('northwind', 'Northline Apparel', 'northline', 'Seattle, WA',  'orders@northline.io', 1500, '48h'),
-    ('base-loom', 'Base Loom Co.',     'base-loom', 'Austin, TX',   NULL,                  1000, '48h'),
-    ('yangla',    'Yangla Clothing',   'yangla-clothing', 'Kathmandu, Nepal', 'orders@yangla.store', 1000, '48h')
-) AS v(org, name, slug, location, email, bps, sla)
+    ('northwind', 'KnitLab Studio',    'knitlab',   'Portland, OR', 'ops@knitlab.co',     1200, '24h', 'USD'),
+    ('northwind', 'Northline Apparel', 'northline', 'Seattle, WA',  'orders@northline.io', 1500, '48h', 'USD'),
+    ('base-loom', 'Base Loom Co.',     'base-loom', 'Austin, TX',   NULL,                  1000, '48h', 'USD'),
+    ('yangla',    'Yangla Clothing',   'yangla-clothing', 'Kathmandu, Nepal', 'orders@yangla.store', 1000, '48h', 'NPR')
+) AS v(org, name, slug, location, email, bps, sla, currency)
 JOIN organizations o ON o.slug = v.org;
 
 -- Vendor pages. Base Loom has no banner on purpose: shows the fallback.
@@ -51,8 +51,8 @@ INSERT INTO categories (name, slug, position) VALUES
     ('Bottoms', 'bottoms', 3),
     ('Accessories', 'accessories', 4);
 
-INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status, price_cents, compare_at_cents, created_at)
-SELECT v.id, p.title, p.slug, p.summary, p.description, p.color, p.image, 'active', p.price, p.compare_at,
+INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status, currency, price_cents, compare_at_cents, created_at)
+SELECT v.id, p.title, p.slug, p.summary, p.description, p.color, p.image, 'active', v.currency, p.price, p.compare_at,
        now() - make_interval(mins => p.ord)
 FROM (VALUES
     (6, 'knitlab',   'Everyday Pullover Hoodie', 'everyday-pullover-hoodie', 'Heavyweight fleece, cobalt',
@@ -73,19 +73,19 @@ FROM (VALUES
     (1, 'base-loom', 'Washed Twill Cap', 'washed-twill-cap', 'Unstructured 6-panel, stone',
         'Unstructured six-panel cap in garment-washed cotton twill with an adjustable brass-buckle strap.',
         'Stone', '/products/cap_stone.jpg', 2800, NULL),
-    -- Yangla's own catalog (yangla.vercel.app): Rs 1,200 each, about $8 at 148.80 NPR/USD.
+    -- Yangla's own catalog (yangla.vercel.app): Rs 1,200 each, in paisa.
     (10, 'yangla-clothing', 'White Tee', 'white-tee', 'Thick cotton, back graphic',
         'Thick, cozy tee in 100% cotton with a small Yangla puff print on the front and the full artwork in color across the back.',
-        'White', '/products/yangla_white_tee.jpg', 800, NULL),
+        'White', '/products/yangla_white_tee.jpg', 120000, NULL),
     (9, 'yangla-clothing', 'Black Tee', 'black-tee', 'Thick cotton, back graphic',
         'Thick, cozy tee in 100% cotton with a puff print on the front and the full artwork in color across the back.',
-        'Black', '/products/yangla_black_tee.jpg', 800, NULL),
+        'Black', '/products/yangla_black_tee.jpg', 120000, NULL),
     (8, 'yangla-clothing', 'Ophanim Black Tee', 'ophanim-black-tee', 'Thick cotton, Ophanim back print',
         'Thick, cozy tee in 100% cotton with a puff print on the front. On the back, the Ophanim: an eye inside turning wheels, under BLOOD lettering.',
-        'Black', '/products/yangla_ophanim_black_tee.jpg', 800, NULL),
+        'Black', '/products/yangla_ophanim_black_tee.jpg', 120000, NULL),
     (7, 'yangla-clothing', 'Ophanim White Tee', 'ophanim-white-tee', 'Thick cotton, Ophanim back print',
         'Thick, cozy tee in 100% cotton with a puff print on the front. On the back, the Ophanim: an eye inside turning wheels, under BLOOD lettering.',
-        'White', '/products/yangla_ophanim_white_tee.jpg', 800, NULL)
+        'White', '/products/yangla_ophanim_white_tee.jpg', 120000, NULL)
 ) AS p(ord, vendor, title, slug, summary, description, color, image, price, compare_at)
 JOIN vendors v ON v.slug = p.vendor;
 

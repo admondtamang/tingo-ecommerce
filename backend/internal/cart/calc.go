@@ -16,6 +16,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// Currencies a vendor can sell in (vendors.currency). Both have 100 minor units.
+const (
+	USD = "USD"
+	NPR = "NPR"
+)
+
 // ── Response shapes (must match web/lib/types.ts) ──────────────────
 
 type VendorRef struct {
@@ -34,6 +40,7 @@ type Item struct {
 	Size        string    `json:"size"`
 	SKU         string    `json:"sku"`
 	Vendor      VendorRef `json:"vendor"`
+	Currency    string    `json:"currency"`
 	UnitPrice   int64     `json:"unit_price"`
 	Quantity    int       `json:"quantity"`
 	LineTotal   int64     `json:"line_total"`
@@ -89,6 +96,7 @@ const (
 	ErrInsufficientStock = "insufficient_stock"
 	ErrUnavailable       = "unavailable"
 	ErrCODUnavailable    = "cod_unavailable"
+	ErrCurrencyMismatch  = "currency_mismatch"
 	ErrCouponInvalid     = "coupon_invalid"
 	ErrCouponExpired     = "coupon_expired"
 	ErrCouponMinSubtotal = "coupon_min_subtotal"
@@ -127,7 +135,7 @@ type Cart struct {
 func (c Cart) Blocking() bool {
 	for _, e := range c.Errors {
 		switch e.Code {
-		case ErrInsufficientStock, ErrUnavailable, ErrCODUnavailable:
+		case ErrInsufficientStock, ErrUnavailable, ErrCODUnavailable, ErrCurrencyMismatch:
 			return true
 		}
 	}
@@ -156,7 +164,10 @@ func Calculate(in Input) Cart {
 		Customer: in.Customer,
 		Vendors:  []VendorGroup{},
 		Errors:   []Problem{},
-		Totals:   Totals{Currency: "USD"},
+		Totals:   Totals{Currency: USD},
+	}
+	if len(in.Lines) > 0 {
+		c.Totals.Currency = in.Lines[0].PriceCurrency
 	}
 
 	groups := map[uuid.UUID]*VendorGroup{}
@@ -167,9 +178,12 @@ func Calculate(in Input) Cart {
 		line := l.PriceCents * int64(qty)
 
 		switch {
-		case l.ProductStatus != "active" || !l.VendorActive || l.Stock == 0:
+		case l.ProductStatus != "active" || !l.VendorActive || l.Stock == 0 || l.PriceCurrency != l.Currency:
 			c.Errors = append(c.Errors, Problem{ErrUnavailable,
 				fmt.Sprintf("%s (%s) is no longer available.", l.Title, l.Size), &itemID})
+		case l.Currency != c.Totals.Currency:
+			c.Errors = append(c.Errors, Problem{ErrCurrencyMismatch,
+				fmt.Sprintf("%s (%s) is sold in %s, but your cart is in %s.", l.Title, l.Size, l.Currency, c.Totals.Currency), &itemID})
 		case int32(qty) > l.Stock:
 			c.Errors = append(c.Errors, Problem{ErrInsufficientStock,
 				StockMessage(l.Stock, l.Title, l.Size), &itemID})
@@ -178,10 +192,13 @@ func Calculate(in Input) Cart {
 		c.Items = append(c.Items, Item{
 			ID: l.ItemID, VariantID: l.VariantID, ProductID: l.ProductID,
 			Slug: l.Slug, Title: l.Title, ImageURL: l.ImageUrl, Color: l.Color, Size: l.Size, SKU: l.Sku,
-			Vendor:    VendorRef{ID: l.VendorID, Name: l.VendorName},
-			UnitPrice: l.PriceCents, Quantity: qty, LineTotal: line, MaxQuantity: int(l.Stock),
+			Vendor:   VendorRef{ID: l.VendorID, Name: l.VendorName},
+			Currency: l.PriceCurrency, UnitPrice: l.PriceCents, Quantity: qty, LineTotal: line, MaxQuantity: int(l.Stock),
 		})
 		c.ItemCount += qty
+		if !counts(l, c.Totals.Currency) {
+			continue // shown and flagged, but in no total
+		}
 		c.Totals.Subtotal += line
 
 		g, ok := groups[l.VendorID]
@@ -195,7 +212,7 @@ func Calculate(in Input) Cart {
 	}
 
 	if in.Coupon != nil {
-		if discount, problem := couponDiscount(*in.Coupon, c.Totals.Subtotal, in.Now); problem != nil {
+		if discount, problem := couponDiscount(*in.Coupon, c.Totals.Subtotal, c.Totals.Currency, in.Now); problem != nil {
 			c.Errors = append(c.Errors, *problem)
 		} else if c.Totals.Subtotal > 0 {
 			c.Totals.Discount = discount
@@ -208,9 +225,29 @@ func Calculate(in Input) Cart {
 	}
 	allocateDiscount(c.Vendors, c.Totals.Discount)
 
+	in.Lines = inCartCurrency(in.Lines)
 	c.applyShipping(in)
 	c.Totals.Total = c.Totals.Subtotal - c.Totals.Discount + c.Totals.Shipping
 	return c
+}
+
+// counts tells whether a line is part of the totals and shipping: both its
+// price and its vendor's fees are in the cart's currency. They differ from each
+// other after the vendor switched, until the product is repriced.
+func counts(l db.ListCartLinesRow, currency string) bool {
+	return l.PriceCurrency == currency && l.Currency == currency
+}
+
+// inCartCurrency returns the lines that count, given that the first line's
+// price sets the cart's currency.
+func inCartCurrency(lines []db.ListCartLinesRow) []db.ListCartLinesRow {
+	out := make([]db.ListCartLinesRow, 0, len(lines))
+	for _, l := range lines {
+		if counts(l, lines[0].PriceCurrency) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // applyShipping picks the method and puts its cost on the vendors and totals.
@@ -276,12 +313,12 @@ func MethodName(m string) string {
 }
 
 // CheckCoupon validates a coupon against a subtotal without a full cart.
-func CheckCoupon(cp db.Coupon, subtotal int64, now time.Time) *Problem {
-	_, p := couponDiscount(cp, subtotal, now)
+func CheckCoupon(cp db.Coupon, subtotal int64, currency string, now time.Time) *Problem {
+	_, p := couponDiscount(cp, subtotal, currency, now)
 	return p
 }
 
-func couponDiscount(cp db.Coupon, subtotal int64, now time.Time) (int64, *Problem) {
+func couponDiscount(cp db.Coupon, subtotal int64, currency string, now time.Time) (int64, *Problem) {
 	switch {
 	case !cp.Active:
 		return 0, &Problem{Code: ErrCouponInvalid, Message: fmt.Sprintf("Coupon %s is not valid.", cp.Code)}
@@ -289,9 +326,11 @@ func couponDiscount(cp db.Coupon, subtotal int64, now time.Time) (int64, *Proble
 		return 0, &Problem{Code: ErrCouponExpired, Message: fmt.Sprintf("Coupon %s has expired.", cp.Code)}
 	case cp.MaxUses != nil && cp.UsedCount >= *cp.MaxUses:
 		return 0, &Problem{Code: ErrCouponExhausted, Message: fmt.Sprintf("Coupon %s has been fully redeemed.", cp.Code)}
+	case currency != USD && (cp.Kind != "percent" || cp.MinSubtotalCents > 0): // coupon amounts are in USD
+		return 0, &Problem{Code: ErrCouponInvalid, Message: fmt.Sprintf("%s only works on orders in USD.", cp.Code)}
 	case subtotal < cp.MinSubtotalCents:
 		return 0, &Problem{Code: ErrCouponMinSubtotal,
-			Message: fmt.Sprintf("%s needs a subtotal of %s.", cp.Code, Money(cp.MinSubtotalCents))}
+			Message: fmt.Sprintf("%s needs a subtotal of %s.", cp.Code, Money(cp.MinSubtotalCents, USD))}
 	}
 	if cp.Kind == "percent" {
 		return subtotal * cp.Value / 100, nil // floor: never over-discount
@@ -305,10 +344,10 @@ func CouponDescription(cp db.Coupon) string {
 	if cp.Kind == "percent" {
 		s = fmt.Sprintf("%d%% off your order", cp.Value)
 	} else {
-		s = Money(cp.Value) + " off"
+		s = Money(cp.Value, USD) + " off"
 	}
 	if cp.MinSubtotalCents > 0 {
-		s += " orders over " + Money(cp.MinSubtotalCents)
+		s += " orders over " + Money(cp.MinSubtotalCents, USD)
 	}
 	return s
 }
@@ -342,8 +381,8 @@ func allocateDiscount(groups []VendorGroup, discount int64) {
 	}
 }
 
-// Money formats cents as $1,234.56 (USD only).
-func Money(cents int64) string {
+// Money formats minor units as $1,234.56, or as Rs 1,234 (Rs 1,234.50 when there are paisa).
+func Money(cents int64, currency string) string {
 	neg := cents < 0
 	if neg {
 		cents = -cents
@@ -353,6 +392,12 @@ func Money(cents int64) string {
 		whole = whole[:i] + "," + whole[i:]
 	}
 	s := fmt.Sprintf("$%s.%02d", whole, cents%100)
+	if currency == NPR {
+		s = "Rs " + whole
+		if cents%100 != 0 {
+			s += fmt.Sprintf(".%02d", cents%100)
+		}
+	}
 	if neg {
 		s = "-" + s
 	}

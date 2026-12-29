@@ -99,7 +99,7 @@ function ProductsScreen({ vendorId }: { vendorId?: string }) {
         id: "price",
         header: "Price",
         enableSorting: true,
-        cell: (c) => <span className="font-mono text-mono-md tabular-nums">{money(c.getValue())}</span>,
+        cell: (c) => <span className="font-mono text-mono-md tabular-nums">{money(c.getValue(), c.row.original.currency)}</span>,
         meta: { align: "right" },
       }),
       col.accessor("total_stock", {
@@ -200,7 +200,7 @@ function ProductsScreen({ vendorId }: { vendorId?: string }) {
                 </span>
               </span>
               <span className="flex flex-col items-end gap-1">
-                <span className="font-mono text-mono-md tabular-nums">{money(p.price_cents)}</span>
+                <span className="font-mono text-mono-md tabular-nums">{money(p.price_cents, p.currency)}</span>
                 <StatusPill status={p.status} />
               </span>
             </Link>

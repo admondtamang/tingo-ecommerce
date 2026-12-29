@@ -117,7 +117,7 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 			Discount: o.DiscountCents,
 			Shipping: o.ShippingCents,
 			Total:    o.TotalCents,
-			Currency: "USD",
+			Currency: o.Currency,
 		},
 		Items:        make([]OrderItem, 0, len(rows)),
 		VendorOrders: make([]VendorOrder, 0, len(vos)),

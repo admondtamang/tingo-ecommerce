@@ -111,6 +111,7 @@ type AnalyticsSummaryRow struct {
 }
 
 // ── Analytics (org-scoped) ─────────────────────────────────────────
+// Nothing calls these yet. Vendors sell in different currencies: add GROUP BY currency before showing a sum.
 func (q *Queries) AnalyticsSummary(ctx context.Context, arg AnalyticsSummaryParams) (AnalyticsSummaryRow, error) {
 	row := q.db.QueryRow(ctx, analyticsSummary, arg.OrgID, arg.Since)
 	var i AnalyticsSummaryRow

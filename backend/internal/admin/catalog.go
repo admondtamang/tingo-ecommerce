@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/google/uuid"
@@ -31,7 +33,7 @@ const (
 
 	maxVariants   = 20
 	maxStock      = 100_000
-	maxPriceCents = 100_000_000 // $1,000,000
+	maxPriceCents = 100_000_000 // $1,000,000 or Rs 1,000,000
 	maxWeightG    = 1_000_000   // 1,000 kg
 	maxDimMM      = 5_000       // 5 m
 )
@@ -58,6 +60,7 @@ type ProductForm struct {
 	Color          string        `json:"color"`
 	ImageURL       string        `json:"image_url"`
 	Status         string        `json:"status"`
+	Currency       string        `json:"currency"` // what the price was typed in; the vendor's, unless hidden by a switch
 	PriceCents     int64         `json:"price_cents"`
 	CompareAtCents *int64        `json:"compare_at_cents"`
 	CategoryIDs    []uuid.UUID   `json:"category_ids"`
@@ -132,6 +135,7 @@ type productInput struct {
 	Color          string         `json:"color"`
 	ImageURL       string         `json:"image_url"`
 	Status         string         `json:"status"`
+	Currency       string         `json:"currency"` // optional: what the price was typed in
 	PriceCents     int64          `json:"price_cents"`
 	CompareAtCents *int64         `json:"compare_at_cents"`
 	CategoryIDs    []uuid.UUID    `json:"category_ids"`
@@ -167,7 +171,7 @@ func validImageURL(s string) bool {
 
 // validate checks everything that needs no database. Field keys match the
 // form: variants.<i>.<field> for a size row.
-func (in *productInput) validate() map[string]string {
+func (in *productInput) validate(currency string) map[string]string {
 	f := map[string]string{}
 	switch {
 	case in.Title == "":
@@ -192,7 +196,7 @@ func (in *productInput) validate() map[string]string {
 	}
 	switch {
 	case in.PriceCents < 0 || in.PriceCents > maxPriceCents:
-		f["price_cents"] = "Enter a price between $0 and $1,000,000."
+		f["price_cents"] = fmt.Sprintf("Enter a price between 0 and %s.", cart.Money(maxPriceCents, currency))
 	case in.PriceCents == 0 && in.Status == ProductActive:
 		f["price_cents"] = "An active product needs a price."
 	}
@@ -269,7 +273,7 @@ func loadProductForm(ctx context.Context, q *db.Queries, p db.Product) (ProductF
 	f := ProductForm{
 		ID: p.ID, Slug: p.Slug, VendorID: p.VendorID, Title: p.Title, Summary: p.Summary,
 		Description: p.Description, Color: p.Color, ImageURL: p.ImageUrl, Status: p.Status,
-		PriceCents: p.PriceCents, CompareAtCents: p.CompareAtCents, UpdatedAt: p.UpdatedAt,
+		Currency: p.Currency, PriceCents: p.PriceCents, CompareAtCents: p.CompareAtCents, UpdatedAt: p.UpdatedAt,
 		Shipping: Shipping{
 			WeightG: p.WeightG, LengthMM: p.LengthMm, WidthMM: p.WidthMm, HeightMM: p.HeightMm,
 			WeightUnit: p.WeightUnit, DimUnit: p.DimUnit, FreeShipping: p.FreeShipping,
@@ -398,13 +402,23 @@ func slugify(s string) string {
 	return s
 }
 
+// checkCurrency refuses an amount typed in a currency the vendor no longer sells
+// in, so an old price or fee never becomes the same number in the new currency.
+func checkCurrency(typedIn, vendor string) error {
+	if typedIn == vendor {
+		return nil
+	}
+	return httpx.New(http.StatusConflict, "currency_changed",
+		fmt.Sprintf("This shop now sells in %s, but this amount was entered in %s. Enter a new one.", vendor, typedIn))
+}
+
 func (h *handler) createProduct(c echo.Context) error {
 	var in productInput
 	if err := httpx.Bind(c, &in); err != nil {
 		return err
 	}
 	in.normalize()
-	if f := in.validate(); len(f) > 0 {
+	if f := in.validate(currentVendor(c).Currency); len(f) > 0 {
 		return httpx.Validation(f)
 	}
 	ctx := c.Request().Context()
@@ -416,6 +430,13 @@ func (h *handler) createProduct(c echo.Context) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := h.q.WithTx(tx)
+	currency, err := q.ShareVendorCurrency(ctx, vendorID)
+	if err != nil {
+		return fmt.Errorf("lock vendor currency: %w", err)
+	}
+	if err := checkCurrency(cmp.Or(in.Currency, currency), currency); err != nil {
+		return err
+	}
 	if err := checkCategories(ctx, q, in); err != nil {
 		return err
 	}
@@ -426,7 +447,7 @@ func (h *handler) createProduct(c echo.Context) error {
 	p, err := q.CreateProduct(ctx, db.CreateProductParams{
 		VendorID: vendorID, Title: in.Title, Slug: slug, Summary: in.Summary, Description: in.Description,
 		Color: in.Color, ImageUrl: in.ImageURL, Status: in.Status, CodEligible: true,
-		PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents, Attributes: []byte("{}"),
+		Currency: currency, PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents, Attributes: []byte("{}"),
 		WeightG: in.WeightG, LengthMm: in.LengthMM, WidthMm: in.WidthMM, HeightMm: in.HeightMM,
 		WeightUnit: in.WeightUnit, DimUnit: in.DimUnit, FreeShipping: in.FreeShipping,
 	})
@@ -468,7 +489,7 @@ func (h *handler) updateProduct(c echo.Context) error {
 		return err
 	}
 	in.normalize()
-	f := in.validate()
+	f := in.validate(currentVendor(c).Currency)
 	if in.UpdatedAt == nil {
 		f["updated_at"] = "Missing the version you edited; reload the product."
 	}
@@ -485,11 +506,19 @@ func (h *handler) updateProduct(c echo.Context) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := h.q.WithTx(tx)
 
+	// Vendor before product: a currency switch locks in that order too.
+	currency, err := q.ShareVendorCurrency(ctx, vendorID)
+	if err != nil {
+		return fmt.Errorf("lock vendor currency: %w", err)
+	}
 	cur, err := q.LockProductForVendor(ctx, db.LockProductForVendorParams{ID: id, VendorID: vendorID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.NotFound("Product not found.")
 	}
 	if err != nil {
+		return err
+	}
+	if err := checkCurrency(cmp.Or(in.Currency, cur.Currency), currency); err != nil {
 		return err
 	}
 	if !cur.UpdatedAt.Equal(*in.UpdatedAt) {
@@ -502,7 +531,7 @@ func (h *handler) updateProduct(c echo.Context) error {
 		ID: id, ExpectedUpdatedAt: cur.UpdatedAt,
 		Title: in.Title, Summary: in.Summary, Description: in.Description,
 		Color: in.Color, ImageUrl: in.ImageURL, Status: in.Status,
-		PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents,
+		Currency: currency, PriceCents: in.PriceCents, CompareAtCents: in.CompareAtCents,
 		WeightG: in.WeightG, LengthMm: in.LengthMM, WidthMm: in.WidthMM, HeightMm: in.HeightMM,
 		WeightUnit: in.WeightUnit, DimUnit: in.DimUnit, FreeShipping: in.FreeShipping,
 	})

@@ -71,8 +71,8 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                       </p>
                     </div>
                     <p className="text-right font-body text-body-sm text-on-surface-variant whitespace-nowrap">
-                      {it.quantity} × {money(it.unit_price_cents)}
-                      <span className={`block text-on-surface ${cls.price}`}>{money(it.line_total_cents)}</span>
+                      {it.quantity} × {money(it.unit_price_cents, order.currency)}
+                      <span className={`block text-on-surface ${cls.price}`}>{money(it.line_total_cents, order.currency)}</span>
                     </p>
                   </li>
                 ))}
@@ -80,25 +80,25 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
               <dl className="flex flex-col gap-2 pt-3 border-t border-outline-variant font-body text-body-md">
                 <div className="flex justify-between">
                   <dt className="text-on-surface-variant">Subtotal</dt>
-                  <dd className={cls.price}>{money(order.subtotal_cents)}</dd>
+                  <dd className={cls.price}>{money(order.subtotal_cents, order.currency)}</dd>
                 </div>
                 {order.discount_cents > 0 && (
                   <div className="flex justify-between">
                     <dt className="text-on-surface-variant">Discount share{order.coupon_code && ` (${order.coupon_code})`}</dt>
-                    <dd className={`${cls.price} text-success`}>−{money(order.discount_cents)}</dd>
+                    <dd className={`${cls.price} text-success`}>−{money(order.discount_cents, order.currency)}</dd>
                   </div>
                 )}
                 <div className="flex justify-between">
                   <dt className="text-on-surface-variant">Shipping ({shippingMethodLabel(order.shipping_method)})</dt>
-                  <dd className={cls.price}>{order.shipping_cents === 0 ? "Free" : money(order.shipping_cents)}</dd>
+                  <dd className={cls.price}>{order.shipping_cents === 0 ? "Free" : money(order.shipping_cents, order.currency)}</dd>
                 </div>
                 <div className="flex justify-between font-semibold">
                   <dt>Collect on delivery</dt>
-                  <dd className={cls.price}>{money(order.total_cents)}</dd>
+                  <dd className={cls.price}>{money(order.total_cents, order.currency)}</dd>
                 </div>
                 <div className="flex justify-between text-body-sm text-on-surface-variant">
                   <dt>Platform commission</dt>
-                  <dd className={cls.price}>{money(order.commission_cents)}</dd>
+                  <dd className={cls.price}>{money(order.commission_cents, order.currency)}</dd>
                 </div>
               </dl>
             </section>

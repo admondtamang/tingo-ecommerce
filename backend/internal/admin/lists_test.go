@@ -90,9 +90,9 @@ func TestOrderListParams(t *testing.T) {
 	yangla := vendorID(t, d, "yangla-clothing")
 	ophanim, _ := variantStock(t, d, "YG-TE-OPB-M")
 	white, _ := variantStock(t, d, "YG-TE-WHT-M")
-	placeOrder(t, e, ophanim, 2) // 1600
-	placeOrder(t, e, white, 3)   // 2400
-	placeOrder(t, e, white, 1)   // 800
+	placeOrder(t, e, ophanim, 2) // 240000
+	placeOrder(t, e, white, 3)   // 360000
+	placeOrder(t, e, white, 1)   // 120000
 	super := signIn(t, e, "admin@tingo.store")
 	base := vendorPath(yangla) + "/orders"
 

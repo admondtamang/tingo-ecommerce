@@ -17,6 +17,8 @@ feed `{items, next_cursor}`.
 
 ## SQL pattern
 - Sort: one `CASE` per direction plus an `id` tie-breaker, so offset pages never repeat or skip rows.
+- Sorting by `price` or `total` groups by currency first (NPR, then USD), then by amount: Rs 1,200 is not more than $74.
+  Products use `products.currency`, orders `orders.currency`. Other sorts ignore the currency.
 - Optional filters: `(sqlc.narg(x) IS NULL OR col = sqlc.narg(x))`. The pool sets `plan_cache_mode=force_custom_plan`
   so Postgres plans each call with its real values (`internal/database`).
 
@@ -37,4 +39,4 @@ At 50k products / 200k orders some sorts still exceed 50 ms (orders default 66�
 product sorts by title/price/stock 350–410 ms). Fixes are listed in the F plan §6. The storefront still loads all
 products (F6–F7 not built).
 
-Verified against: `main` @ 72155b4
+Verified against: `main` @ 72155b4; currency sort `o-vendor-currency` @ O3

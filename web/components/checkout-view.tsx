@@ -124,7 +124,8 @@ export function CheckoutView() {
     );
   }
 
-  const shownTotal = cart.totals.total;
+  const { total: shownTotal, currency: shownCurrency } = cart.totals;
+  const mismatch = cart.errors.find((e) => e.code === "currency_mismatch");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -145,7 +146,7 @@ export function CheckoutView() {
     }
     try {
       // The total on screen: if the server's differs, it answers 409 total_changed and the shopper sees the new one.
-      const order = await checkoutApi.placeOrder({ expected_total: shownTotal });
+      const order = await checkoutApi.placeOrder({ expected_total: shownTotal, expected_currency: shownCurrency });
       await reload();
       router.push(`/orders/${order.number}`);
     } catch (err) {
@@ -234,16 +235,22 @@ export function CheckoutView() {
                     {i.color} · Size {i.size} · Qty {i.quantity}
                   </p>
                 </div>
-                <span className={cls.price}>{money(i.line_total)}</span>
+                <span className={cls.price}>{money(i.line_total, i.currency)}</span>
               </li>
             ))}
           </ul>
           <div className="border-t border-outline-variant pt-4">
             <TotalsList totals={cart.totals} couponCode={cart.coupon?.code} totalLabel="Due on delivery" />
           </div>
-          {failure && <Notice>{failure}</Notice>}
-          <button type="submit" className={cls.btnPrimary} disabled={submitting}>
-            {submitting ? "Placing order…" : `Place order · ${money(cart.totals.total)}`}
+          {mismatch ? (
+            <Notice>
+              {mismatch.message} <Link href="/cart" className="underline font-semibold">Go to cart</Link>
+            </Notice>
+          ) : (
+            failure && <Notice>{failure}</Notice>
+          )}
+          <button type="submit" className={cls.btnPrimary} disabled={submitting || !!mismatch}>
+            {submitting ? "Placing order…" : `Place order · ${money(shownTotal, shownCurrency)}`}
           </button>
         </aside>
       </div>
@@ -256,7 +263,7 @@ function DeliverySection({ cart, onChoose }: { cart: Cart; onChoose: (m: Shippin
   const changed = cart.errors.find((e) => e.code === "shipping_method_changed");
   const vendorName = (id: string) => cart.vendors.find((v) => v.vendor.id === id)?.vendor.name ?? "Seller";
   const label = (o: ShippingOption) => (o.method === "ups" ? (o.service ?? "UPS") : "Cash on delivery");
-  const price = (o: ShippingOption) => (o.total === 0 ? "Free" : money(o.total));
+  const price = (o: ShippingOption) => (o.total === 0 ? "Free" : money(o.total, cart.totals.currency));
   return (
     <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
       <h2 id="delivery-heading" className="text-headline-md font-semibold">Delivery</h2>
@@ -289,7 +296,7 @@ function DeliverySection({ cart, onChoose }: { cart: Cart; onChoose: (m: Shippin
                     {o.vendors.map((v) => (
                       <span key={v.vendor_id} className="flex justify-between gap-3">
                         <span className="text-on-surface-variant truncate">{vendorName(v.vendor_id)}</span>
-                        <span className="font-mono tabular-nums">{v.cents === 0 ? "Free" : money(v.cents)}</span>
+                        <span className="font-mono tabular-nums">{v.cents === 0 ? "Free" : money(v.cents, cart.totals.currency)}</span>
                       </span>
                     ))}
                   </span>

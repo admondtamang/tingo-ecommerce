@@ -73,8 +73,8 @@ function Product({ product: p, large }: { product: ProductSummary; large: boolea
         <h3 className="text-[17px]/[24px] md:text-[20px]/[28px] group-hover:text-primary">{p.title}</h3>
         <p className="font-body text-body-md md:text-body-lg text-on-surface-variant line-clamp-2">{p.summary}</p>
         <p className="mt-1 font-body text-body-lg tabular-nums">
-          {money(p.price)}
-          {p.compare_at_price && <s className="ml-2 text-on-surface-variant">{money(p.compare_at_price)}</s>}
+          {money(p.price, p.currency)}
+          {p.compare_at_price && <s className="ml-2 text-on-surface-variant">{money(p.compare_at_price, p.currency)}</s>}
         </p>
       </div>
     </Link>

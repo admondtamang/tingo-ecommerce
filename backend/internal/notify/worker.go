@@ -186,10 +186,10 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, pl checkout.Order
 	data := customerEmail{
 		Number:   o.Number,
 		Name:     o.CustomerName,
-		Subtotal: cart.Money(o.Totals.Subtotal),
-		Shipping: shippingLabel(o.Totals.Shipping),
+		Subtotal: cart.Money(o.Totals.Subtotal, o.Totals.Currency),
+		Shipping: shippingLabel(o.Totals.Shipping, o.Totals.Currency),
 		Method:   cart.MethodName(o.ShippingMethod),
-		Total:    cart.Money(o.Totals.Total),
+		Total:    cart.Money(o.Totals.Total, o.Totals.Currency),
 		Address:  addressOf(o),
 		OrderURL: orderURL(cmp.Or(pl.Site, p.d.Cfg.StoreURL), o.Number),
 	}
@@ -197,19 +197,19 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, pl checkout.Order
 		data.Billing = &addressLines{Name: b.Name, Lines: b.Lines()}
 	}
 	if o.Totals.Discount > 0 {
-		data.Discount = cart.Money(o.Totals.Discount)
+		data.Discount = cart.Money(o.Totals.Discount, o.Totals.Currency)
 		if o.CouponCode != nil {
 			data.CouponCode = *o.CouponCode
 		}
 	}
 	itemsByVendor := map[uuid.UUID]int32{}
 	for _, it := range o.Items {
-		data.Items = append(data.Items, rowOf(it))
+		data.Items = append(data.Items, rowOf(it, o.Totals.Currency))
 		itemsByVendor[it.Vendor.ID] += it.Quantity
 	}
 	for _, vo := range o.VendorOrders {
 		data.Packages = append(data.Packages, packageRow{
-			Vendor: vo.Vendor.Name, Items: itemsByVendor[vo.Vendor.ID], Shipping: shippingLabel(vo.Shipping), Total: cart.Money(vo.Total),
+			Vendor: vo.Vendor.Name, Items: itemsByVendor[vo.Vendor.ID], Shipping: shippingLabel(vo.Shipping, o.Totals.Currency), Total: cart.Money(vo.Total, o.Totals.Currency),
 		})
 	}
 	html, text, err := render(customerHTML, customerText, data)
@@ -244,16 +244,16 @@ func (p *Processor) sendVendorNewOrder(ctx context.Context, orderID, vendorID uu
 	data := vendorEmail{
 		Number:   o.Number,
 		Vendor:   vo.VendorName,
-		Subtotal: cart.Money(vo.SubtotalCents),
+		Subtotal: cart.Money(vo.SubtotalCents, o.Totals.Currency),
 		Method:   cart.MethodName(o.ShippingMethod),
-		Shipping: shippingLabel(vo.ShippingCents),
-		Total:    cart.Money(vo.TotalCents),
+		Shipping: shippingLabel(vo.ShippingCents, o.Totals.Currency),
+		Total:    cart.Money(vo.TotalCents, o.Totals.Currency),
 		Customer: o.CustomerName,
 		Address:  addressOf(o),
 		Note:     o.Note,
 	}
 	if vo.DiscountCents > 0 {
-		data.Discount = cart.Money(vo.DiscountCents)
+		data.Discount = cart.Money(vo.DiscountCents, o.Totals.Currency)
 	}
 	if o.Email != nil {
 		data.Email = *o.Email
@@ -263,7 +263,7 @@ func (p *Processor) sendVendorNewOrder(ctx context.Context, orderID, vendorID uu
 	}
 	for _, it := range o.Items {
 		if it.Vendor.ID == vendorID {
-			data.Items = append(data.Items, rowOf(it))
+			data.Items = append(data.Items, rowOf(it, o.Totals.Currency))
 		}
 	}
 	html, text, err := render(vendorHTML, vendorText, data)
@@ -278,14 +278,14 @@ func (p *Processor) sendVendorNewOrder(ctx context.Context, orderID, vendorID uu
 	})
 }
 
-func rowOf(it checkout.OrderItem) itemRow {
+func rowOf(it checkout.OrderItem, currency string) itemRow {
 	variant := it.Size
 	if it.Color != "" {
 		variant = it.Color + " · " + it.Size
 	}
 	return itemRow{
 		Title: it.Title, Variant: variant, Quantity: it.Quantity,
-		UnitPrice: cart.Money(it.UnitPrice), LineTotal: cart.Money(it.LineTotal),
+		UnitPrice: cart.Money(it.UnitPrice, currency), LineTotal: cart.Money(it.LineTotal, currency),
 	}
 }
 
@@ -293,11 +293,11 @@ func addressOf(o checkout.Order) addressLines {
 	return addressLines{Name: o.CustomerName, Lines: o.ShippingAddress.Lines()}
 }
 
-func shippingLabel(cents int64) string {
+func shippingLabel(cents int64, currency string) string {
 	if cents == 0 {
 		return "Free"
 	}
-	return cart.Money(cents)
+	return cart.Money(cents, currency)
 }
 
 // sendPasswordEmail creates the one-time link now (no usable secret waits in

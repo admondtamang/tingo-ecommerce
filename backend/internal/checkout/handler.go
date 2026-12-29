@@ -82,6 +82,7 @@ func findOrder(ctx context.Context, q *db.Queries, number, key string, userID uu
 type AccountOrder struct {
 	Number    string    `json:"number"`
 	Total     int64     `json:"total"`
+	Currency  string    `json:"currency"`
 	ItemCount int32     `json:"item_count"`
 	Statuses  []string  `json:"statuses"` // distinct statuses of its vendor packages
 	CreatedAt time.Time `json:"created_at"`
@@ -96,7 +97,7 @@ func (h *handler) accountOrders(c echo.Context) error {
 	}
 	out := make([]AccountOrder, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, AccountOrder{Number: r.Number, Total: r.TotalCents, ItemCount: r.ItemCount, Statuses: r.Statuses, CreatedAt: r.CreatedAt})
+		out = append(out, AccountOrder{Number: r.Number, Total: r.TotalCents, Currency: r.Currency, ItemCount: r.ItemCount, Statuses: r.Statuses, CreatedAt: r.CreatedAt})
 	}
 	return c.JSON(http.StatusOK, out)
 }

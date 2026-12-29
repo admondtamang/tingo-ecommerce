@@ -7,11 +7,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote } from "@/lib/format";
-import type { AdminVendorDetail, AdminVendorProfileInput, FullAddress } from "@/lib/types";
+import type { AdminVendorDetail, AdminVendorProfileInput, Currency, FullAddress } from "@/lib/types";
 import { AddressFields, emptyAddress } from "../address-fields";
-import { TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
+import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
-import { AdminHeader, useOnUnauthorized, useVendor } from "./admin-shell";
+import { AdminHeader, useAdmin, useOnUnauthorized, useVendor, useVendorLinks } from "./admin-shell";
 import { adminKeys } from "./query-keys";
 
 /** A path or https link the browser can show as a preview. */
@@ -144,13 +144,103 @@ export function StorePageView() {
             </button>
           </form>
         )}
-        {detail && <ShippingSettings initial={detail} />}
+        {detail && detail.role === "owner" && <CurrencySettings key={detail.id} detail={detail} onSwitched={setDetail} />}
+        {/* A new vendor or currency starts the form over with its own fee, UPS setting and address. */}
+        {detail && <ShippingSettings key={`${detail.id}-${detail.currency}`} initial={detail} />}
       </div>
     </>
   );
 }
 
-/** Cash-on-delivery fee, UPS on/off and the ship-from address UPS rates are calculated from. */
+const currencyNames: Record<Currency, string> = { USD: "US dollar ($)", NPR: "Nepalese rupee (Rs)" };
+
+/** What the vendor sells in. Picking another one first shows what the switch does; nothing changes until it is confirmed. */
+function CurrencySettings({ detail, onSwitched }: { detail: AdminVendorDetail; onSwitched: (v: AdminVendorDetail) => void }) {
+  const { refresh } = useAdmin();
+  const links = useVendorLinks();
+  const onUnauthorized = useOnUnauthorized();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState(detail.currency);
+  const [hidden, setHidden] = useState<number | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function switchCurrency() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const v = await adminApi.updateCurrency(detail.id, picked);
+      setHidden(v.hidden_products);
+      onSwitched(v);
+      void qc.invalidateQueries({ queryKey: adminKeys.all });
+      // The switch is done either way, and the product form reads the vendor again.
+      refresh().catch(onUnauthorized);
+    } catch (err) {
+      if (!onUnauthorized(err)) setFailure(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-5`} aria-labelledby="currency-h">
+      <div>
+        <h2 id="currency-h" className="text-title-lg font-semibold">
+          Currency
+        </h2>
+        <p className="font-body text-body-sm text-on-surface-variant">Your prices, delivery fee and new orders are in this currency. Past orders keep theirs.</p>
+      </div>
+      <SelectField
+        id="currency"
+        label="You sell in"
+        value={picked}
+        onChange={(v) => {
+          setPicked(v as Currency);
+          setHidden(null);
+          setFailure(null);
+        }}
+        className="max-w-xs"
+      >
+        {Object.entries(currencyNames).map(([code, name]) => (
+          <option key={code} value={code}>
+            {name}
+          </option>
+        ))}
+      </SelectField>
+      {picked !== detail.currency && (
+        <Notice tone="info">
+          {detail.currency === "USD"
+            ? "Switching hides your active products until you enter new prices, sets your delivery fee to 0 and turns off UPS, which needs prices in dollars."
+            : "Switching hides your active products until you enter new prices, and sets your delivery fee to 0."}
+          <span className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={cls.btnPrimary.replace("h-12", "h-10")} onClick={switchCurrency} disabled={busy}>
+              {busy ? "Switching…" : `Switch to ${currencyNames[picked]}`}
+            </button>
+            <button type="button" className={cls.btnSecondary} onClick={() => setPicked(detail.currency)} disabled={busy}>
+              Cancel
+            </button>
+          </span>
+        </Notice>
+      )}
+      {failure && <Notice>{failure}</Notice>}
+      {hidden !== null && (
+        <Notice tone="info">
+          You now sell in {currencyNames[detail.currency]}.{" "}
+          {hidden > 0 && (
+            <>
+              {hidden === 1 ? "1 product is" : `${hidden} products are`} hidden until you enter a new price and set the status to active.{" "}
+              <Link href={links.products} className="underline font-semibold">
+                Go to products
+              </Link>
+            </>
+          )}
+        </Notice>
+      )}
+    </section>
+  );
+}
+
+/** Cash-on-delivery fee, UPS on/off and the ship-from address UPS rates are calculated from. UPS is for USD vendors only. */
 function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
   const vendor = useVendor();
   const onUnauthorized = useOnUnauthorized();
@@ -160,6 +250,7 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [note, setNote] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const usd = initial.currency === "USD";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -172,7 +263,7 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
     setBusy(true);
     setNote(null);
     try {
-      const v = await adminApi.updateShipping(vendor.id, { cod_fee_cents: cents, ups_enabled: ups, ship_from: hasAddress ? shipFrom : null });
+      const v = await adminApi.updateShipping(vendor.id, { cod_fee_cents: cents, ups_enabled: ups, ship_from: hasAddress ? shipFrom : null, currency: initial.currency });
       setFee(centsToInput(v.cod_fee_cents));
       setUps(v.ups_enabled);
       setShipFrom(v.ship_from ?? emptyAddress());
@@ -200,12 +291,13 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
           Shipping
         </h2>
         <p className="font-body text-body-sm text-on-surface-variant">
-          Customers choose cash on delivery or UPS at checkout. With several vendors in one order, each vendor&apos;s fee is added.
+          {usd ? "Customers choose cash on delivery or UPS at checkout." : "Your orders go out cash on delivery. UPS is only for shops that sell in US dollars."} With several
+          vendors in one order, each vendor&apos;s fee is added.
         </p>
       </div>
       <TextField
         id="cod_fee"
-        label="Cash-on-delivery fee per order (USD)"
+        label={`Cash-on-delivery fee per order (${initial.currency})`}
         inputMode="decimal"
         value={fee}
         onChange={setFee}
@@ -213,24 +305,28 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
         hint="0 for free delivery."
         className="max-w-xs"
       />
-      <div>
-        <label className="flex items-center gap-2 font-body text-body-md">
-          <input type="checkbox" className="size-5 accent-primary" checked={ups} onChange={(e) => setUps(e.target.checked)} />
-          Ship with UPS
-        </label>
-        {errors.ups_enabled ? (
-          <p className="mt-1 font-body text-body-sm text-error">{errors.ups_enabled}</p>
-        ) : (
-          <p className="mt-1 font-body text-body-sm text-on-surface-variant">
-            Off means cash on delivery only, and UPS is not offered for carts with your products.
-          </p>
-        )}
-      </div>
-      <fieldset className="flex flex-col gap-3">
-        <legend className="text-title-md font-semibold mb-1">Ship-from address</legend>
-        <p className="font-body text-body-sm text-on-surface-variant">Where UPS picks up. Needed for UPS rates.</p>
-        <AddressFields idPrefix="ship_from" value={shipFrom} onChange={setShipFrom} errors={addressErrors} />
-      </fieldset>
+      {usd && (
+        <>
+          <div>
+            <label className="flex items-center gap-2 font-body text-body-md">
+              <input type="checkbox" className="size-5 accent-primary" checked={ups} onChange={(e) => setUps(e.target.checked)} />
+              Ship with UPS
+            </label>
+            {errors.ups_enabled ? (
+              <p className="mt-1 font-body text-body-sm text-error">{errors.ups_enabled}</p>
+            ) : (
+              <p className="mt-1 font-body text-body-sm text-on-surface-variant">
+                Off means cash on delivery only, and UPS is not offered for carts with your products.
+              </p>
+            )}
+          </div>
+          <fieldset className="flex flex-col gap-3">
+            <legend className="text-title-md font-semibold mb-1">Ship-from address</legend>
+            <p className="font-body text-body-sm text-on-surface-variant">Where UPS picks up. Needed for UPS rates.</p>
+            <AddressFields idPrefix="ship_from" value={shipFrom} onChange={setShipFrom} errors={addressErrors} />
+          </fieldset>
+        </>
+      )}
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       <button type="submit" className={`${cls.btnPrimary} self-start px-6`} disabled={busy}>
         {busy ? "Saving…" : "Save shipping"}

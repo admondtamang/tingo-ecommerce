@@ -110,7 +110,7 @@ export function AccountView() {
                         {dateFmt.format(new Date(o.created_at))} · {o.item_count} item{o.item_count === 1 ? "" : "s"} · {orderStatus(o.statuses)}
                       </span>
                     </span>
-                    <span className={cls.price}>{money(o.total)}</span>
+                    <span className={cls.price}>{money(o.total, o.currency)}</span>
                     <ChevronRight className="size-[18px] text-on-surface-variant" aria-hidden="true" />
                   </Link>
                 </li>

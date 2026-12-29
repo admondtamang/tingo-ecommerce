@@ -219,7 +219,7 @@ func (q *Queries) DecrementStock(ctx context.Context, arg DecrementStockParams) 
 
 const getAdminVendorOrder = `-- name: GetAdminVendorOrder :one
 SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
-       o.shipping_method, v.name AS vendor_name
+       o.shipping_method, o.currency, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
@@ -253,6 +253,7 @@ type GetAdminVendorOrderRow struct {
 	Note            string          `json:"note"`
 	CouponCode      *string         `json:"coupon_code"`
 	ShippingMethod  string          `json:"shipping_method"`
+	Currency        string          `json:"currency"`
 	VendorName      string          `json:"vendor_name"`
 }
 
@@ -281,13 +282,14 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 		&i.Note,
 		&i.CouponCode,
 		&i.ShippingMethod,
+		&i.Currency,
 		&i.VendorName,
 	)
 	return i, err
 }
 
 const getOrderByID = `-- name: GetOrderByID :one
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method FROM orders WHERE id = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -312,13 +314,14 @@ func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 		&i.CreatedAt,
 		&i.BillingAddress,
 		&i.ShippingMethod,
+		&i.Currency,
 	)
 	return i, err
 }
 
 const getOrderByNumber = `-- name: GetOrderByNumber :one
 
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method FROM orders WHERE number = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency FROM orders WHERE number = $1
 `
 
 // ── Reads ──────────────────────────────────────────────────────────
@@ -344,15 +347,16 @@ func (q *Queries) GetOrderByNumber(ctx context.Context, number string) (Order, e
 		&i.CreatedAt,
 		&i.BillingAddress,
 		&i.ShippingMethod,
+		&i.Currency,
 	)
 	return i, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency
 `
 
 type InsertOrderParams struct {
@@ -370,6 +374,7 @@ type InsertOrderParams struct {
 	ShippingCents   int64           `json:"shipping_cents"`
 	TotalCents      int64           `json:"total_cents"`
 	ShippingMethod  string          `json:"shipping_method"`
+	Currency        string          `json:"currency"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order, error) {
@@ -388,6 +393,7 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		arg.ShippingCents,
 		arg.TotalCents,
 		arg.ShippingMethod,
+		arg.Currency,
 	)
 	var i Order
 	err := row.Scan(
@@ -409,6 +415,7 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		&i.CreatedAt,
 		&i.BillingAddress,
 		&i.ShippingMethod,
+		&i.Currency,
 	)
 	return i, err
 }
@@ -502,7 +509,7 @@ func (q *Queries) InsertVendorOrder(ctx context.Context, arg InsertVendorOrderPa
 const listAdminVendorOrders = `-- name: ListAdminVendorOrders :many
 
 SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
-       o.number, o.customer_name, o.email, o.phone,
+       o.number, o.customer_name, o.email, o.phone, o.currency,
        v.id AS vendor_id, v.name AS vendor_name,
        (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.vendor_order_id = vo.id)::int AS item_count
 FROM vendor_orders vo
@@ -519,6 +526,7 @@ WHERE vo.vendor_id = $1
 ORDER BY
   CASE WHEN $6::text = 'created_at'  THEN vo.created_at END ASC,
   CASE WHEN $6::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN $6::text IN ('total', '-total') THEN o.currency END,
   CASE WHEN $6::text = 'total'       THEN vo.total_cents END ASC,
   CASE WHEN $6::text = '-total'      THEN vo.total_cents END DESC,
   CASE WHEN $6::text = 'number'      THEN o.number END ASC,
@@ -550,6 +558,7 @@ type ListAdminVendorOrdersRow struct {
 	CustomerName string    `json:"customer_name"`
 	Email        *string   `json:"email"`
 	Phone        *string   `json:"phone"`
+	Currency     string    `json:"currency"`
 	VendorID     uuid.UUID `json:"vendor_id"`
 	VendorName   string    `json:"vendor_name"`
 	ItemCount    int32     `json:"item_count"`
@@ -585,6 +594,7 @@ func (q *Queries) ListAdminVendorOrders(ctx context.Context, arg ListAdminVendor
 			&i.CustomerName,
 			&i.Email,
 			&i.Phone,
+			&i.Currency,
 			&i.VendorID,
 			&i.VendorName,
 			&i.ItemCount,
@@ -640,7 +650,7 @@ func (q *Queries) ListOrderItems(ctx context.Context, orderID uuid.UUID) ([]Orde
 const listPlatformVendorOrders = `-- name: ListPlatformVendorOrders :many
 
 SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
-       o.number, o.customer_name, o.email, o.phone,
+       o.number, o.customer_name, o.email, o.phone, o.currency,
        v.id AS vendor_id, v.name AS vendor_name,
        (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.vendor_order_id = vo.id)::int AS item_count
 FROM vendor_orders vo
@@ -657,6 +667,7 @@ WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
 ORDER BY
   CASE WHEN $6::text = 'created_at'  THEN vo.created_at END ASC,
   CASE WHEN $6::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN $6::text IN ('total', '-total') THEN o.currency END,
   CASE WHEN $6::text = 'total'       THEN vo.total_cents END ASC,
   CASE WHEN $6::text = '-total'      THEN vo.total_cents END DESC,
   CASE WHEN $6::text = 'number'      THEN o.number END ASC,
@@ -688,6 +699,7 @@ type ListPlatformVendorOrdersRow struct {
 	CustomerName string    `json:"customer_name"`
 	Email        *string   `json:"email"`
 	Phone        *string   `json:"phone"`
+	Currency     string    `json:"currency"`
 	VendorID     uuid.UUID `json:"vendor_id"`
 	VendorName   string    `json:"vendor_name"`
 	ItemCount    int32     `json:"item_count"`
@@ -722,6 +734,7 @@ func (q *Queries) ListPlatformVendorOrders(ctx context.Context, arg ListPlatform
 			&i.CustomerName,
 			&i.Email,
 			&i.Phone,
+			&i.Currency,
 			&i.VendorID,
 			&i.VendorName,
 			&i.ItemCount,
@@ -737,7 +750,7 @@ func (q *Queries) ListPlatformVendorOrders(ctx context.Context, arg ListPlatform
 }
 
 const listUserOrders = `-- name: ListUserOrders :many
-SELECT o.number, o.total_cents, o.created_at,
+SELECT o.number, o.total_cents, o.currency, o.created_at,
        (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id)::int AS item_count,
        COALESCE((SELECT array_agg(DISTINCT vo.status) FROM vendor_orders vo WHERE vo.order_id = o.id), '{}')::text[] AS statuses
 FROM orders o
@@ -749,6 +762,7 @@ LIMIT 50
 type ListUserOrdersRow struct {
 	Number     string    `json:"number"`
 	TotalCents int64     `json:"total_cents"`
+	Currency   string    `json:"currency"`
 	CreatedAt  time.Time `json:"created_at"`
 	ItemCount  int32     `json:"item_count"`
 	Statuses   []string  `json:"statuses"`
@@ -767,6 +781,7 @@ func (q *Queries) ListUserOrders(ctx context.Context, userID uuid.NullUUID) ([]L
 		if err := rows.Scan(
 			&i.Number,
 			&i.TotalCents,
+			&i.Currency,
 			&i.CreatedAt,
 			&i.ItemCount,
 			&i.Statuses,

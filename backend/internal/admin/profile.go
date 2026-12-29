@@ -10,6 +10,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/google/uuid"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/labstack/echo/v4"
@@ -91,12 +92,13 @@ func (h *handler) updateVendorProfile(c echo.Context) error {
 // Edited by the vendor's org members on the store page: the cash-on-delivery
 // fee, whether the vendor ships with UPS, and the ship-from address UPS needs.
 
-const maxCODFeeCents = 100_000 // $1,000
+const maxCODFeeCents = 100_000 // $1,000 or Rs 1,000
 
 type shippingInput struct {
 	CODFeeCents int64            `json:"cod_fee_cents"`
 	UPSEnabled  bool             `json:"ups_enabled"`
 	ShipFrom    *address.Address `json:"ship_from"` // nil keeps no address (or removes it)
+	Currency    string           `json:"currency"`  // the one the fee was typed in; empty: the vendor's
 }
 
 func (h *handler) updateVendorShipping(c echo.Context) error {
@@ -104,9 +106,10 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	if err := httpx.Bind(c, &in); err != nil {
 		return err
 	}
+	v := currentVendor(c)
 	f := map[string]string{}
 	if in.CODFeeCents < 0 || in.CODFeeCents > maxCODFeeCents {
-		f["cod_fee_cents"] = "Enter a fee between $0 and $1,000."
+		f["cod_fee_cents"] = fmt.Sprintf("Enter a fee between 0 and %s.", cart.Money(maxCODFeeCents, v.Currency))
 	}
 	if in.ShipFrom != nil {
 		in.ShipFrom.Normalize()
@@ -120,7 +123,6 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	v := currentVendor(c)
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -132,6 +134,12 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	cur, err := q.LockVendor(ctx, v.ID)
 	if err != nil {
 		return fmt.Errorf("lock vendor: %w", err)
+	}
+	if err := checkCurrency(cmp.Or(in.Currency, cur.Currency), cur.Currency); err != nil {
+		return err
+	}
+	if in.UPSEnabled && cur.Currency != cart.USD { // checked under the lock: a switch may have just happened
+		return httpx.Validation(map[string]string{"ups_enabled": "UPS is only for vendors that sell in USD."})
 	}
 	shipFrom := cur.ShipFromAddressID
 	if in.ShipFrom != nil {
@@ -173,6 +181,57 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	}
 	c.Set(ctxVendor, updated)
 	return h.getVendor(c)
+}
+
+// ── Currency (plan O) ────────────────────────────────────────────────
+// Switched by the vendor's owners. Prices typed in the old currency would be
+// wrong numbers in the new one, so the products are hidden until repriced.
+
+type currencySwitch struct {
+	VendorDetail
+	HiddenProducts int64 `json:"hidden_products"`
+}
+
+func (h *handler) updateVendorCurrency(c echo.Context) error {
+	var in struct {
+		Currency string `json:"currency"`
+	}
+	if err := httpx.Bind(c, &in); err != nil {
+		return err
+	}
+	if in.Currency != cart.USD && in.Currency != cart.NPR {
+		return httpx.Validation(map[string]string{"currency": "Choose USD or NPR."})
+	}
+	ctx := c.Request().Context()
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := h.q.WithTx(tx)
+
+	v, err := q.LockVendor(ctx, currentVendor(c).ID)
+	if err != nil {
+		return fmt.Errorf("lock vendor: %w", err)
+	}
+	var hidden int64
+	if v.Currency != in.Currency {
+		if v, err = q.SwitchVendorCurrency(ctx, db.SwitchVendorCurrencyParams{ID: v.ID, Currency: in.Currency}); err != nil {
+			return fmt.Errorf("switch currency: %w", err)
+		}
+		if hidden, err = q.HideVendorProducts(ctx, v.ID); err != nil {
+			return fmt.Errorf("hide products: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	c.Set(ctxVendor, v)
+	d, err := h.vendorDetail(c)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, currencySwitch{d, hidden})
 }
 
 // ── Standard package (super admin) ───────────────────────────────────

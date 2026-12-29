@@ -14,8 +14,8 @@ WHERE id = $1 AND active
 
 -- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING *;
 
 -- name: InsertVendorOrder :one
@@ -49,7 +49,7 @@ ORDER BY v.name;
 
 -- name: ListUserOrders :many
 -- A signed-in customer's order history, newest first.
-SELECT o.number, o.total_cents, o.created_at,
+SELECT o.number, o.total_cents, o.currency, o.created_at,
        (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.order_id = o.id)::int AS item_count,
        COALESCE((SELECT array_agg(DISTINCT vo.status) FROM vendor_orders vo WHERE vo.order_id = o.id), '{}')::text[] AS statuses
 FROM orders o
@@ -62,7 +62,7 @@ LIMIT 50;
 -- name: ListAdminVendorOrders :many
 -- One vendor's orders, paged; sort is validated by httpx.ParseList.
 SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
-       o.number, o.customer_name, o.email, o.phone,
+       o.number, o.customer_name, o.email, o.phone, o.currency,
        v.id AS vendor_id, v.name AS vendor_name,
        (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.vendor_order_id = vo.id)::int AS item_count
 FROM vendor_orders vo
@@ -79,6 +79,7 @@ WHERE vo.vendor_id = @vendor_id
 ORDER BY
   CASE WHEN @sort::text = 'created_at'  THEN vo.created_at END ASC,
   CASE WHEN @sort::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN @sort::text IN ('total', '-total') THEN o.currency END,
   CASE WHEN @sort::text = 'total'       THEN vo.total_cents END ASC,
   CASE WHEN @sort::text = '-total'      THEN vo.total_cents END DESC,
   CASE WHEN @sort::text = 'number'      THEN o.number END ASC,
@@ -119,7 +120,7 @@ FOR UPDATE;
 
 -- name: GetAdminVendorOrder :one
 SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
-       o.shipping_method, v.name AS vendor_name
+       o.shipping_method, o.currency, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
@@ -144,7 +145,7 @@ ORDER BY variant_id;
 
 -- name: ListPlatformVendorOrders :many
 SELECT vo.id, vo.status, vo.total_cents, vo.created_at, vo.updated_at,
-       o.number, o.customer_name, o.email, o.phone,
+       o.number, o.customer_name, o.email, o.phone, o.currency,
        v.id AS vendor_id, v.name AS vendor_name,
        (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi WHERE oi.vendor_order_id = vo.id)::int AS item_count
 FROM vendor_orders vo
@@ -161,6 +162,7 @@ WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id)
 ORDER BY
   CASE WHEN @sort::text = 'created_at'  THEN vo.created_at END ASC,
   CASE WHEN @sort::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN @sort::text IN ('total', '-total') THEN o.currency END,
   CASE WHEN @sort::text = 'total'       THEN vo.total_cents END ASC,
   CASE WHEN @sort::text = '-total'      THEN vo.total_cents END DESC,
   CASE WHEN @sort::text = 'number'      THEN o.number END ASC,

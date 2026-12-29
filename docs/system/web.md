@@ -18,7 +18,7 @@ flowchart TD
         alogin["/admin/login"]
         vorders["/admin/orders, /orders/[id]"]
         vproducts["/admin/products, /new, /[id]"]
-        store_page["/admin/store-page (+ shipping)"]
+        store_page["/admin/store-page (+ currency, shipping)"]
         members["/admin/members"]
         platform["/admin/platform: orders, products, orgs, vendors,<br/>coupons, categories, users, audit, shipping,<br/>v/[vendor]/orders|products|members"]
     end
@@ -51,13 +51,29 @@ Quirks:
 Locally: open `http://<slug>.localhost:3000` and start the API with
 `CORS_ORIGIN=http://localhost:3000,http://<slug>.localhost:3000`, because the Next rewrite does not pass the hostname on.
 
+## Currency
+Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The API sends a `currency` next to every amount; the web app never assumes one.
+
+| Fact | Where |
+|---|---|
+| `money(cents, currency)`: `$74.00`; `Rs 1,200`, and `Rs 1,200.50` only when there are paisa. The currency is required, so the type check finds a screen that forgets it | `lib/format.ts` |
+| Amount fields accept `1200`, `1,200.50`, `$48` and `Rs 1,200`. The sign is dropped, it does not choose the currency | `parseMoney` in `components/form.tsx` |
+| Sorting by price puts dollars first, in both directions, then sorts by amount | `components/storefront.tsx` (also used by the Gallery theme) |
+| Adding an item in another currency is refused (409 `currency_mismatch`). The page offers "Start a new cart" (same request with `replace_cart`) and "Go to cart" | `components/product-purchase.tsx` |
+| A cart that is mixed anyway: flagged items show their own currency and the server's message, and checkout stays closed until they are removed | `components/cart-view.tsx`, `components/checkout-view.tsx` |
+| Checkout sends `expected_currency` with `expected_total` | `components/checkout-view.tsx` |
+| Owners switch on the Store page. Picking a currency only shows what will happen; the button does it, then the page says how many products were hidden | `components/admin/store-page-view.tsx` |
+| A product remembers the currency its price was typed in, and lists show it in that one. After a switch the product form opens with empty prices and a hint ("Was $8.00. Enter the price in Rs."), so it cannot be saved without a new price | `components/admin/product-form-view.tsx` |
+| The product form sends the vendor's currency it labelled the price with. On 409 `currency_changed`, Reload brings the new currency; a new product keeps its other fields but its prices are cleared | `components/admin/product-form-view.tsx` |
+| Coupon amounts and minimums are in USD, and labelled so | `components/admin/platform-views.tsx` |
+
 ## Key components
 | Component | Role |
 |---|---|
-| `checkout-view.tsx` | Contact, shipping address (`AddressFields`, save to my addresses), billing (same by default), Delivery (cart's options, per-vendor prices, warnings), payment note. Every change is saved to the cart (600 ms debounce) so prices follow the address and reloads keep everything; places the order with `expected_total`; maps server field errors (`address.*`, `billing.*`) |
+| `checkout-view.tsx` | Contact, shipping address (`AddressFields`, save to my addresses), billing (same by default), Delivery (cart's options, per-vendor prices, warnings), payment note. Every change is saved to the cart (600 ms debounce) so prices follow the address and reloads keep everything; places the order with `expected_total` and `expected_currency`; maps server field errors (`address.*`, `billing.*`) |
 | `cart-view.tsx`, `order-summary.tsx` | Cart lines and totals from the server cart |
 | `order-view.tsx` | Order page: full address lines, shipping method, vendor packages with their shipping, billing |
-| `admin/store-page-view.tsx` | Store page + Shipping (COD fee, Ships with UPS, ship-from address) |
+| `admin/store-page-view.tsx` | Store page + Currency (owners only) + Shipping (COD fee in the vendor's currency; Ships with UPS and ship-from address, USD vendors only) |
 | `admin/shipping-settings-view.tsx` | `/admin/platform/shipping`: standard package (oz, cm) |
 | `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
 | `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
@@ -69,4 +85,4 @@ Locally: open `http://<slug>.localhost:3000` and start the API with
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: `m-vendor-sites` @ `yangla.store` update
+Verified against: branch `o-vendor-currency`, 2026-12-29 (lint, type check, build; plan O's screens in a browser, desktop and 390 px)

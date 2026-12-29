@@ -12,11 +12,11 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `GET /store/products/:slug` | Product detail with sizes and stock |
 | `GET /store/vendors` · `GET /store/vendors/:slug` | Vendor directory and vendor page |
 | `GET /store/cart` | Current cart (guest `Cart-Token` header or session) |
-| `POST /store/cart/items` · `PATCH/DELETE /store/cart/items/:id` | Add, change quantity, remove |
+| `POST /store/cart/items` `{variant_id, quantity, replace_cart?}` · `PATCH/DELETE /store/cart/items/:id` | Add, change quantity, remove. An item in another currency than the cart's: 409 `currency_mismatch` with the cart; with `replace_cart: true` the cart is emptied first (coupon and contact stay) |
 | `POST/DELETE /store/cart/coupon` | Apply / remove a coupon |
 | `PATCH /store/cart/customer` | Save contact, structured address, billing (null = same), `save_address`, note on the cart |
 | `PUT /store/cart/shipping` `{method}` | Choose `cod` or `ups`; 409 `shipping_unavailable` with the cart when not available |
-| `POST /store/checkout` `{expected_total}` | Place the order from the cart ([cart-checkout.md](cart-checkout.md)); 409 `total_changed` |
+| `POST /store/checkout` `{expected_total, expected_currency?}` | Place the order from the cart ([cart-checkout.md](cart-checkout.md)); 409 `total_changed` when either differs |
 | `GET /store/orders/:number` | Order page (access key for guests, or the owner's session) |
 | `GET /store/account/orders` | Signed-in customer's orders |
 | `GET /store/images/products/:product/:file` | An uploaded product image, read from the private bucket; cached for a year (names are never reused) |
@@ -24,6 +24,7 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `GET/POST /store/account/addresses` · `PUT/DELETE …/:id` · `POST …/:id/default` | Customer address book (signed in) |
 
 Every cart route answers the full recalculated cart, with its `shipping` block.
+Products, cart items, `totals` and account orders carry `currency` (`USD` or `NPR`).
 
 ## Auth (`/auth`)
 | Route | Purpose |
@@ -36,13 +37,14 @@ Every cart route answers the full recalculated cart, with its `shipping` block.
 | Route | Purpose |
 |---|---|
 | `GET/POST /admin/dev-login` | Password-less sign-in, only with `DEV_LOGIN=true` |
-| `GET /admin/me` | Orgs and vendors the caller can open |
+| `GET /admin/me` | Orgs and vendors (each with its `currency`) the caller can open |
 | `POST /admin/platform/vendors/:id/act` · `POST /admin/act/exit` | Start / end masquerade |
 | `GET /admin/categories` | Categories for the product form |
-| `GET /admin/vendors/:vendor` · `PUT …/profile` | Vendor store page (GET includes `cod_fee_cents`, `ups_enabled`, `ship_from`) |
-| `PUT …/shipping` `{cod_fee_cents, ups_enabled, ship_from}` | Vendor shipping settings; UPS needs a ship-from address |
-| `GET …/orders` · `GET/PATCH …/orders/:id` | Vendor orders, status changes |
-| `GET/POST …/products` · `GET/PUT/DELETE …/products/:id` | Catalog editing (DELETE archives); optional weight, size, units, `free_shipping` |
+| `GET /admin/vendors/:vendor` · `PUT …/profile` | Vendor store page (GET includes `currency`, `cod_fee_cents`, `ups_enabled`, `ship_from`) |
+| `PUT …/shipping` `{cod_fee_cents, ups_enabled, ship_from, currency?}` | Vendor shipping settings; UPS needs a ship-from address and a USD vendor (422 on `ups_enabled`). `currency` is the one the fee was typed in: 409 `currency_changed` after a switch |
+| `PUT …/currency` `{currency}` | Switch what the vendor sells in (owners only). In one transaction: currency, delivery fee 0, UPS off, active products → draft. Answers the vendor plus `hidden_products`; the same currency changes nothing; unknown: 422 |
+| `GET …/orders` · `GET/PATCH …/orders/:id` | Vendor orders, status changes; `currency` is the order's |
+| `GET/POST …/products` · `GET/PUT/DELETE …/products/:id` | Catalog editing (DELETE archives); optional weight, size, units, `free_shipping`. `currency` is what the price was typed in. 409 `currency_changed` when the one sent differs from the vendor's, or when a PUT sends none and the stored one differs |
 | `POST …/products/:id/images` (multipart) · `DELETE …/images/:image_id` · `PUT …/images/reorder` | Product images: upload (JPEG/PNG/WebP/AVIF, max 5 MB each, 10 per product, 50 MB per request; every other route takes at most 1 MB), delete, reorder; first image is the primary `image_url` |
 | `GET/POST …/members` · `PATCH/DELETE …/members/:user` | Members (writes: owners only) |
 
@@ -62,4 +64,4 @@ Every cart route answers the full recalculated cart, with its `shipping` block.
 
 `GET /healthz` — liveness.
 
-Verified against: `k-product-images` @ K5
+Verified against: `o-vendor-currency` @ O3
