@@ -171,7 +171,7 @@ Each needs approval before work starts.
 | **H — Cache for the public API** | Next after I | Outline at the end of the I plan |
 | **D — Vendor pages + masquerade** | Phase 1 merged; follow-up awaiting review; phase 2 replaced by M | [Spec](plans/D-vendor-pages-masquerade.md) |
 | **K — Product images (MinIO/S3)** | Done: S3/MinIO storage, multi-image gallery, variant images, admin upload/delete/reorder, storefront gallery | [Plan](plans/K-product-images.md) |
-| **L — Deploy to Vercel** | Live with demo data; open: CI deploy job | [Plan](plans/L-vercel.md) |
+| **L — Deploy to Vercel** | Live with demo data; every merge to `main` is released by CI | [Plan](plans/L-vercel.md) |
 | **M — Vendor sites (a domain per vendor)** | `<vendor slug>.yangla.store` for every vendor, TINGO on `tingo.yangla.store`; guest checkout only | [Plan](plans/M-vendor-sites.md) |
 | **O — Vendor currency (USD or NPR)** | Built: owners pick the currency on the Store page, one currency per cart, orders keep theirs, no exchange rates; Yangla demo tees are Rs 1,200. Open: go live | [Plan](plans/O-vendor-currency.md) |
 
