@@ -7,7 +7,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, wait instead: cancelling could stop a release halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -106,3 +107,42 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  # Every merge to main goes live: migrate, deploy to Vercel, check (docs/DEPLOY.md).
+  # Signs in with a short-lived token that Vercel gives only to this repo's main branch.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: vercel/authenticate-cli-action@v1.0.0
+        with:
+          team: ${{ secrets.VERCEL_ORG_ID }}
+      # A failed migration stops here and the old version keeps running.
+      - name: Migrate
+        run: |
+          go build -C backend -o "$RUNNER_TEMP/tingo" ./cmd/tingo
+          npx --yes vercel@69.10.0 env pull "$RUNNER_TEMP/prod.env" --environment production --yes
+          DATABASE_URL=$(sed -n 's/^NEON_DATABASE_URL_UNPOOLED="\(.*\)"$/\1/p' "$RUNNER_TEMP/prod.env")
+          rm "$RUNNER_TEMP/prod.env"
+          test -n "$DATABASE_URL"
+          echo "::add-mask::$DATABASE_URL"
+          DATABASE_URL="$DATABASE_URL" "$RUNNER_TEMP/tingo" migrate
+      - name: Deploy
+        run: npx --yes vercel@69.10.0 deploy --prod --yes
+      - name: Check
+        run: curl -sS --fail --retry 5 --retry-all-errors --max-time 20 https://tingo.yangla.store/api/healthz

@@ -1,6 +1,6 @@
 # L — Deploy to Vercel
 
-Status: **in progress** (L1–L3 done: live since 2026-12-28 with demo data. Order emails are sent since the app password was replaced that day. Open: password-reset email (T6) not retested; L4 CI)
+Status: **in progress** (L1–L3 done: live since 2026-12-28 with demo data. Order emails are sent since the app password was replaced that day. L4 added 2026-12-29: every merge to `main` is released by CI. Open: password-reset email (T6) not retested)
 Touches: [overview](../system/overview.md), [DEPLOY.md](../DEPLOY.md), [PLAN.md](../PLAN.md)
 
 **TL;DR** — One Vercel project runs all three parts on one origin: `web` (Next.js), `api` (Go container) and `worker`
@@ -36,7 +36,7 @@ they run out: at the smallest size (0.25 CU) that is about 16.7 days, and then *
 | 4 | Pages → API | Service binding fills `API_URL` at runtime (`web/lib/api.ts` already reads it). Fallback: `API_URL=https://<domain>/api`. |
 | 5 | Port | Project setting `PORT=8080`, matching the image's `HTTP_ADDR=:8080`. |
 | 6 | Database URL | The **direct** connection string, not the pooled one: `database.Connect` sends `plan_cache_mode` as a startup parameter, which PgBouncer-style poolers can reject. Neon's variables carry the prefix `NEON_` so its pooled URL does not become `DATABASE_URL`; `DATABASE_URL` is a copy of `NEON_DATABASE_URL_UNPOOLED`, so update it if the password is rotated. |
-| 7 | Migrations | Vercel documents no pre-deploy hook. CI runs `tingo migrate` from the published image, then deploys. A failed migration stops the deploy. |
+| 7 | Migrations | Vercel documents no pre-deploy hook. CI builds `tingo` from the same commit, runs `tingo migrate`, then deploys. A failed migration stops the deploy. (Not the published image: it runs as `APP_ENV=production` and refuses to start without every other setting.) |
 | 8 | Deploy trigger | CI only (`git.deploymentEnabled: false`). A Git-triggered deploy would race the migration, and previews would need their own database. |
 | 9 | Data | Starts empty; first admin through `create-admin`. **Never seed it**: the demo super admin's password is in this public repo. |
 | 10 | UPS | Off until credentials exist (all three variables empty). |
@@ -68,7 +68,7 @@ sequenceDiagram
     participant DB as Postgres
     participant V as Vercel
     M->>CI: tests, build and push images
-    CI->>DB: tingo migrate (image tagged with this commit)
+    CI->>DB: tingo migrate (built from this commit)
     Note over CI,DB: fails → stop, the old version keeps running
     CI->>V: vercel deploy --prod
     V->>V: build web, api, worker; switch traffic
@@ -138,7 +138,7 @@ For a demo (Q1 = Hobby): leave out `daemons` and set `SMTP_TLS=none` with no cre
 | | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS` | `smtp.gmail.com`, `587`, `starttls` |
 | | `SMTP_USERNAME`, `MAIL_FROM` | the Google account; `TINGO <same account>` |
 | | `SMTP_PASSWORD` | the app password, stored as a secret |
-| GitHub Actions secrets | `DATABASE_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | |
+| GitHub Actions secrets | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | ids only. Sign-in is a Vercel OIDC policy instead of a token, and the database URL is read from Vercel |
 
 `APP_ENV=production` is already set in the image, so `config.Validate` still refuses unsafe settings.
 

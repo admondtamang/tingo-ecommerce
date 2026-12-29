@@ -109,7 +109,18 @@ Config is [`vercel.json`](../vercel.json): `web` and `api` are Services, the wor
 | Product images | Files in `web/public/products` and `web/public/vendors`, resized by Vercel's image optimizer. With services, Vercel reads only the top-level `images` block in `vercel.json`, not `next.config.ts`: without it every photo is a 404. A new folder of images needs its own line there. Uploads go to a private `tingo` bucket in Neon Object Storage: `S3_ENDPOINT` (no `https://`), `S3_ACCESS_KEY` and `S3_SECRET_KEY` are copies of the `NEON_AWS_*` values, plus `S3_BUCKET=tingo`, `S3_REGION=us-east-1`, `S3_USE_SSL=true`, `S3_PUBLIC_URL=/api/store/images`. If Neon's keys are rotated, copy them again. Vercel refuses requests over about 4.4 MB, so the admin sends one photo per request, at most 4 MB |
 | Email | Gmail with an app password; `MAIL_FROM` is the same account as `SMTP_USERNAME` |
 
-To release (by hand until the CI job exists), run the migrations first, then deploy from a clean checkout:
+**Releases are automatic:** every merge to `main` goes live. After the tests and images pass, the `release` job in
+[`ci.yml`](../.github/workflows/ci.yml) runs the migrations, deploys and checks `/api/healthz`. If a migration fails, nothing is
+deployed. Releases wait for each other; if several merges pile up, the newest one is released.
+
+| Part | Value |
+|---|---|
+| Sign-in | No stored token. A Vercel OIDC policy (`npx vercel oidc-policies list`) trusts only this repo's `main` branch, and allows only `deploy` and `env pull (production)` on this project |
+| Database | The job reads `NEON_DATABASE_URL_UNPOOLED` from Vercel, so there is no copy in GitHub |
+| GitHub secrets | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (ids, not passwords) |
+| Undo | `npx vercel rollback` (one version back on the Hobby plan). Migrations stay applied, so they must keep the old code working. **After a rollback new releases do not reach the domains** until you run `npx vercel promote <deployment>` |
+
+By hand, only if CI is down: migrations first, then deploy from a clean checkout:
 ```bash
 cd backend && DATABASE_URL='<direct url>' go run ./cmd/tingo migrate && cd ..
 npx vercel deploy --prod
