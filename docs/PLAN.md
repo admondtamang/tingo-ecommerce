@@ -176,6 +176,7 @@ Each needs approval before work starts.
 | **N — Vendor themes** | Done: owners and staff pick Classic or Gallery for their own site on the Store page; Yangla uses Gallery. Not built: a screen for the Gallery photos | [Plan](plans/N-vendor-themes.md) |
 | **O — Vendor currency (USD or NPR)** | Built: owners pick the currency on the Store page, one currency per cart, orders keep theirs, no exchange rates; Yangla demo tees are Rs 1,200 | [Plan](plans/O-vendor-currency.md) |
 | **P — Delivery fees inside and outside Kathmandu Valley** | Built: a rupee vendor can set a second fee for outside the valley on the Store page; the shopper picks the area at checkout and the order keeps it | [Plan](plans/P-delivery-areas.md) |
+| **Q — UPS settings in the admin, order tracking** | Built: super admins enter the UPS credentials in Admin → Shipping (checked with UPS, stored encrypted); a tracking number per package; the shopper's order page shows the real status. Open: working UPS credentials, how a UPS order is paid | [Plan](plans/Q-ups-tracking.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments.
 

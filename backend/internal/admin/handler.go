@@ -22,6 +22,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -59,14 +60,15 @@ type handler struct {
 	sess     *auth.Sessions
 	log      *slog.Logger
 	storage  *storage.Client
+	carriers *shipping.Carriers
 	devLogin bool
 	now      func() time.Time
 }
 
 // Register mounts /admin. Sign-in itself is /auth/login (shared with the
 // store); /admin/dev-login is the password-less test picker (DEV_LOGIN only).
-func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
-	h := &handler{pool: d.Pool, q: d.Q, sess: sess, log: d.Log, storage: d.Storage, devLogin: d.Cfg.DevLogin, now: time.Now}
+func Register(g *echo.Group, d app.Deps, sess *auth.Sessions, carriers *shipping.Carriers) {
+	h := &handler{pool: d.Pool, q: d.Q, sess: sess, log: d.Log, storage: d.Storage, carriers: carriers, devLogin: d.Cfg.DevLogin, now: time.Now}
 
 	g.GET("/dev-login", h.devUsers)
 	g.POST("/dev-login", h.devSignIn)
@@ -86,6 +88,7 @@ func Register(g *echo.Group, d app.Deps, sess *auth.Sessions) {
 	v.GET("/orders", h.listOrders)
 	v.GET("/orders/:id", h.getOrder)
 	v.PATCH("/orders/:id", h.updateOrder)
+	v.PUT("/orders/:id/tracking", h.updateTracking)
 	v.GET("/products", h.listProducts)
 	v.POST("/products", h.createProduct)
 	v.GET("/products/:id", h.getProduct)
@@ -410,30 +413,31 @@ type statusCount struct {
 }
 
 type OrderDetail struct {
-	ID              uuid.UUID       `json:"id"`
-	Number          string          `json:"number"`
-	Status          string          `json:"status"`
-	NextStatuses    []string        `json:"next_statuses"`
-	VendorID        uuid.UUID       `json:"vendor_id"`
-	VendorName      string          `json:"vendor_name"`
-	CustomerName    string          `json:"customer_name"`
-	Email           *string         `json:"email"`
-	Phone           *string         `json:"phone"`
-	ShippingAddress json.RawMessage `json:"shipping_address"`
-	BillingAddress  json.RawMessage `json:"billing_address"`
-	Note            string          `json:"note"`
-	CouponCode      *string         `json:"coupon_code"`
-	ShippingMethod  string          `json:"shipping_method"`
-	DeliveryArea    *string         `json:"delivery_area"` // nil: the fee did not depend on it
-	Currency        string          `json:"currency"`      // the order's, not the vendor's current one
-	SubtotalCents   int64           `json:"subtotal_cents"`
-	DiscountCents   int64           `json:"discount_cents"`
-	ShippingCents   int64           `json:"shipping_cents"` // this vendor's share
-	TotalCents      int64           `json:"total_cents"`
-	CommissionCents int64           `json:"commission_cents"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	Items           []OrderLine     `json:"items"`
+	ID              uuid.UUID          `json:"id"`
+	Number          string             `json:"number"`
+	Status          string             `json:"status"`
+	NextStatuses    []string           `json:"next_statuses"`
+	VendorID        uuid.UUID          `json:"vendor_id"`
+	VendorName      string             `json:"vendor_name"`
+	CustomerName    string             `json:"customer_name"`
+	Email           *string            `json:"email"`
+	Phone           *string            `json:"phone"`
+	ShippingAddress json.RawMessage    `json:"shipping_address"`
+	BillingAddress  json.RawMessage    `json:"billing_address"`
+	Note            string             `json:"note"`
+	CouponCode      *string            `json:"coupon_code"`
+	ShippingMethod  string             `json:"shipping_method"`
+	DeliveryArea    *string            `json:"delivery_area"` // nil: the fee did not depend on it
+	Currency        string             `json:"currency"`      // the order's, not the vendor's current one
+	SubtotalCents   int64              `json:"subtotal_cents"`
+	DiscountCents   int64              `json:"discount_cents"`
+	ShippingCents   int64              `json:"shipping_cents"` // this vendor's share
+	TotalCents      int64              `json:"total_cents"`
+	CommissionCents int64              `json:"commission_cents"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	Tracking        *shipping.Tracking `json:"tracking"` // nil: no tracking number
+	Items           []OrderLine        `json:"items"`
 }
 
 type OrderLine struct {
@@ -457,6 +461,10 @@ func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uui
 	if err != nil {
 		return OrderDetail{}, err
 	}
+	tracking, err := shipping.NewTracking(o.TrackingCarrier, o.TrackingNumber, o.Tracking)
+	if err != nil {
+		return OrderDetail{}, err
+	}
 	d := OrderDetail{
 		ID: o.ID, Number: o.Number, Status: o.Status, NextStatuses: transitions[o.Status],
 		VendorID: o.VendorID, VendorName: o.VendorName,
@@ -464,7 +472,7 @@ func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uui
 		ShippingAddress: o.ShippingAddress, BillingAddress: o.BillingAddress, Note: o.Note, CouponCode: o.CouponCode,
 		ShippingMethod: o.ShippingMethod, DeliveryArea: o.DeliveryArea, Currency: o.Currency, ShippingCents: o.ShippingCents,
 		SubtotalCents: o.SubtotalCents, DiscountCents: o.DiscountCents, TotalCents: o.TotalCents,
-		CommissionCents: o.CommissionCents, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
+		CommissionCents: o.CommissionCents, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, Tracking: tracking,
 		Items: make([]OrderLine, 0, len(items)),
 	}
 	if d.NextStatuses == nil {
@@ -493,14 +501,70 @@ func (h *handler) getOrder(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	d, err := h.loadOrder(c.Request().Context(), h.q, currentVendor(c).ID, id)
+	ctx := c.Request().Context()
+	d, err := h.loadOrder(ctx, h.q, currentVendor(c).ID, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.NotFound("Order not found.")
 	}
 	if err != nil {
 		return err
 	}
+	if d.Tracking != nil && h.carriers.RefreshTracking(ctx, h.q, id) {
+		if d, err = h.loadOrder(ctx, h.q, currentVendor(c).ID, id); err != nil {
+			return err
+		}
+	}
 	return c.JSON(http.StatusOK, d)
+}
+
+// updateTracking sets or removes ("") the package's tracking number. The
+// row is locked so it can't land on an order that is being finished.
+func (h *handler) updateTracking(c echo.Context) error {
+	id, err := orderID(c)
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Carrier        string `json:"carrier"`
+		TrackingNumber string `json:"tracking_number"`
+	}
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if req.Carrier != shipping.CarrierUPS {
+		return httpx.Validation(map[string]string{"carrier": "Unknown delivery company."})
+	}
+	set := db.SetTrackingNumberParams{ID: id}
+	if n, ok := shipping.ParseTrackingNumber(req.TrackingNumber); ok {
+		set.Carrier, set.Number = &req.Carrier, &n
+	} else if n != "" {
+		return httpx.Validation(map[string]string{"tracking_number": "Enter a UPS tracking number: 1Z and 16 letters or digits."})
+	}
+	ctx := c.Request().Context()
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tracking tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := h.q.WithTx(tx)
+
+	vo, err := q.LockVendorOrderForVendor(ctx, db.LockVendorOrderForVendorParams{ID: id, VendorID: currentVendor(c).ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("Order not found.")
+	}
+	if err != nil {
+		return err
+	}
+	if len(transitions[vo.Status]) == 0 {
+		return httpx.New(http.StatusConflict, "order_final", fmt.Sprintf("An order that is %s keeps its tracking number.", label(vo.Status)))
+	}
+	if err := q.SetTrackingNumber(ctx, set); err != nil {
+		return fmt.Errorf("set tracking number: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit tracking tx: %w", err)
+	}
+	return h.getOrder(c) // asks the carrier about the new number
 }
 
 // updateOrder moves a vendor order to a new status. The row is locked first so

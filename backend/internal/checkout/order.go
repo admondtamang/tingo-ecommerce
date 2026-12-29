@@ -12,6 +12,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/google/uuid"
 )
 
@@ -54,10 +55,11 @@ type OrderItem struct {
 }
 
 type VendorOrder struct {
-	Vendor   cart.VendorRef `json:"vendor"`
-	Status   string         `json:"status"`
-	Shipping int64          `json:"shipping"`
-	Total    int64          `json:"total"`
+	Vendor   cart.VendorRef     `json:"vendor"`
+	Status   string             `json:"status"`
+	Shipping int64              `json:"shipping"`
+	Total    int64              `json:"total"`
+	Tracking *shipping.Tracking `json:"tracking"` // nil: no tracking number
 }
 
 type Order struct {
@@ -128,7 +130,11 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 	for _, vo := range vos {
 		ref := cart.VendorRef{ID: vo.VendorID, Name: vo.VendorName}
 		vendorByVO[vo.ID] = ref
-		out.VendorOrders = append(out.VendorOrders, VendorOrder{Vendor: ref, Status: vo.Status, Shipping: vo.ShippingCents, Total: vo.TotalCents})
+		tracking, err := shipping.NewTracking(vo.TrackingCarrier, vo.TrackingNumber, vo.Tracking)
+		if err != nil {
+			return Order{}, err
+		}
+		out.VendorOrders = append(out.VendorOrders, VendorOrder{Vendor: ref, Status: vo.Status, Shipping: vo.ShippingCents, Total: vo.TotalCents, Tracking: tracking})
 	}
 	for _, it := range rows {
 		out.Items = append(out.Items, OrderItem{

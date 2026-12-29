@@ -53,6 +53,9 @@ import type {
   Cart,
   CartCustomer,
   ShippingMethod,
+  Carrier,
+  CarrierSettings,
+  CarrierSettingsInput,
   Category,
   CheckoutRequest,
   Currency,
@@ -272,6 +275,9 @@ export const adminApi = {
     browserFetch<AdminOrderDetail>(`${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`),
   setOrderStatus: (vendor: string, id: string, status: VendorOrderStatus) =>
     send<AdminOrderDetail>("PATCH", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}`, { status }),
+  /** An empty number removes it. */
+  setTracking: (vendor: string, id: string, t: { carrier: Carrier; tracking_number: string }) =>
+    send<AdminOrderDetail>("PUT", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}/tracking`, t),
   vendor: (vendor: string) => browserFetch<AdminVendorDetail>(vendorPath(vendor)),
   updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
   updateShipping: (vendor: string, s: AdminVendorShippingInput) =>
@@ -333,6 +339,12 @@ export const adminApi = {
     audit: (params: AdminAuditParams = {}) => browserFetch<AdminAuditPage>(`${platform}/audit${query(params)}`),
     standardPackage: () => browserFetch<StandardPackage>(`${platform}/settings/shipping`),
     updateStandardPackage: (p: StandardPackage) => send<StandardPackage>("PUT", `${platform}/settings/shipping`, p),
+    carrierSettings: (carrier: Carrier) => browserFetch<CarrierSettings>(`${platform}/settings/carriers/${carrier}`),
+    /** The server tries the credentials with the carrier first and saves nothing when it refuses them. */
+    updateCarrierSettings: (carrier: Carrier, s: CarrierSettingsInput) =>
+      send<CarrierSettings>("PUT", `${platform}/settings/carriers/${carrier}`, s),
+    /** Deletes the saved credentials. */
+    turnOffCarrier: (carrier: Carrier) => send<CarrierSettings>("DELETE", `${platform}/settings/carriers/${carrier}`),
     orgs: (params: ListParams = {}) => browserFetch<ListResponse<AdminOrganization>>(`${platform}/orgs${query(params)}`),
     createOrg: (name: string) => send<AdminOrganization>("POST", `${platform}/orgs`, { name }),
     vendors: (params: AdminVendorParams = {}) => browserFetch<ListResponse<AdminVendor>>(`${platform}/vendors${query(params)}`),

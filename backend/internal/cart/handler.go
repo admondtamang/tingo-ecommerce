@@ -31,15 +31,15 @@ const (
 )
 
 type handler struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
-	ups  shipping.Rater // nil when UPS is not configured
-	now  func() time.Time
+	pool     *pgxpool.Pool
+	q        *db.Queries
+	carriers *shipping.Carriers
+	now      func() time.Time
 }
 
-// Register mounts the cart routes under /store. ups is nil when UPS is off.
-func Register(g *echo.Group, d app.Deps, ups shipping.Rater) {
-	h := &handler{pool: d.Pool, q: d.Q, ups: ups, now: time.Now}
+// Register mounts the cart routes under /store.
+func Register(g *echo.Group, d app.Deps, carriers *shipping.Carriers) {
+	h := &handler{pool: d.Pool, q: d.Q, carriers: carriers, now: time.Now}
 	// Address and delivery changes can call UPS: cap them per IP so a script can't burn the UPS quota.
 	limit := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
 		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
@@ -108,7 +108,7 @@ func (h *handler) get(c echo.Context) error {
 	if err != nil {
 		return fmt.Errorf("find cart: %w", err)
 	}
-	view, _, err := Load(ctx, h.q, dbCart, h.now(), Rates{UPS: h.ups, Live: true})
+	view, _, err := Load(ctx, h.q, dbCart, h.now(), Rates{Carriers: h.carriers, Live: true})
 	if err != nil {
 		return err
 	}
@@ -396,7 +396,7 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := h.q.WithTx(tx)
 
-	tc := &txCart{q: q, now: h.now(), rates: Rates{UPS: h.ups}}
+	tc := &txCart{q: q, now: h.now(), rates: Rates{Carriers: h.carriers}}
 	found, err := Find(ctx, q, owner)
 	switch {
 	case err == nil:
@@ -434,7 +434,7 @@ func (h *handler) mutate(c echo.Context, create bool, fn func(context.Context, *
 		return fmt.Errorf("commit cart tx: %w", err)
 	}
 	if view.NeedsRates() { // ask UPS now that the cart is unlocked
-		if view, _, err = Load(ctx, h.q, fresh, tc.now, Rates{UPS: h.ups, Live: true}); err != nil {
+		if view, _, err = Load(ctx, h.q, fresh, tc.now, Rates{Carriers: h.carriers, Live: true}); err != nil {
 			return err
 		}
 	}

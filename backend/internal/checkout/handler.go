@@ -21,13 +21,14 @@ import (
 )
 
 type handler struct {
-	svc *Service
-	q   *db.Queries
+	svc      *Service
+	q        *db.Queries
+	carriers *shipping.Carriers
 }
 
 // Register mounts this module's routes under /store.
-func Register(g *echo.Group, d app.Deps, ups shipping.Rater) {
-	h := &handler{svc: NewService(d, ups), q: d.Q}
+func Register(g *echo.Group, d app.Deps, carriers *shipping.Carriers) {
+	h := &handler{svc: NewService(d, carriers), q: d.Q, carriers: carriers}
 	g.POST("/checkout", h.checkout)
 	g.GET("/orders/:number", h.getOrder)
 	g.GET("/account/orders", h.accountOrders, auth.RequireUser)
@@ -51,7 +52,13 @@ func (h *handler) checkout(c echo.Context) error {
 // The signed-in customer who placed the order needs no key.
 func (h *handler) getOrder(c echo.Context) error {
 	uid, _ := auth.UserID(c)
-	order, err := findOrder(c.Request().Context(), h.q, c.Param("number"), c.QueryParam("key"), uid)
+	ctx := c.Request().Context()
+	o, err := findOrder(ctx, h.q, c.Param("number"), c.QueryParam("key"), uid)
+	if err != nil {
+		return err
+	}
+	h.carriers.RefreshTracking(ctx, h.q, o.ID)
+	order, err := BuildOrder(ctx, h.q, o)
 	if err != nil {
 		return err
 	}
@@ -60,11 +67,11 @@ func (h *handler) getOrder(c echo.Context) error {
 
 // findOrder returns the order only when key is its access key, or when it
 // belongs to userID. Unknown numbers and wrong keys look the same to the caller.
-func findOrder(ctx context.Context, q *db.Queries, number, key string, userID uuid.UUID) (Order, error) {
+func findOrder(ctx context.Context, q *db.Queries, number, key string, userID uuid.UUID) (db.Order, error) {
 	notFound := httpx.NotFound("Order not found.")
 	o, err := q.GetOrderByNumber(ctx, number)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, fmt.Errorf("get order: %w", err)
+		return db.Order{}, fmt.Errorf("get order: %w", err)
 	}
 	stored := o.AccessKeyHash
 	if stored == nil {
@@ -73,9 +80,9 @@ func findOrder(ctx context.Context, q *db.Queries, number, key string, userID uu
 	match := subtle.ConstantTimeCompare(hashAccessKey(key), stored) == 1
 	owned := err == nil && userID != uuid.Nil && o.UserID.Valid && o.UserID.UUID == userID
 	if err != nil || ((key == "" || !match) && !owned) {
-		return Order{}, notFound
+		return db.Order{}, notFound
 	}
-	return BuildOrder(ctx, q, o)
+	return o, nil
 }
 
 // AccountOrder is one row of a customer's order history (web/lib/types.ts AccountOrder).

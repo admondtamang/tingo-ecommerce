@@ -132,6 +132,26 @@ SELECT * FROM order_items WHERE vendor_order_id = $1 ORDER BY title, size;
 -- name: UpdateVendorOrderStatus :one
 UPDATE vendor_orders SET status = $2, updated_at = now() WHERE id = $1 RETURNING *;
 
+-- name: SetTrackingNumber :exec
+-- A new number starts without the old answer and is due at once; NULLs remove it.
+UPDATE vendor_orders
+SET tracking_carrier = sqlc.narg(carrier), tracking_number = sqlc.narg(number), tracking = NULL, updated_at = now(),
+    tracking_next_check_at = CASE WHEN sqlc.narg(number)::text IS NULL THEN NULL ELSE now() END
+WHERE id = @id;
+
+-- name: ClaimTracking :many
+-- Packages whose tracking is due, for one order or one vendor order (@id is either). Moving the next check first means
+-- one of many readers asks the carrier; if that fails, the next reader after two minutes tries again.
+UPDATE vendor_orders SET tracking_next_check_at = now() + interval '2 minutes'
+WHERE (id = @id OR order_id = @id) AND tracking_next_check_at <= now() AND status <> 'cancelled'
+RETURNING id, tracking_carrier::text AS carrier, tracking_number::text AS number;
+
+-- name: SaveTracking :exec
+-- Only while the number is still the one the carrier was asked about.
+UPDATE vendor_orders
+SET tracking = @tracking, tracking_next_check_at = CASE WHEN @delivered::bool THEN NULL ELSE now() + interval '30 minutes' END
+WHERE id = @id AND tracking_carrier = @carrier::text AND tracking_number = @number::text;
+
 -- name: RestockVariant :exec
 UPDATE product_variants SET stock = stock + @qty::int WHERE id = @id;
 

@@ -17,8 +17,8 @@ import (
 
 // Rates tells Load where UPS quotes come from.
 type Rates struct {
-	UPS  shipping.Rater // nil: UPS is not configured and not offered
-	Live bool           // may call UPS; false inside transactions (cache only)
+	Carriers *shipping.Carriers // nil, or no credentials saved: UPS is not offered
+	Live     bool               // may call UPS; false inside transactions (cache only)
 }
 
 const (
@@ -41,8 +41,9 @@ type cachedQuote struct {
 // stale reports a quote was needed but only the cache could be used.
 func quote(ctx context.Context, q *db.Queries, c db.Cart, lines []db.ListCartLinesRow, cust Customer,
 	std shipping.Package, r Rates, now time.Time) (qt *Quote, stale bool, err error) {
-	if r.UPS == nil {
-		return nil, false, nil
+	ups, err := r.Carriers.UPS(ctx, q)
+	if err != nil || ups == nil {
+		return nil, false, err
 	}
 	reason, pkgs, _ := upsPlan(lines, cust, std)
 	if reason != "" {
@@ -71,7 +72,7 @@ func quote(ctx context.Context, q *db.Queries, c db.Cart, lines []db.ListCartLin
 		return &Quote{Failed: true}, true, nil
 	}
 
-	fresh := fetchQuote(ctx, r.UPS, *cust.Address, pkgs, from)
+	fresh := fetchQuote(ctx, ups, *cust.Address, pkgs, from)
 	ttl := quoteTTL
 	if fresh.Failed {
 		ttl = quoteErrorTTL

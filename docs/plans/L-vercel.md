@@ -39,7 +39,7 @@ they run out: at the smallest size (0.25 CU) that is about 16.7 days, and then *
 | 7 | Migrations | Vercel documents no pre-deploy hook. CI builds `tingo` from the same commit, runs `tingo migrate`, then deploys. A failed migration stops the deploy. (Not the published image: it runs as `APP_ENV=production` and refuses to start without every other setting.) |
 | 8 | Deploy trigger | CI only (`git.deploymentEnabled: false`). A Git-triggered deploy would race the migration, and previews would need their own database. |
 | 9 | Data | Starts empty; first admin through `create-admin`. **Never seed it**: the demo super admin's password is in this public repo. |
-| 10 | UPS | Off until credentials exist (all three variables empty). |
+| 10 | UPS | Off until a super admin saves credentials (plan Q); needs `SETTINGS_KEY`. |
 | 11 | Gmail | Signs in with an **app password** (needs 2-Step Verification), not the account password. `MAIL_FROM` uses the same account as `SMTP_USERNAME`. Google's limit is 500 messages a day on a personal account (2,000 on paid Workspace). The account address stays out of this public repo. |
 
 ## Design
@@ -155,7 +155,7 @@ No changes.
 | Idle API containers shut down after 5 minutes | The first visit after a quiet period is slower | Measure in T1 |
 
 ## Not in scope
-Preview deployments, vendor subdomains (D phase 2), image uploads (D phase 3), public API cache (H), live UPS.
+Preview deployments, vendor subdomains (D phase 2), image uploads (D phase 3), public API cache (H), UPS labels.
 
 ## Tests
 No new unit tests unless T4 fails. After the first deploy, on the live URL:

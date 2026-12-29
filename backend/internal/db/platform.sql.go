@@ -277,6 +277,15 @@ func (q *Queries) DeleteMembership(ctx context.Context, arg DeleteMembershipPara
 	return result.RowsAffected(), nil
 }
 
+const deleteShippingCarrier = `-- name: DeleteShippingCarrier :exec
+DELETE FROM shipping_carriers WHERE carrier = $1
+`
+
+func (q *Queries) DeleteShippingCarrier(ctx context.Context, carrier string) error {
+	_, err := q.db.Exec(ctx, deleteShippingCarrier, carrier)
+	return err
+}
+
 const deleteUnusedCoupon = `-- name: DeleteUnusedCoupon :execrows
 DELETE FROM coupons WHERE id = $1 AND used_count = 0
 `
@@ -382,6 +391,22 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.Role,
 		&i.HasPassword,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getShippingCarrier = `-- name: GetShippingCarrier :one
+SELECT carrier, environment, credentials, updated_at FROM shipping_carriers WHERE carrier = $1
+`
+
+func (q *Queries) GetShippingCarrier(ctx context.Context, carrier string) (ShippingCarrier, error) {
+	row := q.db.QueryRow(ctx, getShippingCarrier, carrier)
+	var i ShippingCarrier
+	err := row.Scan(
+		&i.Carrier,
+		&i.Environment,
+		&i.Credentials,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -885,6 +910,30 @@ func (q *Queries) OrgSlugTaken(ctx context.Context, slug string) (bool, error) {
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const saveShippingCarrier = `-- name: SaveShippingCarrier :one
+INSERT INTO shipping_carriers (carrier, environment, credentials) VALUES ($1, $2, $3)
+ON CONFLICT (carrier) DO UPDATE SET environment = excluded.environment, credentials = excluded.credentials, updated_at = now()
+RETURNING carrier, environment, credentials, updated_at
+`
+
+type SaveShippingCarrierParams struct {
+	Carrier     string `json:"carrier"`
+	Environment string `json:"environment"`
+	Credentials []byte `json:"credentials"`
+}
+
+func (q *Queries) SaveShippingCarrier(ctx context.Context, arg SaveShippingCarrierParams) (ShippingCarrier, error) {
+	row := q.db.QueryRow(ctx, saveShippingCarrier, arg.Carrier, arg.Environment, arg.Credentials)
+	var i ShippingCarrier
+	err := row.Scan(
+		&i.Carrier,
+		&i.Environment,
+		&i.Credentials,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const shareVendorCurrency = `-- name: ShareVendorCurrency :one

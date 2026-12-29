@@ -44,8 +44,8 @@ func TestValidate(t *testing.T) {
 		{"half creds", func(c *Config) { c.SMTPPassword = "" }, "both"},
 		{"bad tls mode", func(c *Config) { c.SMTPTLS = "ssl" }, "SMTP_TLS must be"},
 		{"bad from", func(c *Config) { c.MailFrom = "nope" }, "MAIL_FROM"},
-		{"half ups", func(c *Config) { c.UPSClientID = "id"; c.UPSAccountNumber = "A1" }, "UPS_CLIENT_ID"},
-		{"bad ups env", func(c *Config) { c.UPSEnv = "live" }, "UPS_ENV"},
+		{"settings key too short", func(c *Config) { c.SettingsKey = "c2hvcnQ=" }, "SETTINGS_KEY"},
+		{"settings key not base64", func(c *Config) { c.SettingsKey = strings.Repeat("!", 44) }, "SETTINGS_KEY"},
 		{"ups test host in prod", func(c *Config) { c.UPSBaseURL = "http://localhost:9" }, "UPS_BASE_URL"},
 	}
 	for _, tc := range cases {

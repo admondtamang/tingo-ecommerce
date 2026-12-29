@@ -21,6 +21,32 @@ stateDiagram-v2
 - Order `payment_status` (computed, not stored): `collected` once every non-cancelled vendor order is collected,
   else `pending_collection`.
 
+## Tracking
+A vendor can put a tracking number on a package (`vendor_orders`) while it is pending or out for delivery. UPS is the only
+carrier today. The carrier's status is shown next to the vendor's own status and never changes it: cash still has to be
+collected by hand.
+
+```mermaid
+sequenceDiagram
+    participant W as Order page (shopper or vendor)
+    participant S as API
+    participant DB as Postgres
+    participant U as UPS
+    W->>S: GET order
+    S->>DB: UPDATE tracking_next_check_at = +2 min WHERE due and not cancelled
+    opt this request claimed it
+        S->>U: tracking lookup (4 s at most)
+        S->>DB: store the answer; next check +30 min, none once delivered
+    end
+    S-->>W: order with status and tracking per package
+```
+Text: open the page → claim if the last answer is over 30 minutes old → ask UPS (one request, however many readers) → store → show.
+
+- No background job: nobody looks, nobody asks. `Carriers.RefreshTracking` (`backend/internal/shipping/carriers.go`).
+- UPS down or off: the last known status stays, and the page always has the number and the ups.com link. Next try after 2 minutes.
+- A number UPS doesn't know yet is "no scans yet", not an error.
+- An answer for a number the vendor has changed meanwhile is thrown away.
+
 ## Outbox and emails
 
 ```mermaid
@@ -63,4 +89,4 @@ guest's order key is kept in that site's localStorage, so the order opens only t
 | Outbox processor | 1 s | Sends emails as above |
 | Janitor | 1 h | Deletes guest carts idle 30 days, expired sessions, old password links |
 
-Verified against: branch `p-delivery-areas`, 2026-12-29 (plan P: delivery areas)
+Verified against: branch `q-ups-tracking`, 2026-12-29 (plan Q: carriers and tracking)
