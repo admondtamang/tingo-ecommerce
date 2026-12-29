@@ -141,7 +141,7 @@ Follow-up (branch `e-admin-users`, awaiting review):
   path, else the vendor acted as, else none (platform changes)
 - [x] Members directory (`/admin/platform/users`): everyone, admins or customers, search, paging, each account's
   organizations (with role) and vendors; account page to edit name and email and send a password reset link
-- [x] Demo data: organization Yangla, vendor Yangla Clothing (3 hoodies, 3 tees), owner `owner@yangla.store`
+- [x] Demo data: organization Yangla, vendor Yangla Clothing (4 tees from yangla.vercel.app), owner `owner@yangla.store`
 
 Next phases (each needs approval):
 - [x] Phase 2: a domain per vendor, done as [plan M](plans/M-vendor-sites.md) (own cart and checkout instead of shared cookies)

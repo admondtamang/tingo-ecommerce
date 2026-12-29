@@ -24,35 +24,41 @@ func TestProductListParams(t *testing.T) {
 	super := signIn(t, e, "admin@tingo.store")
 	base := vendorPath(yangla) + "/products"
 
-	// Paging: 6 products, 4 per page.
-	p1 := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?per_page=4&sort=price", nil))
-	p2 := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?per_page=4&sort=price&page=2", nil))
-	if p1.Total != 6 || len(p1.Items) != 4 || len(p2.Items) != 2 || p1.Sort != "price" || p2.Page != 2 || p1.PerPage != 4 {
+	// Paging: 4 products, 3 per page.
+	p1 := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?per_page=3&sort=price", nil))
+	p2 := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?per_page=3&sort=price&page=2", nil))
+	if p1.Total != 4 || len(p1.Items) != 3 || len(p2.Items) != 1 || p1.Sort != "price" || p2.Page != 2 || p1.PerPage != 3 {
 		t.Fatalf("pages = %+v / %+v", p1, p2)
 	}
-	all := append(p1.Items, p2.Items...)
-	if !slices.IsSortedFunc(all, func(a, b listProduct) int { return int(a.PriceCents - b.PriceCents) }) {
-		t.Fatalf("not sorted by price: %+v", all)
+	// Yangla's prices are all equal, so check the order on Northline (6800 and 8800).
+	northline := vendorPath(vendorID(t, d, "northline")) + "/products"
+	for sort, want := range map[string][]int64{"price": {6800, 8800}, "-price": {8800, 6800}} {
+		got := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, northline+"?sort="+sort, nil)).Items
+		if len(got) != 2 || got[0].PriceCents != want[0] || got[1].PriceCents != want[1] {
+			t.Fatalf("sort=%s: %+v", sort, got)
+		}
 	}
 	desc := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?sort=-stock", nil)).Items
 	if !slices.IsSortedFunc(desc, func(a, b listProduct) int { return b.TotalStock - a.TotalStock }) {
 		t.Fatalf("not sorted by stock desc: %+v", desc)
 	}
 	byTitle := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?sort=title", nil)).Items
-	if byTitle[0].Title != "Basecamp Oversized Hoodie" {
+	if byTitle[0].Title != "Black Tee" {
 		t.Fatalf("by title = %+v", byTitle[0])
 	}
 
 	// Filters and search.
-	var hoodies uuid.UUID
-	if err := d.Pool.QueryRow(context.Background(), "SELECT id FROM categories WHERE slug = 'hoodies'").Scan(&hoodies); err != nil {
-		t.Fatal(err)
+	for slug, want := range map[string]int{"tops": 4, "hoodies": 0} {
+		var id uuid.UUID
+		if err := d.Pool.QueryRow(context.Background(), "SELECT id FROM categories WHERE slug = $1", slug).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if l := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?category_id="+id.String(), nil)); l.Total != want {
+			t.Fatalf("%s = %+v", slug, l)
+		}
 	}
-	if l := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?category_id="+hoodies.String(), nil)); l.Total != 3 {
-		t.Fatalf("hoodies = %+v", l)
-	}
-	if l := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?q=TEE", nil)); l.Total != 3 {
-		t.Fatalf("q=TEE = %+v", l)
+	if l := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?q=OPHANIM", nil)); l.Total != 2 {
+		t.Fatalf("q=OPHANIM = %+v", l)
 	}
 	// LIKE wildcards are literal: "%" matches no title.
 	if l := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?q=%25", nil)); l.Total != 0 {
@@ -62,7 +68,7 @@ func TestProductListParams(t *testing.T) {
 		t.Fatalf("drafts = %+v", l)
 	}
 	// A page past the end is empty, with the real total.
-	if l := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?page=9", nil)); len(l.Items) != 0 || l.Total != 6 {
+	if l := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, base+"?page=9", nil)); len(l.Items) != 0 || l.Total != 4 {
 		t.Fatalf("past the end = %+v", l)
 	}
 
@@ -72,21 +78,21 @@ func TestProductListParams(t *testing.T) {
 	r = super.Do(http.MethodGet, base+"?status=sold&category_id=x", nil)
 	testutil.Expect(t, r, http.StatusUnprocessableEntity)
 
-	// Platform list: vendor filter plus total across vendors.
-	pl := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, "/admin/platform/products?vendor_id="+yangla.String()+"&q=hoodie", nil))
-	if pl.Total != 3 {
-		t.Fatalf("platform yangla hoodies = %+v", pl)
+	// Platform list: the vendor filter leaves out Base Loom's tee.
+	pl := testutil.Decode[page[listProduct]](t, super.Do(http.MethodGet, "/admin/platform/products?vendor_id="+yangla.String()+"&q=tee", nil))
+	if pl.Total != 4 {
+		t.Fatalf("platform yangla tees = %+v", pl)
 	}
 }
 
 func TestOrderListParams(t *testing.T) {
 	d, e := setup(t, false)
 	yangla := vendorID(t, d, "yangla-clothing")
-	zip, _ := variantStock(t, d, "YG-HD-ZIP-M")
-	tee, _ := variantStock(t, d, "YG-TE-LGO-M")
-	placeOrder(t, e, zip, 1) // 6900
-	placeOrder(t, e, tee, 3) // 7200
-	placeOrder(t, e, tee, 1) // 2400
+	ophanim, _ := variantStock(t, d, "YG-TE-OPB-M")
+	white, _ := variantStock(t, d, "YG-TE-WHT-M")
+	placeOrder(t, e, ophanim, 2) // 1600
+	placeOrder(t, e, white, 3)   // 2400
+	placeOrder(t, e, white, 1)   // 800
 	super := signIn(t, e, "admin@tingo.store")
 	base := vendorPath(yangla) + "/orders"
 
