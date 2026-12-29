@@ -32,6 +32,16 @@ func Register(g *echo.Group, d app.Deps) {
 	g.GET("/images/products/:product/:file", h.getImage)
 }
 
+// RegisterAPI mounts the catalog for other websites under /v1. Its product
+// list is paged from the start: adding pages later would break them.
+func RegisterAPI(g *echo.Group, d app.Deps) {
+	h := &handler{q: d.Q, storage: d.Storage}
+	g.GET("/categories", h.listCategories)
+	g.GET("/products", h.listProductPage)
+	g.GET("/products/:slug", h.getProduct)
+	g.GET("/vendors", h.listVendors)
+}
+
 // getImage serves an uploaded product image, so the bucket can stay private.
 func (h *handler) getImage(c echo.Context) error {
 	product, err := uuid.Parse(c.Param("product"))
@@ -75,12 +85,37 @@ func (h *handler) listCategories(c echo.Context) error {
 }
 
 func (h *handler) listProducts(c echo.Context) error {
-	ctx := c.Request().Context()
-	rows, err := h.q.ListStoreProducts(ctx, db.ListStoreProductsParams{
-		CategorySlug: param(c, "category"), VendorSlug: param(c, "vendor"),
+	out, err := h.products(c, db.ListStoreProductsParams{CategorySlug: param(c, "category"), VendorSlug: param(c, "vendor")})
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+// GET /v1/products?vendor=&category=&page=&per_page=&sort=
+func (h *handler) listProductPage(c echo.Context) error {
+	l, err := httpx.ParseList(c, httpx.ListSpec{Sorts: []string{"created_at"}, DefaultSort: "created_at", PerPage: 50})
+	if err != nil {
+		return err
+	}
+	category, vendor, limit := param(c, "category"), param(c, "vendor"), l.Limit()
+	total, err := h.q.CountStoreProducts(c.Request().Context(), db.CountStoreProductsParams{CategorySlug: category, VendorSlug: vendor})
+	if err != nil {
+		return fmt.Errorf("count products: %w", err)
+	}
+	items, err := h.products(c, db.ListStoreProductsParams{
+		CategorySlug: category, VendorSlug: vendor, Newest: l.Sort == "-created_at", Lim: &limit, Off: l.Offset(),
 	})
 	if err != nil {
-		return fmt.Errorf("list products: %w", err)
+		return err
+	}
+	return c.JSON(http.StatusOK, httpx.NewListResponse(l, items, total))
+}
+
+func (h *handler) products(c echo.Context, p db.ListStoreProductsParams) ([]ProductSummary, error) {
+	rows, err := h.q.ListStoreProducts(c.Request().Context(), p)
+	if err != nil {
+		return nil, fmt.Errorf("list products: %w", err)
 	}
 	ids := make([]uuid.UUID, len(rows))
 	for i, r := range rows {
@@ -88,7 +123,7 @@ func (h *handler) listProducts(c echo.Context) error {
 	}
 	slugs, err := h.categorySlugs(c, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	out := make([]ProductSummary, 0, len(rows))
 	for _, r := range rows {
@@ -99,7 +134,7 @@ func (h *handler) listProducts(c echo.Context) error {
 			CategorySlugs: nonNil(slugs[r.ID]),
 		})
 	}
-	return c.JSON(http.StatusOK, out)
+	return out, nil
 }
 
 // categorySlugs loads the category slugs of all given products in one query.

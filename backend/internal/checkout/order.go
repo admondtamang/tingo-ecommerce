@@ -2,6 +2,7 @@ package checkout
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -56,6 +57,15 @@ func EnqueuePackageStatus(ctx context.Context, q *db.Queries, vo db.VendorOrder,
 	}
 	if o.Email == nil {
 		return nil
+	}
+	if o.ApiClientID.Valid { // placed on another website: its switch decides
+		cl, err := q.GetApiClient(ctx, o.ApiClientID.UUID)
+		if err != nil {
+			return fmt.Errorf("get api client: %w", err)
+		}
+		if !cl.EmailCustomer {
+			return nil
+		}
 	}
 	return enqueue(ctx, q, TopicPackageStatus, PackageStatusPayload{OrderID: vo.OrderID, VendorID: vo.VendorID, Status: status})
 }
@@ -202,6 +212,16 @@ func newAccessKey() (raw string, hash []byte, err error) {
 	}
 	raw = base64.RawURLEncoding.EncodeToString(b)
 	return raw, hashAccessKey(raw), nil
+}
+
+// apiAccessKey is the access key of an order placed through /v1. It comes from
+// the cart token, so the same checkout sent again can be given the same key
+// without storing it.
+func apiAccessKey(cartToken string) (raw string, hash []byte) {
+	mac := hmac.New(sha256.New, []byte(cartToken))
+	mac.Write([]byte("order access key"))
+	raw = base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return raw, hashAccessKey(raw)
 }
 
 func hashAccessKey(raw string) []byte {

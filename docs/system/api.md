@@ -1,8 +1,8 @@
 # HTTP API
 
 Base path behind Caddy and the Next rewrite: `/api` → Go routes below. JSON is snake_case and must match
-`web/lib/types.ts`. Errors: `{"error":{"code","message","fields"?,"cart"?}}` (`httpx`). Unsafe methods must come from an
-allowed Origin. Lists follow [lists.md](lists.md).
+`web/lib/types.ts`. Errors: `{"code","message","fields"?,"cart"?}` (`httpx`). Unsafe methods must come from an
+allowed Origin, except on `/v1`. Lists follow [lists.md](lists.md).
 
 ## Public store (`/store`)
 | Route | Purpose |
@@ -23,8 +23,37 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `GET /store/geo/autocomplete?q=&country=` | Address suggestions ([addresses.md](addresses.md)); rate limited |
 | `GET/POST /store/account/addresses` · `PUT/DELETE …/:id` · `POST …/:id/default` | Customer address book (signed in) |
 
-Every cart route answers the full recalculated cart, with its `shipping` block.
+Every cart route answers the full recalculated cart, with its `shipping` block. The one exception is `GET /store/cart/shipping`:
+only that block, with the currency.
 Products, cart items, `totals` and account orders carry `currency` (`USD` or `NPR`).
+
+## Shop API for other websites (`/v1`)
+What developers read: [integration.md](../integration.md). The same handlers as `/store`, behind `apiclient.Authenticate`
+(`backend/internal/apiclient`). These shapes are a promise to other websites: add fields, never rename or remove one.
+
+| Route | Differs from `/store` |
+|---|---|
+| `GET /v1/products` | Paged ([lists.md](lists.md)): 50 per page, sort `created_at` or `-created_at`; `vendor` and `category` filters |
+| `GET /v1/products/:slug` · `/v1/vendors` · `/v1/categories` | Same |
+| `/v1/cart`, `/v1/cart/items`, `/coupon`, `/customer`, `/shipping` | Same; only carts made with this key |
+| `POST /v1/checkout` | Same body. A cart that was already ordered answers its order again ([cart-checkout.md](cart-checkout.md#shop-api-v1)) |
+| `GET /v1/orders/:number` | The access key comes in the `Order-Key` header |
+
+Not there: accounts, saved addresses, address suggestions, the vendor page, images (answers carry full image addresses).
+
+```mermaid
+flowchart LR
+    R["/v1/… with Api-Key"] --> K{Known key?}
+    K -- no --> E1[401 invalid_api_key]
+    K -- yes --> A{On?}
+    A -- no --> E2[403 api_key_off]
+    A -- yes --> O{"Origin on its list,<br/>or none (server)?"}
+    O -- no --> E3[403 origin_not_allowed]
+    O -- yes --> L{"10/s per visitor,<br/>burst 50?"}
+    L -- over --> E4[429 rate_limited]
+    L -- ok --> H[store handler,<br/>cart bound to the key]
+```
+Text: key → on → address → limit → handler. CORS lets any website pass the preflight (it can't carry the key) and never allows cookies.
 
 ## Auth (`/auth`)
 | Route | Purpose |
@@ -60,6 +89,7 @@ Products, cart items, `totals` and account orders carry `currency` (`USD` or `NP
 | `GET/POST /vendors` · `PUT /vendors/:id` | Vendors |
 | `GET/POST /coupons` · `PUT/DELETE /coupons/:id` | Coupons (used coupons are deactivated, not deleted) |
 | `GET/POST /categories` · `PUT/DELETE /categories/:id` | Categories |
+| `GET/POST /api-clients` · `PUT /api-clients/:id` | Websites that sell through `/v1`: `{name, origins[], order_url, email_customer, email_vendor, active}`; the server makes the `key` and it never changes. PUT keeps what is left out. No DELETE: turn it off. 422 on `name`, `origins`, `order_url` |
 | `GET /orders` · `GET /products` | All vendors' orders (one row per package) and products |
 | `GET /orders/:number` | The primary order with all its packages, same shape as `GET /store/orders/:number`. Read-only |
 | `GET /users` · `GET/PATCH /users/:id` · `POST /users/:id/password-reset` | Members directory |
@@ -69,4 +99,4 @@ Products, cart items, `totals` and account orders carry `currency` (`USD` or `NP
 
 `GET /healthz` — liveness.
 
-Verified against: branch `r-order-history`, 2026-12-29 (plan R: order history, primary order)
+Verified against: branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `r-order-history` (plan R), same day

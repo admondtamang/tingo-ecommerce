@@ -37,6 +37,9 @@
   token's SHA-256 stored). Use `auth.RequireUser` / `auth.CurrentUser`; never trust user ids from the request body.
 - Unsafe requests must come from the hostname they call, or from `STORE_URL`/`CORS_ORIGIN` (Origin check in `server.sameOrigin`);
   keep it when adding routes. Never allow `*.yangla.store`: one vendor site could then act on TINGO.
+  Only `/v1` is outside it: other websites call it with a key, and it never reads the session (`backend/internal/apiclient`).
+- `/v1` answers are a promise to other websites (`docs/integration.md`): add fields, never rename or remove one. It runs the
+  `/store` handlers, so this counts for the product, cart and order shapes in `web/lib/types.ts` too.
 - Password/invite links are created by the worker at send time; never put a token in the outbox.
 - The password-less dev sign-in exists only with `DEV_LOGIN=true` (on in `tingo dev`). Never enable it in production;
   with `APP_ENV=production` the API refuses to start (see `config.Validate`). New settings that could be unsafe in

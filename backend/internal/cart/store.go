@@ -12,6 +12,7 @@ import (
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -34,12 +35,13 @@ func HashToken(raw string) []byte {
 	return sum[:]
 }
 
-// FindByToken returns the guest cart for a raw token, or pgx.ErrNoRows.
-func FindByToken(ctx context.Context, q *db.Queries, raw string) (db.Cart, error) {
+// FindByToken returns the guest cart for a raw token, or pgx.ErrNoRows. client
+// is the website (/v1) it must have been made on; invalid: TINGO.
+func FindByToken(ctx context.Context, q *db.Queries, raw string, client uuid.NullUUID) (db.Cart, error) {
 	if raw == "" {
 		return db.Cart{}, pgx.ErrNoRows
 	}
-	return q.GetCartByTokenHash(ctx, HashToken(raw))
+	return q.GetCartByTokenHash(ctx, db.GetCartByTokenHashParams{TokenHash: HashToken(raw), ApiClientID: client})
 }
 
 // Load reads a cart's current lines, coupon and shipping inputs and runs the

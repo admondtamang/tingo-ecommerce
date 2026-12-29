@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/apiclient"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
@@ -43,6 +44,10 @@ func errCartEmpty() *httpx.Error {
 	return httpx.New(http.StatusConflict, ErrCartEmpty, "Your cart is empty.")
 }
 
+func errOrderLimit() error {
+	return httpx.New(http.StatusTooManyRequests, "order_limit", "Too many orders in the last minute. Please try again in a minute.")
+}
+
 // Place turns the owner's cart (account cart or guest cart) into an order, in
 // one transaction. A signed-in owner's order is linked to their account. The
 // returned order carries the one-time access key. Business failures are
@@ -54,10 +59,19 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 
 	dbCart, err := cart.Find(ctx, s.d.Q, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, errCartEmpty()
+		return s.alreadyPlaced(ctx, owner)
 	}
 	if err != nil {
 		return Order{}, fmt.Errorf("find cart: %w", err)
+	}
+	if owner.Client != nil {
+		n, err := s.d.Q.CountRecentApiOrders(ctx, owner.Client.ID)
+		if err != nil {
+			return Order{}, fmt.Errorf("count recent orders: %w", err)
+		}
+		if n >= apiclient.MaxOrdersPerMinute {
+			return Order{}, errOrderLimit()
+		}
 	}
 	// Refresh the UPS quote before taking locks: the transaction reads the cache only.
 	if _, _, err := cart.Load(ctx, s.d.Q, dbCart, s.now(), s.rates(true)); err != nil {
@@ -75,7 +89,8 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	//    finds it deleted.
 	locked, err := q.LockCart(ctx, dbCart.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, errCartEmpty()
+		_ = tx.Rollback(ctx)
+		return s.alreadyPlaced(ctx, owner)
 	}
 	if err != nil {
 		return Order{}, fmt.Errorf("lock cart: %w", err)
@@ -111,6 +126,11 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		return Order{}, &httpx.Error{Status: http.StatusConflict, Code: ErrTotalChanged,
 			Message: fmt.Sprintf("Your total is now %s. Please review it and place the order again.", cart.Money(view.Totals.Total, view.Totals.Currency)),
 			Cart:    view}
+	}
+
+	// 3c. Fake orders hold stock: cap them per visitor of another website.
+	if req.AllowOrder != nil && !req.AllowOrder() {
+		return Order{}, errOrderLimit()
 	}
 
 	// 4. Take stock. Variants are locked in a global order to avoid deadlocks
@@ -150,6 +170,11 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 	if err != nil {
 		return Order{}, err
 	}
+	var tokenHash []byte // only for /v1: finds this order when the same checkout is sent again
+	if owner.Client != nil {
+		accessKey, accessHash = apiAccessKey(owner.Token)
+		tokenHash = cart.HashToken(owner.Token)
+	}
 
 	// 7. The order, its per-vendor split and price snapshots.
 	addr, err := json.Marshal(cust.Address)
@@ -178,6 +203,8 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		TotalCents:      view.Totals.Total,
 		Currency:        view.Totals.Currency,
 		Site:            req.Site,
+		ApiClientID:     owner.ClientID(),
+		CartTokenHash:   tokenHash,
 	})
 	if err != nil {
 		return Order{}, fmt.Errorf("insert order: %w", err)
@@ -223,15 +250,22 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		}
 	}
 
-	// 8. Emails, delivered by the outbox worker. Only to addresses that are set.
-	if order.Email != nil {
+	// 8. Emails, delivered by the outbox worker. Only to addresses that are set,
+	//    and only the kinds that are on for the website the order came from.
+	emailCustomer, emailVendor := order.Email != nil, true
+	if cl := owner.Client; cl != nil {
+		emailCustomer, emailVendor = emailCustomer && cl.EmailCustomer, cl.EmailVendor
+	}
+	if emailCustomer {
 		if err := enqueue(ctx, q, TopicOrderConfirmation, OrderConfirmationPayload{OrderID: order.ID, Site: req.Site}); err != nil {
 			return Order{}, err
 		}
 	}
 	vendorIDs := make([]uuid.UUID, 0, len(view.Vendors))
-	for _, g := range view.Vendors {
-		vendorIDs = append(vendorIDs, g.Vendor.ID)
+	if emailVendor {
+		for _, g := range view.Vendors {
+			vendorIDs = append(vendorIDs, g.Vendor.ID)
+		}
 	}
 	notify, err := q.ListVendorNotificationEmails(ctx, vendorIDs) // only vendors with an address
 	if err != nil {
@@ -263,6 +297,28 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		return Order{}, fmt.Errorf("commit checkout: %w", err)
 	}
 	out.AccessKey = accessKey
+	return out, nil
+}
+
+// alreadyPlaced answers a checkout whose cart is gone. On /v1 the reply to the
+// first one may have been lost: the cart's order is given again. Otherwise the
+// cart is simply empty.
+func (s *Service) alreadyPlaced(ctx context.Context, owner cart.Owner) (Order, error) {
+	if owner.Client == nil || owner.Token == "" {
+		return Order{}, errCartEmpty()
+	}
+	o, err := s.d.Q.GetOrderByCartToken(ctx, db.GetOrderByCartTokenParams{CartTokenHash: cart.HashToken(owner.Token), ApiClientID: owner.Client.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, errCartEmpty()
+	}
+	if err != nil {
+		return Order{}, fmt.Errorf("get order by cart: %w", err)
+	}
+	out, err := BuildOrder(ctx, s.d.Q, o)
+	if err != nil {
+		return Order{}, err
+	}
+	out.AccessKey, _ = apiAccessKey(owner.Token)
 	return out, nil
 }
 

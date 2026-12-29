@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; color: #1d2430; background: #fff; }
+  header { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #d9dde3; }
+  header div, main { max-width: 72rem; margin: auto; padding: .75rem 1rem; }
+  main { padding-block: 1.5rem 4rem; }
+  .shop { display: grid; gap: 2.5rem; }
+  .shop > * { min-width: 0; scroll-margin-top: 5rem; }
+  @media (min-width: 60rem) { .shop { grid-template-columns: 1fr 23rem; } }
+  [hidden] { display: none !important; }
+  h1, h2, h3, p, ul, fieldset { margin: 0 0 .5rem; padding: 0; border: 0; list-style: none; }
+  h1, h2 { font-size: 1.25rem; } h3 { font-size: 1rem; }
+  header h1 { margin: 0; }
+  legend, .total { font-weight: 600; padding: 0; }
+  button { font: inherit; padding: .55rem 1rem; border: 1px solid #1f4e9e; border-radius: 6px; background: #fff; color: #1f4e9e; cursor: pointer; }
+  button.main { background: #1f4e9e; color: #fff; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid #f0a202; outline-offset: 2px; }
+  #message:not(:empty) { margin: 0; padding: .6rem max(1rem, calc(50% - 35rem)); background: #e8eefa; }
+  #products { display: grid; gap: 1.5rem 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); margin-bottom: 1.5rem; }
+  #products img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: #f0f2f5; }
+  .muted { color: #596273; }
+  .sizes label { display: inline-block; margin-right: 1rem; }
+  .line { display: flex; gap: .75rem; padding: .75rem 0; border-top: 1px solid #d9dde3; } .line div { flex: 1; min-width: 0; }
+  .line img { width: 4rem; height: 4rem; object-fit: cover; border-radius: 6px; }
+  .row, .option { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+  .option span:first-of-type { flex: 1; }
+  .field, #delivery, .package { display: block; margin-top: 1rem; }
+  .field input, .field select { display: block; width: 100%; }
+  input:not([type=radio]), select { font: inherit; padding: .5rem; border: 1px solid #7d8696; border-radius: 6px; background: #fff; color: inherit; }
+  input[type=number] { width: 4.5rem; }
+  input[aria-invalid] { border-color: #b3261e; }
+  .error, #notes { color: #b3261e; }
+  dialog { max-width: min(26rem, 92vw); }
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><h1>Shop</h1> <a href="#cart" id="cart-link">Cart (<span id="count">0</span>)</a></div>
+  <p id="message" role="status"></p>
+</header>
+
+<main class="shop" id="shop">
+  <section aria-labelledby="products-title">
+    <h2 id="products-title">Products</h2>
+    <ul id="products"></ul>
+    <button type="button" id="more" hidden>Load more</button>
+  </section>
+  <section id="cart" aria-labelledby="cart-title">
+    <h2 id="cart-title" tabindex="-1">Your cart</h2>
+    <ul id="notes" role="status"></ul>
+    <p id="empty">Your cart is empty.</p>
+    <ul id="items"></ul>
+    <!-- The name of each field is its key in the "fields" of an error. -->
+    <form id="checkout" novalidate hidden>
+      <h2>Your details</h2>
+      <label class="field">Full name <input name="name" autocomplete="name" required></label>
+      <label class="field">Email (or only a phone number) <input name="email" type="email" autocomplete="email"></label>
+      <label class="field">Phone (or only an email) <input name="phone" type="tel" autocomplete="tel"></label>
+      <label class="field">Country <select name="address.country_code" autocomplete="country">
+        <option value="US">United States</option><option value="NP">Nepal</option></select></label>
+      <label class="field">Street address <input name="address.line1" autocomplete="address-line1" required></label>
+      <label class="field">Apartment, floor (optional) <input name="address.line2" autocomplete="address-line2"></label>
+      <label class="field">City <input name="address.city" autocomplete="address-level2" required></label>
+      <label class="field">State or province <input name="address.state" autocomplete="address-level1"></label>
+      <label class="field">Postal code <input name="address.postal_code" autocomplete="postal-code"></label>
+      <fieldset id="delivery"><legend>Delivery</legend><div id="options"></div></fieldset>
+      <div id="totals"></div>
+      <button class="main" id="order">Order</button>
+      <p class="muted">You pay in cash when it arrives.</p>
+    </form>
+  </section>
+</main>
+<main id="order-page" hidden></main>
+<dialog id="question" aria-labelledby="question-text"><form method="dialog">
+  <p id="question-text"></p>
+  <button value="no" autofocus>Keep my cart</button> <button value="yes" class="main">Start a new cart</button>
+</form></dialog>
+
+<script type="module">
+// A complete shop in one file. Guide: docs/integration.md. Open it from an address on your key's list, not as a file.
+const API = "https://tingo.yangla.store/api/v1";
+const API_KEY = "tingo_your_key";
+
+const $ = (id) => document.getElementById(id);
+const form = $("checkout");
+const say = (text) => { $("message").textContent = text; };
+const money = (amount, currency) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "narrowSymbol" }).format(amount / 100);
+
+// Makes an element. Strings become text, never HTML, so text from the API is safe here.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+/* ---------- The API ---------- */
+async function tingo(method, path, body, headers = {}, tries = 3) {
+  const token = localStorage.getItem("cart-token");
+  let res, data;
+  try {
+    res = await fetch(API + path, {
+      method,
+      headers: { "Api-Key": API_KEY, ...(token && { "Cart-Token": token }), ...(body && { "Content-Type": "application/json" }), ...headers },
+      body: body && JSON.stringify(body),
+    });
+    data = await res.json();
+  } catch { // no connection, or an answer that is not JSON
+    throw Object.assign(new Error("The shop did not answer. Check your connection and try again."), { code: "no_answer" });
+  }
+  const fresh = res.headers.get("Cart-Token");
+  if (fresh) localStorage.setItem("cart-token", fresh);
+  if (data.code === "rate_limited" && tries > 1) {
+    await new Promise((done) => setTimeout(done, 1000));
+    return tingo(method, path, body, headers, tries - 1);
+  }
+  if (!res.ok) throw Object.assign(new Error(data.message), data);
+  return data;
+}
+
+// Runs one job after the other, so an old answer never overwrites a newer cart.
+let queue = Promise.resolve();
+const run = (job) => (queue = queue.then(finishLostCheckout).then(job).catch(handle));
+const changeCart = (request) => run(async () => showCart(await request()));
+
+async function handle(error) {
+  if (!error.code) { console.error(error); return say("Something went wrong on this page. Please reload it."); }
+  if (error.code === "cart_not_found") {
+    const lost = localStorage.getItem("checkout");
+    if (lost) return checkout(JSON.parse(lost)).catch(handle);
+    localStorage.removeItem("cart-token");
+    error.cart = await tingo("GET", "/cart").catch(() => cart);
+  }
+  await showCart(error.cart ?? cart); // also puts back a quantity that was refused
+  const other = showFields(error.fields ?? {});
+  const again = localStorage.getItem("checkout") ? "You can press the order button again: you will not get a second order." : "";
+  say([error.message, ...other, again].join(" ").trim());
+}
+
+/* ---------- Products ---------- */
+let page = 0;
+async function loadProducts() {
+  const list = await tingo("GET", `/products?page=${page + 1}&per_page=6`);
+  page = list.page;
+  const cards = list.items.map(productCard);
+  $("products").append(...cards);
+  $("more").hidden = list.page * list.per_page >= list.total;
+  if (page > 1) cards[0]?.querySelector("button").focus();
+}
+
+function productCard(product) {
+  const price = el("p", {}, money(product.price, product.currency));
+  if (product.compare_at_price) price.append(" ", el("s", { className: "muted" }, money(product.compare_at_price, product.currency)));
+  const open = el("button", { type: "button", ariaLabel: `Choose a size: ${product.title}` }, "Choose a size");
+  open.onclick = () => openSizes(product.slug, open).catch(handle);
+  return el("li", {}, el("img", { src: product.image_url, alt: "", loading: "lazy" }),
+    el("h3", {}, product.title), el("p", { className: "muted" }, `${product.color}, by ${product.vendor.name}`), price, open);
+}
+
+async function openSizes(slug, button) {
+  const { title, description, variants } = await tingo("GET", `/products/${encodeURIComponent(slug)}`);
+  const sizes = variants.map((v) => el("label", {},
+    el("input", { type: "radio", name: "size", value: v.id, required: true, disabled: !v.in_stock, checked: v.in_stock && variants.length === 1 }),
+    ` ${v.size}${v.in_stock ? "" : " (sold out)"}`));
+  const box = el("form", {}, el("p", { className: "muted" }, description),
+    el("fieldset", { className: "sizes" }, el("legend", {}, "Size"), ...sizes),
+    el("button", { className: "main", disabled: !variants.some((v) => v.in_stock), ariaLabel: `Add to cart: ${title}` }, "Add to cart"));
+  box.onsubmit = (event) => {
+    event.preventDefault();
+    run(() => addToCart(box.elements.size.value, title));
+  };
+  button.replaceWith(box);
+  box.querySelector("input:enabled")?.focus();
+}
+
+async function addToCart(variant_id, title) {
+  const item = { variant_id, quantity: 1 };
+  const answer = await tingo("POST", "/cart/items", item).catch(async (error) => {
+    if (error.code !== "currency_mismatch") throw error;
+    const yes = await ask(`${error.message} A new cart removes what is in your cart now.`);
+    return yes && tingo("POST", "/cart/items", { ...item, replace_cart: true });
+  });
+  if (!answer) return;
+  await showCart(answer);
+  say(`${title} is in your cart.`);
+}
+
+function ask(question) {
+  $("question-text").textContent = question;
+  $("question").returnValue = "no";
+  $("question").showModal();
+  return new Promise((done) => { $("question").onclose = () => done($("question").returnValue === "yes"); });
+}
+
+/* ---------- Cart ---------- */
+let cart; // the last cart the API answered, which is also what the shopper sees
+async function showCart(next) {
+  if (!next) return;
+  cart = next;
+  // Delivery prices for the items and the address of now.
+  if (cart.items.length) cart.shipping = await tingo("GET", "/cart/shipping").catch(() => cart.shipping);
+  const focused = document.activeElement.id;
+  $("count").textContent = cart.item_count;
+  $("notes").replaceChildren(...cart.errors.map((e) => el("li", {}, e.message)));
+  $("items").replaceChildren(...cart.items.map(cartLine));
+  $("empty").hidden = cart.items.length > 0;
+  form.hidden = cart.items.length === 0;
+  $("options").replaceChildren(...cart.shipping.options.map(deliveryOption));
+  $("totals").replaceChildren(...totalRows(cart.totals, cart.shipping.options.some(isChosen) ? undefined : "choose above"));
+  $("order").textContent = `Order for ${money(cart.totals.total, cart.totals.currency)}`;
+  if (focused) ($(focused) ?? $("cart-title")).focus(); // the element with the focus was made anew
+}
+
+function cartLine(item) {
+  const name = `${item.title}, ${item.size}`;
+  const quantity = el("input", { id: `quantity-${item.id}`, type: "number", min: 1, max: item.max_quantity, value: item.quantity, ariaLabel: `Quantity of ${name}` });
+  quantity.onchange = () => changeCart(() => tingo("PATCH", `/cart/items/${item.id}`, { quantity: Number(quantity.value) }));
+  const remove = el("button", { id: `remove-${item.id}`, type: "button", ariaLabel: `Remove ${name}` }, "Remove");
+  remove.onclick = () => changeCart(() => tingo("DELETE", `/cart/items/${item.id}`));
+  return el("li", { className: "line" }, el("img", { src: item.image_url, alt: "" }),
+    el("div", {}, el("h3", {}, name), el("p", { className: "muted" }, `${item.vendor.name}, ${money(item.unit_price, item.currency)} each`),
+      el("div", { className: "row" }, quantity, remove, el("span", {}, money(item.line_total, item.currency)))));
+}
+
+function totalRows({ subtotal, discount, shipping, total, currency }, delivery = money(shipping, currency)) {
+  const row = (label, value, className = "row") => el("p", { className }, el("span", {}, label), el("span", {}, value));
+  return [row("Items", money(subtotal, currency)), ...(discount ? [row("Discount", `-${money(discount, currency)}`)] : []),
+    row("Delivery", delivery), row("Total", money(total, currency), "row total")];
+}
+
+/* ---------- Delivery ---------- */
+const METHODS = { cod: "Delivery by the vendor", ups: "UPS" };
+const AREAS = { inside_valley: "inside Kathmandu Valley", outside_valley: "outside Kathmandu Valley" };
+const REASONS = {
+  address_needed: "enter your address first", ups_error: "no price right now, try again", cod_unavailable: "not offered for this cart",
+  vendor_cod_only: "a vendor uses its own delivery only", no_ship_from: "a vendor cannot send this way",
+};
+const isChosen = ({ available, method, area }) => available && method === cart.shipping.method && (area ?? null) === cart.shipping.area;
+
+function deliveryOption(option) {
+  const { method, area, available, total, reason } = option;
+  const radio = el("input", { type: "radio", name: "delivery", id: `delivery-${method}-${area ?? ""}`, disabled: !available, checked: isChosen(option) });
+  radio.onchange = () => changeCart(() => tingo("PUT", "/cart/shipping", { method, area }));
+  const name = (METHODS[method] ?? method) + (area ? `, ${AREAS[area] ?? area}` : "");
+  const price = available ? money(total, cart.totals.currency) : REASONS[reason] ?? "not available";
+  return el("label", { className: "option" }, radio, el("span", {}, name), el("span", { className: "muted" }, price));
+}
+
+/* ---------- Customer and order ---------- */
+const PERSON = ["name", "email", "phone"], ADDRESS = ["country_code", "line1", "line2", "city", "state", "postal_code"];
+const read = (keys, prefix = "") => Object.fromEntries(keys.map((key) => [key, form.elements[prefix + key].value]));
+const fill = (keys, saved = {}, prefix = "") => keys.forEach((key) => { if (saved[key]) form.elements[prefix + key].value = saved[key]; });
+
+const fieldsNamed = (name) => [...form.querySelectorAll(`[name="${CSS.escape(name)}"]`)];
+const PLACES = { contact: "email", delivery_area: "delivery", area: "delivery", method: "delivery" }; // keys with another name here
+
+// Shows each message at its field. Answers the messages that have no field on this page.
+function showFields(fields) {
+  const rest = [];
+  for (const [key, message] of Object.entries(fields)) {
+    const name = PLACES[key] ?? key;
+    const input = fieldsNamed(name).find((field) => !field.disabled);
+    if (!input) { rest.push(message); continue; }
+    clearField(name);
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", `error-${name}`);
+    input.closest("fieldset, label").after(el("p", { className: "error", id: `error-${name}` }, message));
+  }
+  return rest;
+}
+
+function clearField(name) {
+  $(`error-${name}`)?.remove();
+  for (const field of fieldsNamed(name)) ["aria-invalid", "aria-describedby"].forEach((a) => field.removeAttribute(a));
+}
+
+async function saveCustomer() {
+  const saved = await tingo("PATCH", "/cart/customer", { ...read(PERSON), address: read(ADDRESS, "address.") });
+  if (saved.customer.email || saved.customer.phone) clearField("email");
+  await showCart(saved);
+}
+
+form.oninput = ({ target }) => { clearField(target.name); say(""); };
+// Saved after each field, because the address can change the delivery options.
+form.onchange = ({ target }) => { if (target.name !== "delivery") run(saveCustomer); };
+
+form.onsubmit = async (event) => {
+  event.preventDefault();
+  const seen = cart.totals; // what the button said when it was pressed
+  $("order").disabled = true;
+  say("");
+  await run(async () => {
+    [...form.elements].forEach((field) => field.name && clearField(field.name));
+    await saveCustomer();
+    await checkout({ expected_total: seen.total, expected_currency: seen.currency });
+  });
+  $("order").disabled = false;
+  (form.querySelector("[aria-invalid]") ?? $("order")).focus();
+};
+
+// The request is kept until its result is known: without an answer the order may exist all the same.
+async function checkout(body) {
+  localStorage.setItem("checkout", JSON.stringify(body));
+  const order = await tingo("POST", "/checkout", body).catch((error) => {
+    if (!["no_answer", "internal", "rate_limited", "order_limit"].includes(error.code)) localStorage.removeItem("checkout");
+    throw error;
+  });
+  localStorage.setItem(`order-key-${order.number}`, order.access_key);
+  localStorage.removeItem("cart-token");
+  localStorage.removeItem("checkout");
+  location.href = `?order=${encodeURIComponent(order.number)}`;
+  await new Promise(() => {}); // nothing else runs until the order page opens
+}
+
+// After a lost answer the cart is empty when the order exists. The same request then answers that order.
+async function finishLostCheckout() {
+  const lost = localStorage.getItem("checkout");
+  if (lost && !(await tingo("GET", "/cart")).items.length) await checkout(JSON.parse(lost));
+}
+
+/* ---------- Order page ---------- */
+const STATUS = { pending: "Being prepared", out_for_delivery: "On its way", collected: "Delivered and paid", cancelled: "Cancelled" };
+
+async function showOrder(number) {
+  document.title = `Order ${number}`;
+  $("shop").hidden = $("cart-link").hidden = true;
+  $("order-page").hidden = false;
+  const show = (...parts) => $("order-page").replaceChildren(el("h2", {}, `Order ${number}`), ...parts, el("a", { href: location.pathname }, "Back to the shop"));
+  const key = localStorage.getItem(`order-key-${number}`);
+  if (!key) return show(el("p", {}, "This browser does not have the key of this order. Please open this page in the browser you ordered with."));
+  try {
+    const order = await tingo("GET", `/orders/${encodeURIComponent(number)}`, null, { "Order-Key": key });
+    show(el("p", {}, `Thank you, ${order.customer_name}. You pay in cash when it arrives.`),
+      ...order.vendor_orders.map((part) => packageBox(part, order)), ...totalRows(order.totals));
+  } catch (error) { show(el("p", {}, error.message)); }
+}
+
+function packageBox({ vendor, status, tracking }, order) {
+  const box = el("section", { className: "package" }, el("h3", {}, `Package from ${vendor.name}`), el("p", {}, `Status: ${STATUS[status] ?? status}`));
+  if (tracking) {
+    const text = `${tracking.carrier.toUpperCase()} ${tracking.number}`;
+    box.append(el("p", {}, "Tracking: ", /^https?:/.test(tracking.url) ? el("a", { href: tracking.url }, text) : text));
+  }
+  const items = order.items.filter((item) => item.vendor.id === vendor.id);
+  box.append(el("ul", {}, ...items.map((item) => el("li", { className: "line" }, el("img", { src: item.image_url, alt: "" }),
+    el("div", {}, `${item.quantity} × ${item.title}, ${item.size}`), el("span", {}, money(item.line_total, order.totals.currency))))));
+  return box;
+}
+
+/* ---------- Start ---------- */
+const number = new URLSearchParams(location.search).get("order");
+if (number) {
+  showOrder(number);
+} else {
+  $("more").onclick = () => loadProducts().catch(handle);
+  loadProducts().catch(handle);
+  run(async () => {
+    const saved = await tingo("GET", "/cart");
+    fill(PERSON, saved.customer);
+    fill(ADDRESS, saved.customer.address, "address.");
+    await showCart(saved);
+  });
+}
+// The Back button can bring back this page as it was before the order: load it again.
+addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
+</script>
+</body>
+</html>
