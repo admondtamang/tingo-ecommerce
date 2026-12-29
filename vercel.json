@@ -9,6 +9,7 @@
     "minimumCacheTTL": 14400,
     "localPatterns": [
       { "pathname": "^/products/.*$", "search": "" },
+      { "pathname": "^/vendors/.*$", "search": "" },
       { "pathname": "^/api/store/images/.*$", "search": "" }
     ]
   },
