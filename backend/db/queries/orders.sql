@@ -73,7 +73,8 @@ WHERE vo.vendor_id = @vendor_id
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = sqlc.narg(phone)::text)
   AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
   AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
 ORDER BY
@@ -96,7 +97,8 @@ WHERE vo.vendor_id = @vendor_id
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = sqlc.narg(phone)::text)
   AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
   AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to));
 
@@ -108,7 +110,8 @@ WHERE vo.vendor_id = @vendor_id
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = sqlc.narg(phone)::text)
   AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
   AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
 GROUP BY vo.status;
@@ -119,7 +122,7 @@ WHERE id = @id AND vendor_id = @vendor_id
 FOR UPDATE;
 
 -- name: GetAdminVendorOrder :one
-SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
+SELECT vo.*, o.number, o.user_id, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
        o.shipping_method, o.delivery_area, o.currency, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
@@ -167,6 +170,23 @@ WHERE payload->>'order_id' = @order_id::text
   AND (topic = 'email.order_confirmation' OR payload->>'vendor_id' = @vendor_id::text)
 ORDER BY id;
 
+-- name: GetCustomerHistory :one
+-- One vendor's other orders of the same customer: same account, email, or last 10 digits of the phone. A NULL matches
+-- nothing. came_back is part of cancelled: it was out for delivery first (known since migration 00017).
+SELECT count(*)::int AS orders,
+       count(*) FILTER (WHERE vo.status = 'collected')::int AS collected,
+       count(*) FILTER (WHERE vo.status = 'cancelled')::int AS cancelled,
+       count(*) FILTER (WHERE vo.status IN ('pending', 'out_for_delivery'))::int AS open,
+       count(*) FILTER (WHERE vo.status = 'cancelled' AND EXISTS (
+           SELECT 1 FROM order_events e
+           WHERE e.vendor_order_id = vo.id AND e.kind = 'status' AND e.was = 'out_for_delivery'))::int AS came_back
+FROM orders o
+JOIN vendor_orders vo ON vo.order_id = o.id
+WHERE vo.vendor_id = @vendor_id AND o.id <> @order_id
+  AND (o.user_id = sqlc.narg(user_id)::uuid
+       OR o.email = sqlc.narg(email)::citext
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = sqlc.narg(phone)::text);
+
 -- name: RetryOutbox :execrows
 -- 0 rows: it did not fail, or someone already sent it again.
 UPDATE outbox SET status = 'pending', attempts = 0, run_at = now(), last_error = NULL
@@ -196,7 +216,8 @@ WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id)
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = sqlc.narg(phone)::text)
   AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
   AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
 ORDER BY
@@ -219,7 +240,8 @@ WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id)
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = sqlc.narg(phone)::text)
   AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
   AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to));
 
@@ -230,7 +252,8 @@ WHERE (sqlc.narg(vendor_id)::uuid IS NULL OR vo.vendor_id = sqlc.narg(vendor_id)
   AND (sqlc.narg(q)::text IS NULL
        OR o.number ILIKE '%' || sqlc.narg(q) || '%'
        OR o.customer_name ILIKE '%' || sqlc.narg(q) || '%'
-       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%')
+       OR o.email::text ILIKE '%' || sqlc.narg(q) || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = sqlc.narg(phone)::text)
   AND (sqlc.narg(created_from)::timestamptz IS NULL OR vo.created_at >= sqlc.narg(created_from))
   AND (sqlc.narg(created_to)::timestamptz IS NULL OR vo.created_at < sqlc.narg(created_to))
 GROUP BY vo.status;

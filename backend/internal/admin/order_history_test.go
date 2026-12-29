@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -317,4 +318,91 @@ func TestFailedEmails(t *testing.T) {
 		t.Errorf("superseded:\n%s", got)
 	}
 	testutil.Expect(t, retry(owner, vendorMail), http.StatusConflict)
+}
+
+type customerHistory struct {
+	Orders    int `json:"orders"`
+	Collected int `json:"collected"`
+	Cancelled int `json:"cancelled"`
+	Open      int `json:"open"`
+	CameBack  int `json:"came_back"`
+}
+
+// How this customer's other orders at the same vendor ended. The same account, email or phone is the same customer.
+func TestCustomerHistory(t *testing.T) {
+	d, e := setup(t, false)
+	owner := signIn(t, e, "owner@knitlab.co")
+	const sku, others = "TG-HD-420-CBL-M", "TG-TB-240-CHK-M"
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE product_variants SET stock = 100`); err != nil {
+		t.Fatal(err)
+	}
+	order := func(contact map[string]string, sku string, statuses ...string) string {
+		t.Helper()
+		path := packagePath(t, d, buy(t, d, e, contact, sku).Number, "knitlab")
+		for _, s := range statuses {
+			testutil.Expect(t, setStatus(owner, path, s), http.StatusOK)
+		}
+		return path
+	}
+	of := func(path string) customerHistory {
+		t.Helper()
+		r := owner.Do(http.MethodGet, path, nil)
+		testutil.Expect(t, r, http.StatusOK)
+		return testutil.Decode[struct {
+			H customerHistory `json:"customer_history"`
+		}](t, r).H
+	}
+
+	first := order(map[string]string{"email": "ada@example.com", "phone": "+977 980-0000001"}, sku)
+	if got := of(first); got != (customerHistory{}) {
+		t.Fatalf("first order: %+v", got)
+	}
+	order(map[string]string{"phone": "9800000001"}, sku, "out_for_delivery", "collected")           // same phone, typed differently
+	order(map[string]string{"email": "ADA@example.com"}, sku, "cancelled")                          // same email
+	order(map[string]string{"phone": "(980) 000 0001"}, sku, "out_for_delivery", "cancelled")       // came back
+	order(map[string]string{"email": "ada@example.com", "phone": "9811111111"}, sku)                // still open
+	order(map[string]string{"email": "bob@example.com", "phone": "9800000002"}, sku, "cancelled")   // someone else
+	buy(t, d, e, map[string]string{"email": "ada@example.com"}, others)                             // another vendor's order
+	order(map[string]string{"phone": "-------"}, sku)                                               // no digits: nobody's phone
+	noDigits := order(map[string]string{"phone": "-- -- -- --", "email": "carol@example.com"}, sku) // nor is this
+	if got, want := of(first), (customerHistory{Orders: 4, Collected: 1, Cancelled: 2, Open: 1, CameBack: 1}); got != want {
+		t.Errorf("history = %+v, want %+v", got, want)
+	}
+	if got := of(noDigits); got != (customerHistory{}) {
+		t.Errorf("phones without digits match each other: %+v", got)
+	}
+
+	// The same account, with nothing else in common.
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE orders SET user_id = (SELECT id FROM users WHERE email = 'shopper@tingo.store')
+		WHERE email = 'bob@example.com' OR email = 'carol@example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := of(noDigits), (customerHistory{Orders: 1, Cancelled: 1}); got != want {
+		t.Errorf("same account = %+v, want %+v", got, want)
+	}
+}
+
+func TestSearchOrdersByPhone(t *testing.T) {
+	d, e := setup(t, false)
+	first := buy(t, d, e, map[string]string{"phone": "+977 980-0000001"}, "TG-HD-420-CBL-M")
+	buy(t, d, e, map[string]string{"phone": "9800000002"}, "TG-HD-420-CBL-M")
+	buy(t, d, e, map[string]string{"email": "ada@example.com"}, "TG-HD-420-CBL-M")
+	admin := signIn(t, e, "admin@tingo.store")
+	for _, base := range []string{vendorPath(vendorID(t, d, "knitlab")) + "/orders", "/admin/platform/orders"} {
+		for q, want := range map[string]int{
+			"9800000001": 1, "+977 980 000 0001": 1, "(980) 000-0001": 1,
+			"980000":  0, // part of a number
+			"-------": 0, "9999999999": 0, first.Number: 1, "Ada": 3,
+		} {
+			r := admin.Do(http.MethodGet, base+"?q="+url.QueryEscape(q), nil)
+			testutil.Expect(t, r, http.StatusOK)
+			l := testutil.Decode[orderList](t, r)
+			if l.Total != want || len(l.Orders) != want || l.Counts["all"] != want {
+				t.Errorf("%s ?q=%s: %d orders, total %d, count %d, want %d", base, q, len(l.Orders), l.Total, l.Counts["all"], want)
+			}
+			if want == 1 && len(l.Orders) == 1 && l.Orders[0].Number != first.Number {
+				t.Errorf("%s ?q=%s: found %s", base, q, l.Orders[0].Number)
+			}
+		}
+	}
 }

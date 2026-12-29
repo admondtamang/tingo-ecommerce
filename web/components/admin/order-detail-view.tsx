@@ -139,6 +139,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                 <p>{order.customer_name}</p>
                 {order.email && <p className="text-on-surface-variant break-all">{order.email}</p>}
                 {order.phone && <p className="text-on-surface-variant">{order.phone}</p>}
+                <CustomerOrders order={order} listHref={links.customerOrders(order.email ?? order.phone ?? "")} />
                 {a && (
                   <>
                     <h3 className="mt-3 text-label-md font-semibold text-on-surface-variant">Shipping</h3>
@@ -179,6 +180,33 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
         )}
       </div>
     </>
+  );
+}
+
+/** How this customer's other orders ended: worth a look before sending a cash order. */
+function CustomerOrders({ order, listHref }: { order: AdminOrderDetail; listHref: string }) {
+  const h = order.customer_history;
+  if (h.orders === 0) return <p className="mt-2 text-body-sm text-on-surface-variant">No other orders from this customer.</p>;
+  const cancelled = h.cancelled - h.came_back;
+  const parts = [
+    h.collected && `${h.collected} collected`,
+    h.came_back && `${h.came_back} came back`,
+    cancelled && `${cancelled} cancelled`,
+    h.open && `${h.open} open`,
+  ].filter(Boolean);
+  return (
+    <div className="mt-2 rounded-lg bg-surface-container-low px-3 py-2 text-body-sm">
+      <p>
+        <span className="font-semibold">
+          {h.orders} other {h.orders === 1 ? "order" : "orders"}:
+        </span>{" "}
+        {parts.join(", ")}
+      </p>
+      <p className="text-on-surface-variant">Same account, email or phone.</p>
+      <Link href={listHref} className="font-semibold text-primary hover:underline">
+        See their orders
+      </Link>
+    </div>
   );
 }
 

@@ -140,7 +140,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search orders" placeholder="Order #, customer or email…" className="w-full sm:w-72" />
+          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search orders" placeholder="Order #, customer, email or phone…" className="w-full sm:w-72" />
           {platform && <VendorFilter value={lp.filters.vendor_id ?? ""} onChange={(v) => lp.set({ vendor_id: v })} />}
           <DateFilter id="from" label="From" value={lp.filters.from ?? ""} onChange={(v) => lp.set({ from: v })} />
           <DateFilter id="to" label="To" value={lp.filters.to ?? ""} onChange={(v) => lp.set({ to: v })} />

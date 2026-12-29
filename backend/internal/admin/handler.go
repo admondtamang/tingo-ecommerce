@@ -442,6 +442,8 @@ type OrderDetail struct {
 	Tracking        *shipping.Tracking `json:"tracking"` // nil: no tracking number
 	Items           []OrderLine        `json:"items"`
 	Timeline        []TimelineEntry    `json:"timeline"` // newest first
+	// CustomerHistory is a hint: a guest can type anyone's email or phone.
+	CustomerHistory db.GetCustomerHistoryRow `json:"customer_history"`
 }
 
 type OrderLine struct {
@@ -490,6 +492,11 @@ func (h *handler) loadOrder(c echo.Context, q *db.Queries, id uuid.UUID) (OrderD
 			UnitPriceCents: it.UnitPriceCents, Quantity: it.Quantity,
 			LineTotalCents: it.UnitPriceCents * int64(it.Quantity),
 		})
+	}
+	if d.CustomerHistory, err = q.GetCustomerHistory(ctx, db.GetCustomerHistoryParams{
+		VendorID: o.VendorID, OrderID: o.OrderID, UserID: o.UserID, Email: o.Email, Phone: phoneKey(deref(o.Phone)),
+	}); err != nil {
+		return OrderDetail{}, fmt.Errorf("customer history: %w", err)
 	}
 	d.Timeline, err = timeline(ctx, q, o, currentUser(c).IsSuperAdmin)
 	return d, err

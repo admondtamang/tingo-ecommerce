@@ -628,6 +628,19 @@ export interface AdminOrderDetail {
   items: AdminOrderLine[];
   /** Newest first. */
   timeline: TimelineEntry[];
+  customer_history: CustomerHistory;
+}
+
+/**
+ * This vendor's other orders with the same account, email or phone. A hint: guests can type anyone's.
+ * came_back is part of cancelled: out for delivery first, then cancelled.
+ */
+export interface CustomerHistory {
+  orders: number;
+  collected: number;
+  cancelled: number;
+  open: number;
+  came_back: number;
 }
 
 export interface TimelineEmail {

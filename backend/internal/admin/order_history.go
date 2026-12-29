@@ -188,6 +188,23 @@ func (h *handler) findPackage(c echo.Context, id uuid.UUID) (db.GetAdminVendorOr
 	return o, err
 }
 
+// phoneKey is what two spellings of one phone number share: the last 10 digits,
+// so without the country code. nil when s is not a phone number. Same
+// expression as orders_phone_idx.
+func phoneKey(s string) *string {
+	digits := strings.Map(func(r rune) rune {
+		if strings.ContainsRune("+-() \t\r\n\f", r) {
+			return -1
+		}
+		return r
+	}, s)
+	if len(digits) < 7 || strings.Trim(digits, "0123456789") != "" {
+		return nil
+	}
+	digits = digits[max(0, len(digits)-10):]
+	return &digits
+}
+
 func deref(s *string) string {
 	if s == nil {
 		return ""
