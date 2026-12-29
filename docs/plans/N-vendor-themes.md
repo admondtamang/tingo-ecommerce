@@ -1,6 +1,6 @@
 # N — Vendor themes
 
-Status: **in progress** (design approved by the owner on 2026-12-28)
+Status: **built** (N1–N5; design approved by the owner on 2026-12-28). Live since 2026-12-29, with Yangla on Gallery, except the picker (N4), which goes live with the merge of `n-theme-picker`
 Touches: [web](../system/web.md), [data-model](../system/data-model.md), [api](../system/api.md)
 
 **TL;DR** — A vendor picks a theme for its own shop (`<slug>.yangla.store`) on **Admin → Store page**. Two themes: *Classic* (today's
@@ -78,9 +78,13 @@ The old code keeps working with the column, so migrate first, then deploy.
 - Picking a theme on the Store page changes the shop.
 - Text contrast of the Gallery colours is at least 4.5:1.
 
+Results, 2026-12-29: the Go test passes. Picking a theme changes the shop at once and nothing else. The lowest contrast is 4.79:1.
+Gallery also holds for shops without photos of their own (home, product, cart; desktop and 390 px), after a fix for one or two
+photos. **No record of the before/after screenshot comparison of Classic**, nor of T1–T7 as a whole on a Gallery shop.
+
 ## Steps
 N1 API → N2 tokens and site layout → N3 Gallery pages → N4 picker → N5 checks and docs → N6 go live (migrate, deploy, pick Gallery for Yangla)
 
 ## Docs to update when done
-- [ ] docs/system/web.md, data-model.md, api.md
-- [ ] PLAN.md row
+- [x] docs/system/web.md, data-model.md, api.md
+- [x] PLAN.md row
