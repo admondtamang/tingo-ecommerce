@@ -20,6 +20,7 @@ import (
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
@@ -565,6 +566,11 @@ func (h *handler) updateTracking(c echo.Context) error {
 		if err := addEvent(c, q, id, eventTracking, was, now); err != nil {
 			return err
 		}
+		if vo.Status == StatusOutForDelivery && now != "" { // the "on its way" email went out without this number
+			if err := checkout.EnqueuePackageStatus(ctx, q, vo, vo.Status); err != nil {
+				return err
+			}
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit tracking tx: %w", err)
@@ -622,6 +628,11 @@ func (h *handler) updateOrder(c echo.Context) error {
 	}
 	if err := addEvent(c, q, id, eventStatus, vo.Status, req.Status); err != nil {
 		return err
+	}
+	if req.Status != StatusCollected { // the shopper was at the door
+		if err := checkout.EnqueuePackageStatus(ctx, q, vo, req.Status); err != nil {
+			return err
+		}
 	}
 	d, err := h.loadOrder(ctx, q, vendorID, id)
 	if err != nil {

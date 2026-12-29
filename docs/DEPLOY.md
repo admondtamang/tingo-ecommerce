@@ -68,7 +68,7 @@ previous SHA and `up -d` again; a migration that removes something needs its own
   only wasteful) and does the hourly cleanup.
 - The API is stateless (sessions live in Postgres), so you can run more API replicas behind Caddy.
 - Size the connection pool with `pool_max_conns` in `DATABASE_URL`. The default is the larger of 4 and the CPU count.
-- Emails that fail 8 times are marked dead in the `outbox` table. Check it if an email goes missing.
+- Emails that keep failing for about 24 hours (56 tries) are marked dead in the `outbox` table. Check it if an email goes missing.
 
 ## Settings
 See [`deploy/.env.example`](../deploy/.env.example). In short:

@@ -23,7 +23,7 @@ import (
 const (
 	batchSize    = 10
 	pollInterval = time.Second
-	maxAttempts  = 8
+	maxAttempts  = 56 // with this backoff: about 24 hours
 	baseBackoff  = 5 * time.Second
 	maxBackoff   = 30 * time.Minute
 	markTimeout  = 5 * time.Second
@@ -143,6 +143,12 @@ func (p *Processor) handle(ctx context.Context, row db.Outbox) error {
 			return permanent("invalid payload: %s", row.Payload)
 		}
 		return p.sendVendorNewOrder(ctx, pl.OrderID, pl.VendorID)
+	case checkout.TopicPackageStatus:
+		var pl checkout.PackageStatusPayload
+		if err := json.Unmarshal(row.Payload, &pl); err != nil || pl.OrderID == uuid.Nil || pl.VendorID == uuid.Nil {
+			return permanent("invalid payload: %s", row.Payload)
+		}
+		return p.sendPackageStatus(ctx, pl)
 	case auth.TopicPasswordEmail:
 		var pl auth.PasswordEmailPayload
 		if err := json.Unmarshal(row.Payload, &pl); err != nil || pl.UserID == uuid.Nil ||
@@ -273,6 +279,64 @@ func (p *Processor) sendVendorNewOrder(ctx context.Context, orderID, vendorID uu
 	return p.mailer.Send(ctx, Message{
 		To:      *vo.VendorEmail,
 		Subject: fmt.Sprintf("New Cash on Delivery order %s — %s", o.Number, vo.VendorName),
+		Text:    text,
+		HTML:    html,
+	})
+}
+
+// sendPackageStatus tells the shopper that one vendor's package is on its way
+// or was cancelled.
+func (p *Processor) sendPackageStatus(ctx context.Context, pl checkout.PackageStatusPayload) error {
+	row, err := p.d.Q.GetOrderByID(ctx, pl.OrderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return permanent("order %s not found", pl.OrderID)
+	}
+	if err != nil {
+		return fmt.Errorf("get order: %w", err)
+	}
+	o, err := checkout.BuildOrder(ctx, p.d.Q, row)
+	if err != nil {
+		return err
+	}
+	if o.Email == nil || *o.Email == "" {
+		return permanent("order %s has no email address", o.Number)
+	}
+	data := packageEmail{Number: o.Number, Name: o.CustomerName, Address: addressOf(o),
+		OrderURL: orderURL(cmp.Or(row.Site, p.d.Cfg.StoreURL), o.Number)}
+	found := false
+	for _, vo := range o.VendorOrders {
+		if vo.Vendor.ID != pl.VendorID {
+			data.OthersComing = data.OthersComing || vo.Status != "cancelled"
+			continue
+		}
+		if vo.Status != pl.Status {
+			return permanent(checkout.EmailSuperseded)
+		}
+		found = true
+		data.Vendor, data.Total = vo.Vendor.Name, cart.Money(vo.Total, o.Totals.Currency)
+		if vo.Tracking != nil {
+			data.TrackingNumber, data.TrackingURL = vo.Tracking.Number, vo.Tracking.URL
+		}
+	}
+	if !found {
+		return permanent("order %s has no package for vendor %s", o.Number, pl.VendorID)
+	}
+	for _, it := range o.Items {
+		if it.Vendor.ID == pl.VendorID {
+			data.Items = append(data.Items, rowOf(it, o.Totals.Currency))
+		}
+	}
+	news := "is on its way"
+	if data.Cancelled = pl.Status == "cancelled"; data.Cancelled {
+		news = "was cancelled"
+	}
+	html, text, err := render(packageHTML, packageText, data)
+	if err != nil {
+		return permanentError{err}
+	}
+	return p.mailer.Send(ctx, Message{
+		To:      *o.Email,
+		Subject: fmt.Sprintf("Your package from %s %s (%s)", data.Vendor, news, o.Number),
 		Text:    text,
 		HTML:    html,
 	})

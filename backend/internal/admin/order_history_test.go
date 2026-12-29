@@ -131,3 +131,28 @@ func TestOrderEvents(t *testing.T) {
 		t.Errorf("events:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+const statusEmailsSQL = `SELECT (payload->>'status') FROM outbox WHERE topic = 'email.package_status' ORDER BY id`
+
+// The shopper hears when the package leaves, when it gets a tracking number after that, and when it is cancelled.
+func TestPackageStatusQueued(t *testing.T) {
+	d, e := setup(t, false)
+	owner := signIn(t, e, "owner@knitlab.co")
+	path := packagePath(t, d, buy(t, d, e, adaEmail, "TG-HD-420-CBL-M").Number, "knitlab")
+
+	testutil.Expect(t, setTracking(owner, path, trackOne), http.StatusOK) // still pending: no email
+	testutil.Expect(t, setStatus(owner, path, "out_for_delivery"), http.StatusOK)
+	testutil.Expect(t, setTracking(owner, path, trackOne), http.StatusOK) // the same number: no email
+	testutil.Expect(t, setTracking(owner, path, trackTwo), http.StatusOK)
+	testutil.Expect(t, setTracking(owner, path, ""), http.StatusOK) // removed: no email
+	if got := column(t, d, statusEmailsSQL); got != "out_for_delivery\nout_for_delivery" {
+		t.Fatalf("queued:\n%s", got)
+	}
+	testutil.Expect(t, setStatus(owner, path, "collected"), http.StatusOK) // the shopper was there
+
+	other := packagePath(t, d, buy(t, d, e, adaEmail, "TG-HD-420-CBL-M").Number, "knitlab")
+	testutil.Expect(t, setStatus(owner, other, "cancelled"), http.StatusOK)
+	if got := column(t, d, statusEmailsSQL); got != "out_for_delivery\nout_for_delivery\ncancelled" {
+		t.Fatalf("queued:\n%s", got)
+	}
+}

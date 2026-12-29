@@ -292,7 +292,7 @@ func TestProcessBatchDeadLetters(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Last attempt for the real rows.
-	if _, err := d.Pool.Exec(ctx, `UPDATE outbox SET attempts = 7 WHERE topic <> 'email.bogus'`); err != nil {
+	if _, err := d.Pool.Exec(ctx, `UPDATE outbox SET attempts = 55 WHERE topic <> 'email.bogus'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewProcessor(d, &fakeMailer{err: errors.New("boom")}).ProcessBatch(ctx); err != nil {
