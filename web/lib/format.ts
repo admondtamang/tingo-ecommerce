@@ -1,5 +1,5 @@
 import { countryName } from "./countries";
-import type { BillingAddress, Cart, Cents, Currency, DeliveryArea, FullAddress, ShippingMethod } from "./types";
+import type { BillingAddress, Carrier, Cart, Cents, Currency, DeliveryArea, FullAddress, ShippingMethod, VendorOrderStatus } from "./types";
 
 const formats: Record<Currency, Intl.NumberFormat> = {
   USD: new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }),
@@ -38,6 +38,24 @@ const areaNames: Record<DeliveryArea, string> = { inside_valley: "inside Kathman
 export function shippingMethodLabel(m: ShippingMethod, area: DeliveryArea | null): string {
   if (m === "ups") return "UPS Ground"; // same names as cart.MethodName in Go
   return area ? `cash on delivery, ${areaNames[area]}` : "cash on delivery";
+}
+
+export const carrierName: Record<Carrier, string> = { ups: "UPS" };
+
+/** A package's status in the shopper's words. */
+export const statusText: Record<VendorOrderStatus, string> = {
+  pending: "Preparing",
+  out_for_delivery: "Out for delivery",
+  collected: "Delivered",
+  cancelled: "Cancelled",
+};
+
+/** One label for an order whose packages may be in different states. */
+export function orderStatus(statuses: VendorOrderStatus[]): string {
+  if (statuses.length === 1) return statusText[statuses[0]];
+  const open = statuses.filter((s) => s !== "cancelled" && s !== "collected");
+  if (open.length === 0) return statuses.includes("collected") ? "Delivered" : "Cancelled";
+  return statuses.includes("out_for_delivery") ? "Partly out for delivery" : "Preparing";
 }
 
 /** True while the shopper still has to pick a delivery area: the totals have no delivery fee yet. */

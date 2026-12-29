@@ -5,27 +5,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChevronRight, LayoutDashboard, LogOut, Package } from "lucide-react";
 import { authApi, errorMessage } from "@/lib/api";
-import { money } from "@/lib/format";
-import type { AccountOrder, VendorOrderStatus } from "@/lib/types";
+import { money, orderStatus } from "@/lib/format";
+import type { AccountOrder } from "@/lib/types";
 import { hardNavigate, useAccount } from "../account-provider";
 import { PasswordField, TextField, apiFailure, type FieldErrors } from "../form";
 import { AddressBook } from "./address-book";
 import { Notice, cls } from "../ui";
-
-const statusText: Record<VendorOrderStatus, string> = {
-  pending: "Preparing",
-  out_for_delivery: "Out for delivery",
-  collected: "Delivered",
-  cancelled: "Cancelled",
-};
-
-/** One label for an order whose packages may be in different states. */
-function orderStatus(statuses: VendorOrderStatus[]): string {
-  if (statuses.length === 1) return statusText[statuses[0]];
-  const open = statuses.filter((s) => s !== "cancelled" && s !== "collected");
-  if (open.length === 0) return statuses.includes("collected") ? "Delivered" : "Cancelled";
-  return statuses.includes("out_for_delivery") ? "Partly out for delivery" : "Preparing";
-}
 
 const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 

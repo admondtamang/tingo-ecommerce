@@ -17,7 +17,7 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `PATCH /store/cart/customer` | Save contact, structured address, billing (null = same), `save_address`, note on the cart |
 | `PUT /store/cart/shipping` `{method, area?}` | Choose `cod` or `ups`, and `inside_valley` or `outside_valley` when the options carry an `area` (left out: the stored one stays; unknown: 422 on `area`); 409 `shipping_unavailable` with the cart when not available |
 | `POST /store/checkout` `{expected_total, expected_currency?}` | Place the order from the cart ([cart-checkout.md](cart-checkout.md)); 409 `total_changed` when either differs; 422 on `delivery_area` when an area still has to be picked |
-| `GET /store/orders/:number` | Order page (access key for guests, or the owner's session) |
+| `GET /store/orders/:number` | Order page (access key for guests, or the owner's session). Each `vendor_orders[]` has its `status` and `tracking` ([orders-emails.md](orders-emails.md#tracking)) |
 | `GET /store/account/orders` | Signed-in customer's orders |
 | `GET /store/images/products/:product/:file` | An uploaded product image, read from the private bucket; cached for a year (names are never reused) |
 | `GET /store/geo/autocomplete?q=&country=` | Address suggestions ([addresses.md](addresses.md)); rate limited |
@@ -43,7 +43,8 @@ Products, cart items, `totals` and account orders carry `currency` (`USD` or `NP
 | `GET /admin/vendors/:vendor` · `PUT …/profile` | Vendor store page (GET includes `currency`, `cod_fee_cents`, `outside_valley_fee_cents`, `ups_enabled`, `ship_from`). PUT: `theme` (`classic`, `gallery`; otherwise 422) and `photos` (at most 6) keep their value when left out |
 | `PUT …/shipping` `{cod_fee_cents, outside_valley_fee_cents?, ups_enabled, ship_from, currency?}` | Vendor shipping settings; UPS needs a ship-from address and a USD vendor (422 on `ups_enabled`). `outside_valley_fee_cents`: rupee vendors only (else 422); null or left out means one fee everywhere. `currency` is the one the fee was typed in: 409 `currency_changed` after a switch |
 | `PUT …/currency` `{currency}` | Switch what the vendor sells in (owners only). In one transaction: currency, delivery fee 0, no outside fee, UPS off, active products → draft. Answers the vendor plus `hidden_products`; the same currency changes nothing; unknown: 422 |
-| `GET …/orders` · `GET/PATCH …/orders/:id` | Vendor orders, status changes; `currency` is the order's, `delivery_area` the area picked (or null) |
+| `GET …/orders` · `GET/PATCH …/orders/:id` | Vendor orders, status changes; `currency` is the order's, `delivery_area` the area picked (or null), `tracking` the package's tracking (or null) |
+| `PUT …/orders/:id/tracking` `{carrier, tracking_number}` | Set the package's tracking number (`carrier`: `ups`; `1Z` + 16 letters or digits, spaces and case don't matter) or remove it (`""`). Answers the order with what UPS says. 422 on `tracking_number` or `carrier`; 409 `order_final` once collected or cancelled |
 | `GET/POST …/products` · `GET/PUT/DELETE …/products/:id` | Catalog editing (DELETE archives); optional weight, size, units, `free_shipping`. `currency` is what the price was typed in. 409 `currency_changed` when the one sent differs from the vendor's, or when a PUT sends none and the stored one differs |
 | `POST …/products/:id/images` (multipart) · `DELETE …/images/:image_id` · `PUT …/images/reorder` | Product images: upload (JPEG/PNG/WebP/AVIF, max 5 MB each, 10 per product, 50 MB per request; every other route takes at most 1 MB), delete, reorder; first image is the primary `image_url` |
 | `GET/POST …/members` · `PATCH/DELETE …/members/:user` | Members (writes: owners only) |
@@ -61,7 +62,8 @@ Products, cart items, `totals` and account orders carry `currency` (`USD` or `NP
 | `GET /users` · `GET/PATCH /users/:id` · `POST /users/:id/password-reset` | Members directory |
 | `GET /audit` | Audit feed (keyset, `next_cursor`) |
 | `GET/PUT /settings/shipping` | Standard package for products without weight or size |
+| `GET/PUT/DELETE /settings/carriers/:carrier` | A delivery company's credentials; `ups` is the only one (else 404). Answers never contain the secret (`secret_saved` says whether it is on). PUT `{client_id, client_secret, account_number, environment}`: an empty secret keeps the saved one; UPS has to accept a sign-in, a sample quote and a tracking lookup first, else 422 `carrier_refused` (with UPS's words) or 503 `carrier_unavailable` and nothing is saved; 503 `settings_key_missing` without `SETTINGS_KEY`. DELETE turns it off |
 
 `GET /healthz` — liveness.
 
-Verified against: branch `p-delivery-areas`, 2026-12-29 (plan P: delivery areas)
+Verified against: branch `q-ups-tracking`, 2026-12-29 (plan Q: carriers and tracking)

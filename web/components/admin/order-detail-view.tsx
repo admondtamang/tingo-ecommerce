@@ -2,12 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { use } from "react";
+import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, CircleCheck, Truck } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
-import { addressLines, isRemote, money, sameBilling, shippingMethodLabel } from "@/lib/format";
-import type { VendorOrderStatus } from "@/lib/types";
+import { addressLines, carrierName, isRemote, money, sameBilling, shippingMethodLabel } from "@/lib/format";
+import type { AdminOrderDetail, Carrier, VendorOrderStatus } from "@/lib/types";
+import { TextField, apiFailure } from "../form";
+import { TrackingInfo } from "../tracking-info";
 import { Notice, cls } from "../ui";
 import { AdminHeader, StatusBadge, useVendor, useVendorLinks } from "./admin-shell";
 import { adminKeys } from "./query-keys";
@@ -125,6 +127,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                   );
                 })}
               </section>
+              <TrackingCard order={order} queryKey={key} />
               <section className={`${cls.card} p-6 flex flex-col gap-1 font-body text-body-md`}>
                 <h2 className={`${cls.label} mb-1`}>Customer</h2>
                 <p>{order.customer_name}</p>
@@ -169,5 +172,63 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
         )}
       </div>
     </>
+  );
+}
+
+// shortcut: the only carrier there is; a second one needs a choice in this card.
+const carrier: Carrier = "ups";
+
+/** The package's tracking number, editable until the order is final, and what the carrier last said about it. */
+function TrackingCard({ order, queryKey }: { order: AdminOrderDetail; queryKey: readonly string[] }) {
+  const qc = useQueryClient();
+  const saved = order.tracking?.number ?? "";
+  /** null: show the saved number. A refetch never touches what is being typed. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (tracking_number: string) => adminApi.setTracking(order.vendor_id, order.id, { carrier, tracking_number }),
+    onSuccess: (o) => {
+      qc.setQueryData(queryKey, o);
+      setTyped(null);
+    },
+    // On a refusal, someone may have moved the order to a final status first.
+    onSettled: () => qc.invalidateQueries({ queryKey }),
+  });
+  const failure = save.error ? apiFailure(save.error) : null;
+  const editable = order.next_statuses.length > 0;
+  if (!editable && !order.tracking && !failure) return null;
+
+  const value = typed ?? saved;
+  return (
+    <section className={`${cls.card} p-6 flex flex-col gap-3`}>
+      <h2 className={cls.label}>{carrierName[carrier]} tracking</h2>
+      {editable && (
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate(value);
+          }}
+          className="flex flex-col gap-3"
+        >
+          <TextField
+            id="tracking_number"
+            label="Tracking number"
+            autoComplete="off"
+            spellCheck={false}
+            readOnly={save.isPending}
+            value={value}
+            onChange={setTyped}
+            error={failure?.fields.tracking_number}
+            hint="1Z and 16 letters or digits. Save it empty to remove the number."
+          />
+          <button type="submit" className={cls.btnSecondary} disabled={save.isPending || value === saved}>
+            {save.isPending ? "Saving…" : "Save"}
+          </button>
+        </form>
+      )}
+      {failure && !failure.fields.tracking_number && <Notice>{failure.message}</Notice>}
+      {save.isSuccess && typed === null && <Notice tone="info">{saved ? "Saved." : "Tracking number removed."}</Notice>}
+      {order.tracking && <TrackingInfo tracking={order.tracking} />}
+    </section>
   );
 }

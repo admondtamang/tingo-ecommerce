@@ -63,13 +63,14 @@ func New(d app.Deps) *echo.Echo {
 
 	auth.Register(e.Group("/auth"), d, sess, cart.AdoptGuestCart(d.Pool, d.Q))
 
+	carriers := shipping.NewCarriers(d.Cfg, d.Log)
 	store := e.Group("/store")
 	catalog.Register(store, d)
-	cart.Register(store, d, upsRater(d))
-	checkout.Register(store, d, upsRater(d))
+	cart.Register(store, d, carriers)
+	checkout.Register(store, d, carriers)
 	address.Register(store, d)
 
-	admin.Register(e.Group("/admin"), d, sess)
+	admin.Register(e.Group("/admin"), d, sess, carriers)
 	return e
 }
 
@@ -99,14 +100,4 @@ func sameOrigin(cfg config.Config) echo.MiddlewareFunc {
 			return next(c)
 		}
 	}
-}
-
-// upsRater is the UPS client, or a nil interface when UPS is not configured
-// (a nil *UPS inside the interface would look configured).
-func upsRater(d app.Deps) shipping.Rater {
-	c := d.Cfg
-	if u := shipping.NewUPS(c.UPSClientID, c.UPSClientSecret, c.UPSAccountNumber, c.UPSEnv, c.UPSBaseURL); u != nil {
-		return u
-	}
-	return nil
 }

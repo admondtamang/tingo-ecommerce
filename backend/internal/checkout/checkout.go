@@ -30,13 +30,13 @@ const (
 
 // Service places orders.
 type Service struct {
-	d   app.Deps
-	ups shipping.Rater // nil when UPS is not configured
-	now func() time.Time
+	d        app.Deps
+	carriers *shipping.Carriers
+	now      func() time.Time
 }
 
-func NewService(d app.Deps, ups shipping.Rater) *Service {
-	return &Service{d: d, ups: ups, now: time.Now}
+func NewService(d app.Deps, carriers *shipping.Carriers) *Service {
+	return &Service{d: d, carriers: carriers, now: time.Now}
 }
 
 func errCartEmpty() *httpx.Error {
@@ -301,7 +301,7 @@ func (s *Service) conflictWithFreshCart(ctx context.Context, owner cart.Owner, c
 	return e
 }
 
-func (s *Service) rates(live bool) cart.Rates { return cart.Rates{UPS: s.ups, Live: live} }
+func (s *Service) rates(live bool) cart.Rates { return cart.Rates{Carriers: s.carriers, Live: live} }
 
 // shippingDetail is vendor_orders.shipping_detail: how this vendor's share travels.
 func shippingDetail(view cart.Cart) map[string]any {

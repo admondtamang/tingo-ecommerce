@@ -252,6 +252,26 @@ export interface Cart {
 
 export type VendorOrderStatus = "pending" | "out_for_delivery" | "collected" | "cancelled";
 
+/** A delivery company the server can talk to. */
+export type Carrier = "ups";
+
+/** A package's tracking number and what the carrier last said about it. It never changes the package's own status. */
+export interface Tracking {
+  carrier: Carrier;
+  number: string;
+  /** The package's page on the carrier's site. */
+  url: string;
+  /** The carrier's words, "" until it has a scan. */
+  status: string;
+  delivered: boolean;
+  /** "Louisville, KY, US" or "". */
+  location: string;
+  /** Time of the last scan. */
+  scanned_at: string | null;
+  /** A plain date: "2026-12-31". */
+  expected: string | null;
+}
+
 export interface OrderItem {
   title: string;
   image_url: string;
@@ -281,7 +301,7 @@ export interface Order {
   coupon_code: string | null;
   totals: CartTotals;
   items: OrderItem[];
-  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents }[];
+  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents; tracking: Tracking | null }[];
   created_at: string;
   /** Returned only once, from checkout: lets a guest re-open their order. */
   access_key?: string;
@@ -369,6 +389,22 @@ export interface StandardPackage {
   standard_width_mm: number;
   standard_height_mm: number;
 }
+
+/** Super admin: the store's credentials with a carrier. No answer ever contains the secret. */
+export interface CarrierSettings {
+  carrier: Carrier;
+  /** false: the server has no SETTINGS_KEY. */
+  can_save: boolean;
+  /** true: the carrier is on. false: nothing saved, or the saved secret can't be read any more. */
+  secret_saved: boolean;
+  /** "" when nothing usable is saved. */
+  client_id: string;
+  account_number: string;
+  environment: "test" | "production";
+}
+
+/** An empty client_secret keeps the saved one. */
+export type CarrierSettingsInput = Pick<CarrierSettings, "client_id" | "account_number" | "environment"> & { client_secret: string };
 
 /** What org members edit on their vendor page. */
 export interface AdminVendorProfileInput {
@@ -586,6 +622,7 @@ export interface AdminOrderDetail {
   total_cents: Cents;
   commission_cents: Cents;
   currency: Currency;
+  tracking: Tracking | null;
   created_at: string;
   updated_at: string;
   items: AdminOrderLine[];

@@ -23,7 +23,7 @@ flowchart LR
     worker --> pg
     worker -- SMTP --> smtp[(Mail provider /<br/>Mailpit locally)]
     api -- "address search" --> photon[(Photon geocoder<br/>GEOCODER_URL)]
-    api -- "rates (when configured)" --> ups[(UPS Rating API<br/>UPS_CLIENT_ID …)]
+    api -- "rates and tracking (when set up in the admin)" --> ups[(UPS APIs)]
 ```
 
 On Vercel ([DEPLOY](../DEPLOY.md#on-vercel)) the same three parts run as two Services (`web`, `api`) and a Daemon (`worker`);
@@ -54,7 +54,7 @@ flowchart TD
 | `cart` | Server-side cart, `Calculate()` (the only place totals are computed), guest tokens, cart merge on sign-in |
 | `checkout` | `POST /store/checkout` transaction, order reads, customer order history |
 | `address` | Structured addresses, customer address book, geocoder proxy (Photon) |
-| `shipping` | Package per vendor (`BuildPackage`), UPS Rating client (OAuth, `Rater`); nil when UPS is not configured |
+| `shipping` | Package per vendor (`BuildPackage`), UPS client (OAuth, rates, tracking), `Carriers`: the saved credentials (encrypted with `SETTINGS_KEY`) and tracking refresh; no client when UPS is off |
 | `auth` | Register, login, sessions, password reset, rate limits |
 | `admin` | Vendor screens, platform screens, masquerade, audit |
 | `notify` | Outbox worker and email templates |
@@ -73,4 +73,4 @@ See [web.md](web.md). `web/lib/types.ts` is the API contract; `web/lib/api.ts` i
 - Stock and coupon use change only through conditional UPDATEs in the checkout transaction (and restock on cancel).
 - Emails only through the `outbox` table, written in the same transaction as the change that causes them.
 
-Verified against: `o-vendor-currency` @ O3; Vercel part against the live deploy of 2026-12-28 (plan L)
+Verified against: `q-ups-tracking` (shipping, plan Q), `o-vendor-currency` @ O3 (the rest); Vercel part against the live deploy of 2026-12-28 (plan L)

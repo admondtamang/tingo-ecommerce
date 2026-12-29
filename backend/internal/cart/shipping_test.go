@@ -34,7 +34,7 @@ func TestCartUPSShipping(t *testing.T) {
 	defer ups.Close()
 
 	d := testutil.NewDeps(t)
-	d.Cfg.UPSClientID, d.Cfg.UPSClientSecret, d.Cfg.UPSAccountNumber, d.Cfg.UPSBaseURL = "cid", "secret", "ACCT", ups.URL
+	testutil.SaveUPS(t, &d, ups.URL)
 	ctx := context.Background()
 	// KnitLab ships with UPS from Portland and charges $3 for COD.
 	if _, err := d.Pool.Exec(ctx, `

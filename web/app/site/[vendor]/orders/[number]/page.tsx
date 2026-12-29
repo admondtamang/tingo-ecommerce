@@ -3,7 +3,7 @@ import { OrderView } from "@/components/order-view";
 import { PageContainer } from "@/components/ui";
 import { VendorHeader } from "../../vendor-header";
 
-export const metadata = { title: "Order confirmed" };
+export const metadata = { title: "Your order" };
 
 export default function VendorSiteOrderPage(props: PageProps<"/site/[vendor]/orders/[number]">) {
   return (

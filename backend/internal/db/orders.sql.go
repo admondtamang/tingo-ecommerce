@@ -13,6 +13,40 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimTracking = `-- name: ClaimTracking :many
+UPDATE vendor_orders SET tracking_next_check_at = now() + interval '2 minutes'
+WHERE (id = $1 OR order_id = $1) AND tracking_next_check_at <= now() AND status <> 'cancelled'
+RETURNING id, tracking_carrier::text AS carrier, tracking_number::text AS number
+`
+
+type ClaimTrackingRow struct {
+	ID      uuid.UUID `json:"id"`
+	Carrier string    `json:"carrier"`
+	Number  string    `json:"number"`
+}
+
+// Packages whose tracking is due, for one order or one vendor order (@id is either). Moving the next check first means
+// one of many readers asks the carrier; if that fails, the next reader after two minutes tries again.
+func (q *Queries) ClaimTracking(ctx context.Context, id uuid.UUID) ([]ClaimTrackingRow, error) {
+	rows, err := q.db.Query(ctx, claimTracking, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimTrackingRow{}
+	for rows.Next() {
+		var i ClaimTrackingRow
+		if err := rows.Scan(&i.ID, &i.Carrier, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const consumeCoupon = `-- name: ConsumeCoupon :execrows
 UPDATE coupons SET used_count = used_count + 1
 WHERE id = $1 AND active
@@ -218,7 +252,7 @@ func (q *Queries) DecrementStock(ctx context.Context, arg DecrementStockParams) 
 }
 
 const getAdminVendorOrder = `-- name: GetAdminVendorOrder :one
-SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
+SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, vo.tracking_carrier, vo.tracking_number, vo.tracking, vo.tracking_next_check_at, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
        o.shipping_method, o.delivery_area, o.currency, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
@@ -232,30 +266,34 @@ type GetAdminVendorOrderParams struct {
 }
 
 type GetAdminVendorOrderRow struct {
-	ID              uuid.UUID       `json:"id"`
-	OrderID         uuid.UUID       `json:"order_id"`
-	VendorID        uuid.UUID       `json:"vendor_id"`
-	Status          string          `json:"status"`
-	SubtotalCents   int64           `json:"subtotal_cents"`
-	DiscountCents   int64           `json:"discount_cents"`
-	TotalCents      int64           `json:"total_cents"`
-	CommissionCents int64           `json:"commission_cents"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	ShippingCents   int64           `json:"shipping_cents"`
-	ShippingDetail  json.RawMessage `json:"shipping_detail"`
-	Number          string          `json:"number"`
-	CustomerName    string          `json:"customer_name"`
-	Email           *string         `json:"email"`
-	Phone           *string         `json:"phone"`
-	ShippingAddress json.RawMessage `json:"shipping_address"`
-	BillingAddress  json.RawMessage `json:"billing_address"`
-	Note            string          `json:"note"`
-	CouponCode      *string         `json:"coupon_code"`
-	ShippingMethod  string          `json:"shipping_method"`
-	DeliveryArea    *string         `json:"delivery_area"`
-	Currency        string          `json:"currency"`
-	VendorName      string          `json:"vendor_name"`
+	ID                  uuid.UUID       `json:"id"`
+	OrderID             uuid.UUID       `json:"order_id"`
+	VendorID            uuid.UUID       `json:"vendor_id"`
+	Status              string          `json:"status"`
+	SubtotalCents       int64           `json:"subtotal_cents"`
+	DiscountCents       int64           `json:"discount_cents"`
+	TotalCents          int64           `json:"total_cents"`
+	CommissionCents     int64           `json:"commission_cents"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+	ShippingCents       int64           `json:"shipping_cents"`
+	ShippingDetail      json.RawMessage `json:"shipping_detail"`
+	TrackingCarrier     *string         `json:"tracking_carrier"`
+	TrackingNumber      *string         `json:"tracking_number"`
+	Tracking            []byte          `json:"tracking"`
+	TrackingNextCheckAt *time.Time      `json:"tracking_next_check_at"`
+	Number              string          `json:"number"`
+	CustomerName        string          `json:"customer_name"`
+	Email               *string         `json:"email"`
+	Phone               *string         `json:"phone"`
+	ShippingAddress     json.RawMessage `json:"shipping_address"`
+	BillingAddress      json.RawMessage `json:"billing_address"`
+	Note                string          `json:"note"`
+	CouponCode          *string         `json:"coupon_code"`
+	ShippingMethod      string          `json:"shipping_method"`
+	DeliveryArea        *string         `json:"delivery_area"`
+	Currency            string          `json:"currency"`
+	VendorName          string          `json:"vendor_name"`
 }
 
 func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrderParams) (GetAdminVendorOrderRow, error) {
@@ -274,6 +312,10 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 		&i.UpdatedAt,
 		&i.ShippingCents,
 		&i.ShippingDetail,
+		&i.TrackingCarrier,
+		&i.TrackingNumber,
+		&i.Tracking,
+		&i.TrackingNextCheckAt,
 		&i.Number,
 		&i.CustomerName,
 		&i.Email,
@@ -470,7 +512,7 @@ const insertVendorOrder = `-- name: InsertVendorOrder :one
 INSERT INTO vendor_orders (order_id, vendor_id, subtotal_cents, discount_cents, total_cents, commission_cents,
                            shipping_cents, shipping_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, order_id, vendor_id, status, subtotal_cents, discount_cents, total_cents, commission_cents, created_at, updated_at, shipping_cents, shipping_detail
+RETURNING id, order_id, vendor_id, status, subtotal_cents, discount_cents, total_cents, commission_cents, created_at, updated_at, shipping_cents, shipping_detail, tracking_carrier, tracking_number, tracking, tracking_next_check_at
 `
 
 type InsertVendorOrderParams struct {
@@ -509,6 +551,10 @@ func (q *Queries) InsertVendorOrder(ctx context.Context, arg InsertVendorOrderPa
 		&i.UpdatedAt,
 		&i.ShippingCents,
 		&i.ShippingDetail,
+		&i.TrackingCarrier,
+		&i.TrackingNumber,
+		&i.Tracking,
+		&i.TrackingNextCheckAt,
 	)
 	return i, err
 }
@@ -874,7 +920,7 @@ func (q *Queries) ListVendorOrderRestock(ctx context.Context, vendorOrderID uuid
 }
 
 const listVendorOrdersForOrder = `-- name: ListVendorOrdersForOrder :many
-SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, v.name AS vendor_name, v.notification_email AS vendor_email
+SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, vo.tracking_carrier, vo.tracking_number, vo.tracking, vo.tracking_next_check_at, v.name AS vendor_name, v.notification_email AS vendor_email
 FROM vendor_orders vo
 JOIN vendors v ON v.id = vo.vendor_id
 WHERE vo.order_id = $1
@@ -882,20 +928,24 @@ ORDER BY v.name
 `
 
 type ListVendorOrdersForOrderRow struct {
-	ID              uuid.UUID       `json:"id"`
-	OrderID         uuid.UUID       `json:"order_id"`
-	VendorID        uuid.UUID       `json:"vendor_id"`
-	Status          string          `json:"status"`
-	SubtotalCents   int64           `json:"subtotal_cents"`
-	DiscountCents   int64           `json:"discount_cents"`
-	TotalCents      int64           `json:"total_cents"`
-	CommissionCents int64           `json:"commission_cents"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	ShippingCents   int64           `json:"shipping_cents"`
-	ShippingDetail  json.RawMessage `json:"shipping_detail"`
-	VendorName      string          `json:"vendor_name"`
-	VendorEmail     *string         `json:"vendor_email"`
+	ID                  uuid.UUID       `json:"id"`
+	OrderID             uuid.UUID       `json:"order_id"`
+	VendorID            uuid.UUID       `json:"vendor_id"`
+	Status              string          `json:"status"`
+	SubtotalCents       int64           `json:"subtotal_cents"`
+	DiscountCents       int64           `json:"discount_cents"`
+	TotalCents          int64           `json:"total_cents"`
+	CommissionCents     int64           `json:"commission_cents"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+	ShippingCents       int64           `json:"shipping_cents"`
+	ShippingDetail      json.RawMessage `json:"shipping_detail"`
+	TrackingCarrier     *string         `json:"tracking_carrier"`
+	TrackingNumber      *string         `json:"tracking_number"`
+	Tracking            []byte          `json:"tracking"`
+	TrackingNextCheckAt *time.Time      `json:"tracking_next_check_at"`
+	VendorName          string          `json:"vendor_name"`
+	VendorEmail         *string         `json:"vendor_email"`
 }
 
 func (q *Queries) ListVendorOrdersForOrder(ctx context.Context, orderID uuid.UUID) ([]ListVendorOrdersForOrderRow, error) {
@@ -920,6 +970,10 @@ func (q *Queries) ListVendorOrdersForOrder(ctx context.Context, orderID uuid.UUI
 			&i.UpdatedAt,
 			&i.ShippingCents,
 			&i.ShippingDetail,
+			&i.TrackingCarrier,
+			&i.TrackingNumber,
+			&i.Tracking,
+			&i.TrackingNextCheckAt,
 			&i.VendorName,
 			&i.VendorEmail,
 		); err != nil {
@@ -934,7 +988,7 @@ func (q *Queries) ListVendorOrdersForOrder(ctx context.Context, orderID uuid.UUI
 }
 
 const lockVendorOrderForVendor = `-- name: LockVendorOrderForVendor :one
-SELECT id, order_id, vendor_id, status, subtotal_cents, discount_cents, total_cents, commission_cents, created_at, updated_at, shipping_cents, shipping_detail FROM vendor_orders
+SELECT id, order_id, vendor_id, status, subtotal_cents, discount_cents, total_cents, commission_cents, created_at, updated_at, shipping_cents, shipping_detail, tracking_carrier, tracking_number, tracking, tracking_next_check_at FROM vendor_orders
 WHERE id = $1 AND vendor_id = $2
 FOR UPDATE
 `
@@ -960,6 +1014,10 @@ func (q *Queries) LockVendorOrderForVendor(ctx context.Context, arg LockVendorOr
 		&i.UpdatedAt,
 		&i.ShippingCents,
 		&i.ShippingDetail,
+		&i.TrackingCarrier,
+		&i.TrackingNumber,
+		&i.Tracking,
+		&i.TrackingNextCheckAt,
 	)
 	return i, err
 }
@@ -978,8 +1036,53 @@ func (q *Queries) RestockVariant(ctx context.Context, arg RestockVariantParams) 
 	return err
 }
 
+const saveTracking = `-- name: SaveTracking :exec
+UPDATE vendor_orders
+SET tracking = $1, tracking_next_check_at = CASE WHEN $2::bool THEN NULL ELSE now() + interval '30 minutes' END
+WHERE id = $3 AND tracking_carrier = $4::text AND tracking_number = $5::text
+`
+
+type SaveTrackingParams struct {
+	Tracking  []byte    `json:"tracking"`
+	Delivered bool      `json:"delivered"`
+	ID        uuid.UUID `json:"id"`
+	Carrier   string    `json:"carrier"`
+	Number    string    `json:"number"`
+}
+
+// Only while the number is still the one the carrier was asked about.
+func (q *Queries) SaveTracking(ctx context.Context, arg SaveTrackingParams) error {
+	_, err := q.db.Exec(ctx, saveTracking,
+		arg.Tracking,
+		arg.Delivered,
+		arg.ID,
+		arg.Carrier,
+		arg.Number,
+	)
+	return err
+}
+
+const setTrackingNumber = `-- name: SetTrackingNumber :exec
+UPDATE vendor_orders
+SET tracking_carrier = $1, tracking_number = $2, tracking = NULL, updated_at = now(),
+    tracking_next_check_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END
+WHERE id = $3
+`
+
+type SetTrackingNumberParams struct {
+	Carrier *string   `json:"carrier"`
+	Number  *string   `json:"number"`
+	ID      uuid.UUID `json:"id"`
+}
+
+// A new number starts without the old answer and is due at once; NULLs remove it.
+func (q *Queries) SetTrackingNumber(ctx context.Context, arg SetTrackingNumberParams) error {
+	_, err := q.db.Exec(ctx, setTrackingNumber, arg.Carrier, arg.Number, arg.ID)
+	return err
+}
+
 const updateVendorOrderStatus = `-- name: UpdateVendorOrderStatus :one
-UPDATE vendor_orders SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, order_id, vendor_id, status, subtotal_cents, discount_cents, total_cents, commission_cents, created_at, updated_at, shipping_cents, shipping_detail
+UPDATE vendor_orders SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, order_id, vendor_id, status, subtotal_cents, discount_cents, total_cents, commission_cents, created_at, updated_at, shipping_cents, shipping_detail, tracking_carrier, tracking_number, tracking, tracking_next_check_at
 `
 
 type UpdateVendorOrderStatusParams struct {
@@ -1003,6 +1106,10 @@ func (q *Queries) UpdateVendorOrderStatus(ctx context.Context, arg UpdateVendorO
 		&i.UpdatedAt,
 		&i.ShippingCents,
 		&i.ShippingDetail,
+		&i.TrackingCarrier,
+		&i.TrackingNumber,
+		&i.Tracking,
+		&i.TrackingNextCheckAt,
 	)
 	return i, err
 }

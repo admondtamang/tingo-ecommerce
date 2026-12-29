@@ -226,6 +226,13 @@ type Session struct {
 	ActingStartedAt *time.Time    `json:"acting_started_at"`
 }
 
+type ShippingCarrier struct {
+	Carrier     string    `json:"carrier"`
+	Environment string    `json:"environment"`
+	Credentials []byte    `json:"credentials"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type ShippingSetting struct {
 	ID               bool      `json:"id"`
 	StandardWeightG  int32     `json:"standard_weight_g"`
@@ -271,16 +278,20 @@ type Vendor struct {
 }
 
 type VendorOrder struct {
-	ID              uuid.UUID       `json:"id"`
-	OrderID         uuid.UUID       `json:"order_id"`
-	VendorID        uuid.UUID       `json:"vendor_id"`
-	Status          string          `json:"status"`
-	SubtotalCents   int64           `json:"subtotal_cents"`
-	DiscountCents   int64           `json:"discount_cents"`
-	TotalCents      int64           `json:"total_cents"`
-	CommissionCents int64           `json:"commission_cents"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	ShippingCents   int64           `json:"shipping_cents"`
-	ShippingDetail  json.RawMessage `json:"shipping_detail"`
+	ID                  uuid.UUID       `json:"id"`
+	OrderID             uuid.UUID       `json:"order_id"`
+	VendorID            uuid.UUID       `json:"vendor_id"`
+	Status              string          `json:"status"`
+	SubtotalCents       int64           `json:"subtotal_cents"`
+	DiscountCents       int64           `json:"discount_cents"`
+	TotalCents          int64           `json:"total_cents"`
+	CommissionCents     int64           `json:"commission_cents"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+	ShippingCents       int64           `json:"shipping_cents"`
+	ShippingDetail      json.RawMessage `json:"shipping_detail"`
+	TrackingCarrier     *string         `json:"tracking_carrier"`
+	TrackingNumber      *string         `json:"tracking_number"`
+	Tracking            []byte          `json:"tracking"`
+	TrackingNextCheckAt *time.Time      `json:"tracking_next_check_at"`
 }

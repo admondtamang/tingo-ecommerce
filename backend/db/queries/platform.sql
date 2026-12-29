@@ -205,6 +205,17 @@ SET standard_weight_g = @standard_weight_g, standard_length_mm = @standard_lengt
     standard_width_mm = @standard_width_mm, standard_height_mm = @standard_height_mm, updated_at = now()
 RETURNING *;
 
+-- name: GetShippingCarrier :one
+SELECT * FROM shipping_carriers WHERE carrier = $1;
+
+-- name: SaveShippingCarrier :one
+INSERT INTO shipping_carriers (carrier, environment, credentials) VALUES (@carrier, @environment, @credentials)
+ON CONFLICT (carrier) DO UPDATE SET environment = excluded.environment, credentials = excluded.credentials, updated_at = now()
+RETURNING *;
+
+-- name: DeleteShippingCarrier :exec
+DELETE FROM shipping_carriers WHERE carrier = $1;
+
 -- name: LockVendor :one
 SELECT * FROM vendors WHERE id = $1 FOR UPDATE;
 

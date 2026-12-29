@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -17,8 +18,8 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 )
 
-// UPS calls the UPS Rating API (OAuth client credentials). Only UPS Ground
-// (service 03) is quoted for now.
+// UPS calls the UPS Rating and Tracking APIs (OAuth client credentials). Only
+// UPS Ground (service 03) is quoted for now.
 type UPS struct {
 	baseURL       string
 	clientID      string
@@ -62,38 +63,9 @@ func (u *UPS) Rate(ctx context.Context, from, to address.Address, shipperName st
 	if u == nil {
 		return 0, ErrNotConfigured
 	}
-	tok, err := u.accessToken(ctx)
+	raw, err := u.do(ctx, "rate", http.MethodPost, "/api/rating/v2403/Rate", u.rateRequest(from, to, shipperName, pkg))
 	if err != nil {
 		return 0, err
-	}
-	body, err := json.Marshal(u.rateRequest(from, to, shipperName, pkg))
-	if err != nil {
-		return 0, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.baseURL+"/api/rating/v2403/Rate", bytes.NewReader(body))
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("transId", strconv.FormatInt(u.now().UnixNano(), 36))
-	req.Header.Set("transactionSrc", "tingo")
-	res, err := u.client.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("ups rate: %w", err)
-	}
-	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if err != nil {
-		return 0, fmt.Errorf("ups rate: read: %w", err)
-	}
-	if res.StatusCode == http.StatusUnauthorized {
-		u.mu.Lock()
-		u.token = "" // fetch a new token next time
-		u.mu.Unlock()
-	}
-	if res.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("ups rate: status %d: %s", res.StatusCode, upsErrorMessage(raw))
 	}
 	var out rateResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -108,6 +80,78 @@ func (u *UPS) Rate(ctx context.Context, from, to address.Address, shipperName st
 		return 0, fmt.Errorf("ups rate: currency %q, want USD", tc.CurrencyCode)
 	}
 	return parseCents(tc.MonetaryValue)
+}
+
+// Error is UPS refusing a request.
+type Error struct {
+	Op      string // "sign-in", "rate" or "tracking"
+	Status  int
+	Message string // UPS's code and words
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("ups %s: status %d: %s", e.Op, e.Status, e.Message)
+}
+
+// Refused reports that UPS answered and said no, as opposed to being down or busy.
+func (e *Error) Refused() bool { return e.Status < 500 && e.Status != http.StatusTooManyRequests }
+
+// do sends one signed-in request (body nil: none) and returns the 200 answer.
+func (u *UPS) do(ctx context.Context, op, method, path string, body any) ([]byte, error) {
+	tok, err := u.accessToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var payload io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		payload = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.baseURL+path, payload)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("transId", strconv.FormatInt(u.now().UnixNano(), 36))
+	req.Header.Set("transactionSrc", "tingo")
+	res, err := u.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("ups %s: %w", op, err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("ups %s: read: %w", op, err)
+	}
+	if res.StatusCode == http.StatusUnauthorized {
+		u.mu.Lock()
+		u.token = "" // fetch a new token next time
+		u.mu.Unlock()
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, &Error{Op: op, Status: res.StatusCode, Message: upsErrorMessage(raw)}
+	}
+	return raw, nil
+}
+
+// Check proves the credentials work for everything TINGO asks UPS: sign-in, a
+// Ground quote billed to the account, and tracking.
+func (u *UPS) Check(ctx context.Context) error {
+	from := address.Address{Line1: "350 5th Ave", City: "New York", StateCode: "NY", PostalCode: "10118", CountryCode: "US"}
+	to := address.Address{Line1: "1 Dr Carlton B Goodlett Pl", City: "San Francisco", StateCode: "CA", PostalCode: "94102", CountryCode: "US"}
+	if _, err := u.Rate(ctx, from, to, "TINGO", Package{WeightG: 454, LengthMM: 300, WidthMM: 250, HeightMM: 100}); err != nil {
+		return err
+	}
+	_, err := u.Track(ctx, "1Z12345E0205271688") // a sample number: any answer but a refusal will do
+	var refused *Error
+	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
+		return nil
+	}
+	return err
 }
 
 func (u *UPS) accessToken(ctx context.Context) (string, error) {
@@ -131,7 +175,7 @@ func (u *UPS) accessToken(ctx context.Context) (string, error) {
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("ups token: status %d: %s", res.StatusCode, upsErrorMessage(raw))
+		return "", &Error{Op: "sign-in", Status: res.StatusCode, Message: upsErrorMessage(raw)}
 	}
 	var t struct {
 		AccessToken string `json:"access_token"`

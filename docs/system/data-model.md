@@ -34,6 +34,11 @@ erDiagram
         int standard_width_mm
         int standard_height_mm
     }
+    shipping_carriers {
+        text carrier PK "ups"
+        text environment "test | production"
+        bytea credentials "encrypted"
+    }
 ```
 
 ## Tables
@@ -52,13 +57,14 @@ erDiagram
 | `carts` | Guest (`token_hash`) or account (`user_id`) | `customer` jsonb = contact, structured address, billing, save_address, note; `shipping_method` cod/ups/null; `delivery_area` inside_valley/outside_valley/null (not picked); `shipping_rates` jsonb = cached UPS quote (not cart state, no version bump); `version` bumps on every change |
 | `cart_items` | Variant + quantity | quantity > 0 (max 99 per line in code) |
 | `orders` | One per checkout | `number` TG-n; `email` or `phone` required; `shipping_address`, `billing_address` jsonb snapshots; `payment_method = 'cod'`; `shipping_method` cod/ups; `delivery_area` inside_valley/outside_valley, NULL when the fee did not depend on it; `total = subtotal - discount + shipping`; `currency` USD/NPR, copied from the cart; guest `access_key_hash` |
-| `vendor_orders` | Order's share per vendor | `status` pending/out_for_delivery/collected/cancelled; subtotal, discount share, `shipping_cents`, `shipping_detail` jsonb (method, service), total = subtotal − discount + shipping, commission (products only) |
+| `vendor_orders` | Order's share per vendor | `status` pending/out_for_delivery/collected/cancelled; subtotal, discount share, `shipping_cents`, `shipping_detail` jsonb (method, service), total = subtotal − discount + shipping, commission (products only); `tracking_carrier` + `tracking_number` (both or neither), `tracking` jsonb = the carrier's last answer, `tracking_next_check_at` (NULL = don't ask) |
 | `order_items` | Price/title snapshot per line | survives product edits/deletes (`product_id`, `variant_id` nullable) |
 | `sessions` | Sign-in sessions | only the token's SHA-256; `acting_vendor_id` for masquerade |
 | `password_tokens` | Reset / invite links | hashed, single use, expiry |
 | `outbox` | Pending emails | status, attempts, `run_at` backoff |
 | `addresses` | Structured addresses ([addresses.md](addresses.md)) | `user_id` or `vendor_id` (at most one); one default per user; ISO country; lat/lng both or neither |
 | `shipping_settings` | One row: the standard package for products without weight or size | Super admin edits it; seeded 454 g, 300×250×100 mm |
+| `shipping_carriers` | One row per delivery company that is set up; UPS is the only one the server can talk to | `carrier` (`ups`), `environment` test/production, `credentials` = JSON encrypted with `SETTINGS_KEY` (AES-256-GCM), its fields depend on the carrier. No row = off. Another company is a new row, never a new column |
 | `admin_audit` | Every non-GET by a super admin | actor, acting vendor, route, status |
 
 ## Invariants
@@ -71,4 +77,4 @@ erDiagram
 - Discount is split across vendors by largest remainder, so vendor shares sum exactly to the order discount.
 - Indexes for lists and `pg_trgm` search: migration 00006 (see [lists.md](lists.md)).
 
-Verified against: branch `p-delivery-areas`, 2026-12-29 (plan P: delivery areas)
+Verified against: branch `q-ups-tracking`, 2026-12-29 (plan Q: carriers and tracking)

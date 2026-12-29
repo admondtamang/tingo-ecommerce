@@ -92,7 +92,7 @@ flowchart TD
     S[Cart] --> COD{Every product cod_eligible<br/>and vendor cod_enabled?}
     COD -- yes --> C1[COD: sum of vendor fees, one per vendor<br/>twice, inside and outside, when a vendor has areas]
     COD -- no --> C2[COD unavailable: cod_unavailable]
-    S --> K{UPS credentials set?}
+    S --> K{UPS credentials saved?}
     K -- no --> U0[UPS option omitted]
     K -- yes --> V{Every vendor ups_enabled?}
     V -- no --> U1[UPS: vendor_cod_only]
@@ -115,7 +115,9 @@ flowchart TD
   waits for the address (`address_needed`).
 
 ### UPS quotes (`backend/internal/cart/rates.go`)
-`cart.Load(ctx, q, cart, now, Rates{UPS, Live})` fetches the quote **before** `Calculate`, which stays pure.
+`cart.Load(ctx, q, cart, now, Rates{Carriers, Live})` fetches the quote **before** `Calculate`, which stays pure.
+`Carriers` reads the credentials a super admin saved (`shipping_carriers`) on every load, so turning UPS on, off or to
+other credentials works at once on every API instance; the client and its sign-in token are kept while they don't change.
 
 ```mermaid
 sequenceDiagram
@@ -123,8 +125,8 @@ sequenceDiagram
     participant L as cart.Load
     participant DB as Postgres
     participant U as UPS Rating API
-    H->>L: Load(cart, Rates{UPS, Live})
-    L->>DB: lines, coupon, shipping_settings, ship-from addresses
+    H->>L: Load(cart, Rates{Carriers, Live})
+    L->>DB: lines, coupon, shipping_settings, shipping_carriers, ship-from addresses
     L->>L: fingerprint = sha256(destination, origins, boxes)
     alt carts.shipping_rates has this fingerprint and is not expired
         L->>L: use the cached quote
@@ -198,4 +200,4 @@ sequenceDiagram
 | `validation_failed` | 422 | `fields` holds per-field messages |
 | `rate_limited` | 429 | `PATCH /store/cart/customer` and `PUT /store/cart/shipping`: 1 per second per IP, burst 30 (they can call UPS) |
 
-Verified against: branch `p-delivery-areas`, 2026-12-29 (plan P: delivery areas)
+Verified against: branch `q-ups-tracking`, 2026-12-29 (plan Q: carriers and tracking)
