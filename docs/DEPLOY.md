@@ -134,7 +134,8 @@ Quirk: for a few seconds after a deploy reports "ready", the old version can sti
 |---|---|
 | `tingo.yangla.store` | TINGO (`STORE_URL`) |
 | `<vendor slug>.yangla.store` | That vendor's shop ([plan M](plans/M-vendor-sites.md)). Nothing to set up per vendor |
-| `yangla.store`, `www.yangla.store` | Redirect to Yangla Clothing's shop, `yangla-clothing.yangla.store` (set on the Vercel project's domains) |
+| `yangla.store` | Yangla Clothing's shop (`OTHER_HOSTS` in `web/lib/vendor-sites.ts`). `yangla-clothing.yangla.store` still works too, with its own cart |
+| `www.yangla.store` | Redirects to `yangla.store` (set on the Vercel project's domains) |
 | `tingo-ecommerce.vercel.app`, `yanglashop.vercel.app` | The earlier addresses of TINGO and Yangla Clothing; still work |
 
 Registrar: Spaceship. DNS: Cloudflare. The CNAMEs must be **DNS only** (grey cloud), so visitors and certificate checks reach Vercel:
