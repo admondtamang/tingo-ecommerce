@@ -72,20 +72,20 @@ func (h *handler) listOrders(c echo.Context) error {
 		return err
 	}
 	rows, err := h.q.ListAdminVendorOrders(ctx, db.ListAdminVendorOrdersParams{
-		VendorID: vendorID, Status: o.status, Q: o.list.Q, CreatedFrom: o.from, CreatedTo: o.to,
+		VendorID: vendorID, Status: o.status, Q: o.list.Q, Phone: phoneKey(o.list.RawQ), CreatedFrom: o.from, CreatedTo: o.to,
 		Sort: o.list.Sort, Lim: o.list.Limit(), Off: o.list.Offset(),
 	})
 	if err != nil {
 		return err
 	}
 	total, err := h.q.CountAdminVendorOrders(ctx, db.CountAdminVendorOrdersParams{
-		VendorID: vendorID, Status: o.status, Q: o.list.Q, CreatedFrom: o.from, CreatedTo: o.to,
+		VendorID: vendorID, Status: o.status, Q: o.list.Q, Phone: phoneKey(o.list.RawQ), CreatedFrom: o.from, CreatedTo: o.to,
 	})
 	if err != nil {
 		return err
 	}
 	counts, err := h.q.CountAdminVendorOrdersByStatus(ctx, db.CountAdminVendorOrdersByStatusParams{
-		VendorID: vendorID, Q: o.list.Q, CreatedFrom: o.from, CreatedTo: o.to,
+		VendorID: vendorID, Q: o.list.Q, Phone: phoneKey(o.list.RawQ), CreatedFrom: o.from, CreatedTo: o.to,
 	})
 	if err != nil {
 		return err
@@ -108,20 +108,20 @@ func (h *handler) listPlatformOrders(c echo.Context) error {
 		return err
 	}
 	rows, err := h.q.ListPlatformVendorOrders(ctx, db.ListPlatformVendorOrdersParams{
-		VendorID: vendor, Status: o.status, Q: o.list.Q, CreatedFrom: o.from, CreatedTo: o.to,
+		VendorID: vendor, Status: o.status, Q: o.list.Q, Phone: phoneKey(o.list.RawQ), CreatedFrom: o.from, CreatedTo: o.to,
 		Sort: o.list.Sort, Lim: o.list.Limit(), Off: o.list.Offset(),
 	})
 	if err != nil {
 		return err
 	}
 	total, err := h.q.CountPlatformVendorOrders(ctx, db.CountPlatformVendorOrdersParams{
-		VendorID: vendor, Status: o.status, Q: o.list.Q, CreatedFrom: o.from, CreatedTo: o.to,
+		VendorID: vendor, Status: o.status, Q: o.list.Q, Phone: phoneKey(o.list.RawQ), CreatedFrom: o.from, CreatedTo: o.to,
 	})
 	if err != nil {
 		return err
 	}
 	counts, err := h.q.CountPlatformVendorOrdersByStatus(ctx, db.CountPlatformVendorOrdersByStatusParams{
-		VendorID: vendor, Q: o.list.Q, CreatedFrom: o.from, CreatedTo: o.to,
+		VendorID: vendor, Q: o.list.Q, Phone: phoneKey(o.list.RawQ), CreatedFrom: o.from, CreatedTo: o.to,
 	})
 	if err != nil {
 		return err

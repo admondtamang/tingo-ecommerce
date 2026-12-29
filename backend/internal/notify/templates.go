@@ -183,6 +183,55 @@ Note from the customer
 {{.Note}}
 {{end}}`))
 
+// packageEmail: one vendor's package is on its way, or was cancelled.
+type packageEmail struct {
+	Cancelled      bool
+	Number         string
+	Name           string
+	Vendor         string
+	Items          []itemRow
+	Total          string // cash to have ready
+	TrackingNumber string // "" = none
+	TrackingURL    string
+	Address        addressLines
+	OthersComing   bool // the order has other packages that are not cancelled
+	OrderURL       string
+}
+
+var packageHTML = newHTML("package", `{{template "start"}}
+<h1 style="margin:0 0 8px;font-size:22px;">Your package from {{.Vendor}} {{if .Cancelled}}was cancelled{{else}}is on its way{{end}}</h1>
+<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Hi {{.Name}}, this is about order <strong style="color:#0037B0;">{{.Number}}</strong>.</p>
+<div style="background:#EEF2FF;border-left:4px solid #0037B0;padding:14px 16px;font-size:16px;margin-bottom:8px;">{{if .Cancelled}}It won't be delivered and there is nothing to pay for it.{{else}}Please have <strong>{{.Total}}</strong> ready in cash for the courier.{{end}}</div>
+{{if .OthersComing}}<p style="margin:12px 0 0;color:#4B5563;font-size:14px;">{{if .Cancelled}}The other packages in your order are not affected.{{else}}The other packages in your order come separately; pay each courier on arrival.{{end}}</p>{{end}}
+{{if and .TrackingNumber (not .Cancelled)}}{{template "h2" "Tracking"}}
+<p style="margin:0;font-size:14px;"><a href="{{.TrackingURL}}" style="color:#0037B0;">{{.TrackingNumber}}</a></p>{{end}}
+{{template "h2" "Items"}}
+{{template "items" .Items}}
+{{if not .Cancelled}}{{template "h2" "Delivery to"}}
+{{template "address" .Address}}{{end}}
+{{if .OrderURL}}<p style="margin:28px 0 0;"><a href="{{.OrderURL}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">View your order</a></p>{{end}}
+{{template "end"}}`)
+
+var packageText = texttemplate.Must(texttemplate.New("package").Parse(`Your package from {{.Vendor}} {{if .Cancelled}}was cancelled{{else}}is on its way{{end}}.
+
+Hi {{.Name}}, this is about order {{.Number}}.
+
+{{if .Cancelled}}It won't be delivered and there is nothing to pay for it.{{else}}Please have {{.Total}} ready in cash for the courier.{{end}}
+{{if .OthersComing}}{{if .Cancelled}}The other packages in your order are not affected.{{else}}The other packages in your order come separately; pay each courier on arrival.{{end}}
+{{end}}{{if and .TrackingNumber (not .Cancelled)}}
+Tracking: {{.TrackingNumber}}
+{{.TrackingURL}}
+{{end}}
+Items
+{{range .Items}}- {{.Title}} ({{.Variant}}) x{{.Quantity}}  {{.LineTotal}}
+{{end}}{{if not .Cancelled}}
+Delivery to
+{{.Address.Name}}
+{{range .Address.Lines}}{{.}}
+{{end}}{{end}}{{if .OrderURL}}
+View your order: {{.OrderURL}}
+{{end}}`))
+
 // newHTML parses an email body together with the shared layout.
 func newHTML(name, body string) *htmltemplate.Template {
 	funcs := htmltemplate.FuncMap{

@@ -87,7 +87,9 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 | `cart-provider.tsx` | Holds the last cart the server sent. Cart calls run one at a time, in order, so an older answer never replaces a newer cart |
 | `cart-view.tsx`, `order-summary.tsx` | Cart lines and totals from the server cart. While an area still has to be picked, the shipping line says "Depends on your area" and the total "Total before delivery" |
 | `order-view.tsx` | Order page: heading, payment status and cash still due follow the real status; full address lines, shipping method with the delivery area, billing; one entry per package with status, shipping and tracking (`tracking-info.tsx`, shared with the vendor's order) |
-| `admin/order-detail-view.tsx` | Vendor order: items, totals, status buttons, UPS tracking number (until the order is final), customer |
+| `admin/order-detail-view.tsx` | Vendor order: items, totals, status buttons, UPS tracking number (until the order is final), customer with how their other orders ended |
+| `admin/order-history.tsx` | History card on the vendor order: private notes, status and tracking changes, emails with "Send again". Refreshes every 5 s while an email is on its way |
+| `admin/primary-order-view.tsx` | `/admin/platform/orders/[number]`: the whole order with its packages. Also the "Primary order" card on a package's page (super admins only) and the customer card both pages share |
 | `admin/store-page-view.tsx` | Store page with the theme picker + Currency (owners only) + Shipping (delivery fee in the vendor's currency; rupee vendors can set a different fee outside Kathmandu Valley; Ships with UPS and ship-from address, USD vendors only) |
 | `admin/shipping-settings-view.tsx` | `/admin/platform/shipping`: UPS credentials (checked with UPS before saving, the secret is never filled in) and the standard package (oz, cm) |
 | `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
@@ -100,4 +102,4 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: branch `q-ups-tracking`, 2026-12-29 (lint, type check, build; plan Q's screens in a browser, desktop and 375 px); theme picker and vendor sites: branch `n-theme-picker`, same day
+Verified against: branch `r-order-history`, 2026-12-29 (lint, type check, build; plan R's screens in a browser, 1440 and 375 px); theme picker and vendor sites: branch `n-theme-picker`, same day

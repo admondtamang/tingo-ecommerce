@@ -20,7 +20,12 @@ import (
 const (
 	TopicOrderConfirmation = "email.order_confirmation"
 	TopicVendorNewOrder    = "email.vendor_new_order"
+	TopicPackageStatus     = "email.package_status"
 )
+
+// EmailSuperseded is the outbox error of an email that was dropped because the
+// package changed before it could be sent.
+const EmailSuperseded = "superseded"
 
 // OrderConfirmationPayload is the outbox payload of TopicOrderConfirmation.
 type OrderConfirmationPayload struct {
@@ -32,6 +37,27 @@ type OrderConfirmationPayload struct {
 type VendorNewOrderPayload struct {
 	OrderID  uuid.UUID `json:"order_id"`
 	VendorID uuid.UUID `json:"vendor_id"`
+}
+
+// PackageStatusPayload is the outbox payload of TopicPackageStatus. Status is
+// what the email says; the worker drops it when the package has moved on.
+type PackageStatusPayload struct {
+	OrderID  uuid.UUID `json:"order_id"`
+	VendorID uuid.UUID `json:"vendor_id"`
+	Status   string    `json:"status"`
+}
+
+// EnqueuePackageStatus queues the shopper's email about one package, if the
+// order has an address. q is the transaction that changes the package.
+func EnqueuePackageStatus(ctx context.Context, q *db.Queries, vo db.VendorOrder, status string) error {
+	o, err := q.GetOrderByID(ctx, vo.OrderID)
+	if err != nil {
+		return fmt.Errorf("get order: %w", err)
+	}
+	if o.Email == nil {
+		return nil
+	}
+	return enqueue(ctx, q, TopicPackageStatus, PackageStatusPayload{OrderID: vo.OrderID, VendorID: vo.VendorID, Status: status})
 }
 
 // Payment statuses (Order.payment_status in web/lib/types.ts).
@@ -55,6 +81,7 @@ type OrderItem struct {
 }
 
 type VendorOrder struct {
+	ID       uuid.UUID          `json:"id"`
 	Vendor   cart.VendorRef     `json:"vendor"`
 	Status   string             `json:"status"`
 	Shipping int64              `json:"shipping"`
@@ -134,7 +161,7 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 		if err != nil {
 			return Order{}, err
 		}
-		out.VendorOrders = append(out.VendorOrders, VendorOrder{Vendor: ref, Status: vo.Status, Shipping: vo.ShippingCents, Total: vo.TotalCents, Tracking: tracking})
+		out.VendorOrders = append(out.VendorOrders, VendorOrder{ID: vo.ID, Vendor: ref, Status: vo.Status, Shipping: vo.ShippingCents, Total: vo.TotalCents, Tracking: tracking})
 	}
 	for _, it := range rows {
 		out.Items = append(out.Items, OrderItem{

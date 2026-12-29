@@ -8,7 +8,7 @@ Every admin list uses one contract (decided in [plans/F-lists-search.md](../plan
 | `page` | ≥ 1, default 1 |
 | `per_page` | default 25 (admin), max 100 (clamped) |
 | `sort` | `field` or `-field`; allow-listed per endpoint, unknown → 422 |
-| `q` | trimmed, ≤ 100 chars, `% _ \\` escaped; matched with `ILIKE` backed by `pg_trgm` GIN indexes (00006) |
+| `q` | trimmed, ≤ 100 chars, `% _ \\` escaped; matched with `ILIKE` backed by `pg_trgm` GIN indexes (00006). Orders also match a whole phone number, however it is typed: last 10 digits, `orders_phone_idx` (00017) |
 | filters | typed (uuid, enum, bool, date); bad values → 422 |
 
 ## Response
@@ -39,4 +39,4 @@ At 50k products / 200k orders some sorts still exceed 50 ms (orders default 66�
 product sorts by title/price/stock 350–410 ms). Fixes are listed in the F plan §6. The storefront still loads all
 products (F6–F7 not built).
 
-Verified against: `main` @ 72155b4; currency sort `o-vendor-currency` @ O3
+Verified against: `main` @ 72155b4; currency sort `o-vendor-currency` @ O3; phone search `r-order-history`, 2026-12-29
