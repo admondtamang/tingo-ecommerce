@@ -188,6 +188,25 @@ func (h *handler) findPackage(c echo.Context, id uuid.UUID) (db.GetAdminVendorOr
 	return o, err
 }
 
+// getPrimaryOrder is a whole order with all its packages, the shape of the
+// shopper's order page. Vendors never get it: it shows other shops' sales.
+func (h *handler) getPrimaryOrder(c echo.Context) error {
+	ctx := c.Request().Context()
+	o, err := h.q.GetOrderByNumber(ctx, c.Param("number"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("Order not found.")
+	}
+	if err != nil {
+		return fmt.Errorf("get order: %w", err)
+	}
+	h.carriers.RefreshTracking(ctx, h.q, o.ID)
+	order, err := checkout.BuildOrder(ctx, h.q, o)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, order)
+}
+
 // phoneKey is what two spellings of one phone number share: the last 10 digits,
 // so without the country code. nil when s is not a phone number. Same
 // expression as orders_phone_idx.

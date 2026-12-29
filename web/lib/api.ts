@@ -333,6 +333,8 @@ export const adminApi = {
     actAs: (vendor: string) => send<AdminMe>("POST", `${platform}/vendors/${encodeURIComponent(vendor)}/act`),
     /** Every vendor's orders and products. Super admins change them through the vendor routes (audited). */
     orders: (params: AdminPlatformOrderParams = {}) => browserFetch<AdminOrderList>(`${platform}/orders${query(params)}`),
+    /** A whole order with every vendor's package. Status and tracking change on the package. */
+    order: (number: string) => browserFetch<Order>(`${platform}/orders/${encodeURIComponent(number)}`),
     products: (params: AdminPlatformProductParams = {}) =>
       browserFetch<ListResponse<AdminProduct>>(`${platform}/products${query(params)}`),
     users: (params: AdminUserParams = {}) => browserFetch<AdminUserList>(`${platform}/users${query(params)}`),

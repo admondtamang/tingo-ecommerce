@@ -44,6 +44,7 @@ func registerPlatform(g *echo.Group, h *handler) {
 	g.PUT("/settings/carriers/:carrier", h.updateCarrier, requireCarrier)
 	g.DELETE("/settings/carriers/:carrier", h.deleteCarrier, requireCarrier)
 	g.GET("/orders", h.listPlatformOrders)
+	g.GET("/orders/:number", h.getPrimaryOrder)
 	g.GET("/products", h.listPlatformProducts)
 	g.GET("/users", h.listUsers)
 	g.GET("/users/:id", h.getUser)

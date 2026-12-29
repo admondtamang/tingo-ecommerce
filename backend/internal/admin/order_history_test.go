@@ -406,3 +406,70 @@ func TestSearchOrdersByPhone(t *testing.T) {
 		}
 	}
 }
+
+// The primary order: what the shopper bought, split into one package per vendor. Super admins only.
+func TestPrimaryOrder(t *testing.T) {
+	d, e := setup(t, false)
+	o := buy(t, d, e, adaEmail, "TG-HD-420-CBL-M", "TG-TB-240-CHK-M")
+	single := buy(t, d, e, adaEmail, "TG-HD-420-CBL-M")
+	admin, owner := signIn(t, e, "admin@tingo.store"), signIn(t, e, "owner@knitlab.co")
+	path := "/admin/platform/orders/" + o.Number
+
+	type primary struct {
+		Number string `json:"number"`
+		Totals struct {
+			Total int64 `json:"total"`
+		} `json:"totals"`
+		Items        []struct{ SKU string } `json:"items"`
+		VendorOrders []struct {
+			ID     uuid.UUID `json:"id"`
+			Vendor struct {
+				ID   uuid.UUID `json:"id"`
+				Name string    `json:"name"`
+			} `json:"vendor"`
+			Status string `json:"status"`
+			Total  int64  `json:"total"`
+		} `json:"vendor_orders"`
+	}
+	r := admin.Do(http.MethodGet, path, nil)
+	testutil.Expect(t, r, http.StatusOK)
+	got := testutil.Decode[primary](t, r)
+	if got.Number != o.Number || len(got.Items) != 2 || len(got.VendorOrders) != 2 || strings.Contains(string(r.Body), "access_key") {
+		t.Fatalf("primary order: %s", r.Body)
+	}
+	var sum int64
+	for _, vo := range got.VendorOrders {
+		sum += vo.Total
+		// Each package opens under its own vendor.
+		pkg := admin.Do(http.MethodGet, vendorPath(vo.Vendor.ID)+"/orders/"+vo.ID.String(), nil)
+		testutil.Expect(t, pkg, http.StatusOK)
+		if p := testutil.Decode[orderDetail](t, pkg); p.TotalCents != vo.Total || p.Status != vo.Status {
+			t.Errorf("%s: package %+v, primary order %+v", vo.Vendor.Name, p, vo)
+		}
+	}
+	if sum != got.Totals.Total {
+		t.Errorf("packages add up to %d, the order to %d", sum, got.Totals.Total)
+	}
+
+	// A package's change shows on the primary order.
+	testutil.Expect(t, setStatus(owner, packagePath(t, d, o.Number, "knitlab"), "out_for_delivery"), http.StatusOK)
+	statuses := map[string]string{}
+	for _, vo := range testutil.Decode[primary](t, admin.Do(http.MethodGet, path, nil)).VendorOrders {
+		statuses[vo.Vendor.Name] = vo.Status
+	}
+	if statuses["KnitLab Studio"] != "out_for_delivery" || statuses["Base Loom Co."] != "pending" {
+		t.Errorf("statuses %v", statuses)
+	}
+	if p := testutil.Decode[primary](t, admin.Do(http.MethodGet, "/admin/platform/orders/"+single.Number, nil)); len(p.VendorOrders) != 1 {
+		t.Errorf("one vendor: %+v", p)
+	}
+
+	testutil.Expect(t, admin.Do(http.MethodGet, "/admin/platform/orders/TG-1", nil), http.StatusNotFound)
+	testutil.Expect(t, owner.Do(http.MethodGet, path, nil), http.StatusNotFound)
+	testutil.Expect(t, admin.Do(http.MethodPost, actPath(vendorID(t, d, "knitlab")), nil), http.StatusOK)
+	testutil.Expect(t, admin.Do(http.MethodGet, path, nil), http.StatusForbidden)
+	// A vendor's own screen says nothing about the other package.
+	if b := string(owner.Do(http.MethodGet, packagePath(t, d, o.Number, "knitlab"), nil).Body); strings.Contains(b, "Base Loom") || strings.Contains(b, "TG-TB-240") {
+		t.Errorf("vendor sees the other package: %s", b)
+	}
+}

@@ -81,6 +81,7 @@ type OrderItem struct {
 }
 
 type VendorOrder struct {
+	ID       uuid.UUID          `json:"id"`
 	Vendor   cart.VendorRef     `json:"vendor"`
 	Status   string             `json:"status"`
 	Shipping int64              `json:"shipping"`
@@ -160,7 +161,7 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 		if err != nil {
 			return Order{}, err
 		}
-		out.VendorOrders = append(out.VendorOrders, VendorOrder{Vendor: ref, Status: vo.Status, Shipping: vo.ShippingCents, Total: vo.TotalCents, Tracking: tracking})
+		out.VendorOrders = append(out.VendorOrders, VendorOrder{ID: vo.ID, Vendor: ref, Status: vo.Status, Shipping: vo.ShippingCents, Total: vo.TotalCents, Tracking: tracking})
 	}
 	for _, it := range rows {
 		out.Items = append(out.Items, OrderItem{

@@ -301,7 +301,7 @@ export interface Order {
   coupon_code: string | null;
   totals: CartTotals;
   items: OrderItem[];
-  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents; tracking: Tracking | null }[];
+  vendor_orders: { id: string; vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents; tracking: Tracking | null }[];
   created_at: string;
   /** Returned only once, from checkout: lets a guest re-open their order. */
   access_key?: string;

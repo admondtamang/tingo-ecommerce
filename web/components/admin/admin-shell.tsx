@@ -58,6 +58,8 @@ export function useVendorLinks() {
       products: "/admin/platform/products",
       order: (id: string) => `${base}/orders/${id}`,
       product: (id: string) => `${base}/products/${id}`,
+      /** Super admins only: the whole order, with the other vendors' packages. */
+      primaryOrder: (number: string) => `/admin/platform/orders/${encodeURIComponent(number)}`,
       customerOrders: (contact: string) => `/admin/platform/orders?${new URLSearchParams({ q: contact, vendor_id: scoped.id })}`,
     };
   }
@@ -66,6 +68,7 @@ export function useVendorLinks() {
     products: "/admin/products",
     order: (id: string) => `/admin/orders/${id}`,
     product: (id: string) => `/admin/products/${id}`,
+    primaryOrder: undefined,
     customerOrders: (contact: string) => `/admin/orders?${new URLSearchParams({ q: contact })}`,
   };
 }
