@@ -11,9 +11,9 @@ import { adminKeys } from "./query-keys";
 
 export const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-/** What sits under AdminHeader, over the full width. */
+/** What sits under AdminHeader: the full width up to 1720px, then centred. */
 export function AdminPage({ children }: { children: ReactNode }) {
-  return <div className="flex w-full flex-col gap-4 p-4 md:p-6 lg:px-8">{children}</div>;
+  return <div className="mx-auto flex w-full max-w-430 flex-col gap-4 p-4 md:p-6 lg:px-8">{children}</div>;
 }
 
 /** Around a list. On phones the rows are cards of their own, so the box starts at `md`. */

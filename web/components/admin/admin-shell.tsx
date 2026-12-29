@@ -405,7 +405,7 @@ export function AdminHeader({ title, crumbs, children }: { title: React.ReactNod
   return (
     <>
       <LayoutHeader crumbs={crumbs} current={title}>{children}</LayoutHeader>
-      <h1 className="px-4 pt-4 text-h4 wrap-anywhere md:px-6 md:pt-6 md:text-h3 lg:px-8">{title}</h1>
+      <h1 className="mx-auto w-full max-w-430 px-4 pt-4 text-h4 wrap-anywhere md:px-6 md:pt-6 md:text-h3 lg:px-8">{title}</h1>
     </>
   );
 }
