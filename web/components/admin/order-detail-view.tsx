@@ -69,7 +69,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
   return (
     <>
       <AdminHeader title={order ? `#${order.number}` : "Order"} crumbs={[{ href: links.orders, label: links.primaryOrder ? "All orders" : "Orders" }]} />
-      <AdminPage narrow>
+      <AdminPage>
         {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
         {!order && !failure && <Skeleton className="h-80" />}
         {order && (

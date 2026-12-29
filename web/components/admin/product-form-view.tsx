@@ -183,7 +183,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
     return (
       <>
         <AdminHeader title={productId ? "Edit product" : "New product"} crumbs={crumbs} />
-        <AdminPage narrow>{failure ? <InlineAlert tone="error" live>{failure.text}</InlineAlert> : <Skeleton className="h-96" />}</AdminPage>
+        <AdminPage>{failure ? <InlineAlert tone="error" live>{failure.text}</InlineAlert> : <Skeleton className="h-96" />}</AdminPage>
       </>
     );
   }
@@ -295,7 +295,7 @@ export function ProductFormView({ productId }: { productId?: string }) {
         )}
         <div className="flex items-center gap-2 max-md:hidden">{saveButton}</div>
       </AdminHeader>
-      <AdminPage narrow>
+      <AdminPage>
         <form id={formId} ref={formRef} onSubmit={save} noValidate className="flex flex-col gap-6">
           {failure && (
             <InlineAlert

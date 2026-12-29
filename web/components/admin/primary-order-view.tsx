@@ -30,7 +30,7 @@ export function PrimaryOrderView({ params }: { params: Promise<{ number: string 
   return (
     <>
       <AdminHeader title={`#${number}`} crumbs={[{ href: "/admin/platform/orders", label: "All orders" }]} />
-      <AdminPage narrow>
+      <AdminPage>
         {query.isError && <InlineAlert tone="error" live>{errorMessage(query.error)}</InlineAlert>}
         {query.isPending && <Skeleton className="h-80" />}
         {order && (

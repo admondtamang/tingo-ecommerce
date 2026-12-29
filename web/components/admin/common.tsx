@@ -3,7 +3,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ds/badge";
-import { cx } from "@/components/ds/cx";
 import { Pagination } from "@/components/ds/data-table";
 import { Select } from "@/components/ds/select";
 import { apiFailure, type FieldErrors } from "@/lib/form";
@@ -12,9 +11,9 @@ import { adminKeys } from "./query-keys";
 
 export const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-/** What sits under AdminHeader. `narrow` for forms. */
-export function AdminPage({ narrow, children }: { narrow?: boolean; children: ReactNode }) {
-  return <div className={cx("flex w-full flex-col gap-4 p-4 md:p-6 lg:px-8", narrow && "max-w-314")}>{children}</div>;
+/** What sits under AdminHeader, over the full width. */
+export function AdminPage({ children }: { children: ReactNode }) {
+  return <div className="flex w-full flex-col gap-4 p-4 md:p-6 lg:px-8">{children}</div>;
 }
 
 /** Around a list. On phones the rows are cards of their own, so the box starts at `md`. */

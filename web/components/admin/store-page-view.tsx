@@ -89,7 +89,7 @@ export function StorePageView() {
       <AdminHeader title="Store page">
         <ButtonLink href={`/vendors/${vendor.slug}`} target="_blank" variant="secondary" icon={ExportSquare}>View page</ButtonLink>
       </AdminHeader>
-      <AdminPage narrow>
+      <AdminPage>
         {!vendor.active && <InlineAlert tone="warning">This vendor is inactive, so its page is hidden from the store.</InlineAlert>}
         <FormSections>
           {!draft ? (
