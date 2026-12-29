@@ -2,7 +2,8 @@
 SELECT * FROM carts WHERE user_id = $1;
 
 -- name: GetCartByTokenHash :one
-SELECT * FROM carts WHERE token_hash = $1;
+-- A cart belongs to where it was made: TINGO (NULL) or one website (plan S).
+SELECT * FROM carts WHERE token_hash = $1 AND api_client_id IS NOT DISTINCT FROM sqlc.narg(api_client_id)::uuid;
 
 -- name: CreateUserCart :one
 -- customer starts with the account's email and name.

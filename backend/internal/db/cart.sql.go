@@ -55,7 +55,7 @@ func (q *Queries) ClearCartItems(ctx context.Context, cartID uuid.UUID) error {
 }
 
 const createGuestCart = `-- name: CreateGuestCart :one
-INSERT INTO carts (token_hash) VALUES ($1) RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area
+INSERT INTO carts (token_hash) VALUES ($1) RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area, api_client_id
 `
 
 func (q *Queries) CreateGuestCart(ctx context.Context, tokenHash []byte) (Cart, error) {
@@ -73,6 +73,7 @@ func (q *Queries) CreateGuestCart(ctx context.Context, tokenHash []byte) (Cart, 
 		&i.ShippingMethod,
 		&i.ShippingRates,
 		&i.DeliveryArea,
+		&i.ApiClientID,
 	)
 	return i, err
 }
@@ -80,7 +81,7 @@ func (q *Queries) CreateGuestCart(ctx context.Context, tokenHash []byte) (Cart, 
 const createUserCart = `-- name: CreateUserCart :one
 INSERT INTO carts (user_id, customer) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET updated_at = carts.updated_at
-RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area
+RETURNING id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area, api_client_id
 `
 
 type CreateUserCartParams struct {
@@ -104,6 +105,7 @@ func (q *Queries) CreateUserCart(ctx context.Context, arg CreateUserCartParams) 
 		&i.ShippingMethod,
 		&i.ShippingRates,
 		&i.DeliveryArea,
+		&i.ApiClientID,
 	)
 	return i, err
 }
@@ -148,11 +150,17 @@ func (q *Queries) DeleteIdleGuestCarts(ctx context.Context, idleBefore time.Time
 }
 
 const getCartByTokenHash = `-- name: GetCartByTokenHash :one
-SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area FROM carts WHERE token_hash = $1
+SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area, api_client_id FROM carts WHERE token_hash = $1 AND api_client_id IS NOT DISTINCT FROM $2::uuid
 `
 
-func (q *Queries) GetCartByTokenHash(ctx context.Context, tokenHash []byte) (Cart, error) {
-	row := q.db.QueryRow(ctx, getCartByTokenHash, tokenHash)
+type GetCartByTokenHashParams struct {
+	TokenHash   []byte        `json:"token_hash"`
+	ApiClientID uuid.NullUUID `json:"api_client_id"`
+}
+
+// A cart belongs to where it was made: TINGO (NULL) or one website (plan S).
+func (q *Queries) GetCartByTokenHash(ctx context.Context, arg GetCartByTokenHashParams) (Cart, error) {
+	row := q.db.QueryRow(ctx, getCartByTokenHash, arg.TokenHash, arg.ApiClientID)
 	var i Cart
 	err := row.Scan(
 		&i.ID,
@@ -166,12 +174,13 @@ func (q *Queries) GetCartByTokenHash(ctx context.Context, tokenHash []byte) (Car
 		&i.ShippingMethod,
 		&i.ShippingRates,
 		&i.DeliveryArea,
+		&i.ApiClientID,
 	)
 	return i, err
 }
 
 const getCartByUser = `-- name: GetCartByUser :one
-SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area FROM carts WHERE user_id = $1
+SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area, api_client_id FROM carts WHERE user_id = $1
 `
 
 func (q *Queries) GetCartByUser(ctx context.Context, userID uuid.NullUUID) (Cart, error) {
@@ -189,6 +198,7 @@ func (q *Queries) GetCartByUser(ctx context.Context, userID uuid.NullUUID) (Cart
 		&i.ShippingMethod,
 		&i.ShippingRates,
 		&i.DeliveryArea,
+		&i.ApiClientID,
 	)
 	return i, err
 }
@@ -346,7 +356,7 @@ func (q *Queries) ListCartLines(ctx context.Context, cartID uuid.UUID) ([]ListCa
 }
 
 const lockCart = `-- name: LockCart :one
-SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area FROM carts WHERE id = $1 FOR UPDATE
+SELECT id, user_id, token_hash, coupon_id, customer, version, created_at, updated_at, shipping_method, shipping_rates, delivery_area, api_client_id FROM carts WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockCart(ctx context.Context, id uuid.UUID) (Cart, error) {
@@ -364,6 +374,7 @@ func (q *Queries) LockCart(ctx context.Context, id uuid.UUID) (Cart, error) {
 		&i.ShippingMethod,
 		&i.ShippingRates,
 		&i.DeliveryArea,
+		&i.ApiClientID,
 	)
 	return i, err
 }

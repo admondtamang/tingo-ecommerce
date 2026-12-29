@@ -60,7 +60,7 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
               <>
                 {order.email ? (
                   <>
-                    We sent a confirmation to <strong className="text-on-surface">{order.email}</strong>.{" "}
+                    Your confirmation goes to <strong className="text-on-surface">{order.email}</strong>.{" "}
                   </>
                 ) : (
                   <>

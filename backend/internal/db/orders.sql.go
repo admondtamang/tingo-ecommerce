@@ -70,15 +70,17 @@ WHERE vo.vendor_id = $1
   AND ($3::text IS NULL
        OR o.number ILIKE '%' || $3 || '%'
        OR o.customer_name ILIKE '%' || $3 || '%'
-       OR o.email::text ILIKE '%' || $3 || '%')
-  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
-  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
+       OR o.email::text ILIKE '%' || $3 || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = $4::text)
+  AND ($5::timestamptz IS NULL OR vo.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR vo.created_at < $6)
 `
 
 type CountAdminVendorOrdersParams struct {
 	VendorID    uuid.UUID  `json:"vendor_id"`
 	Status      *string    `json:"status"`
 	Q           *string    `json:"q"`
+	Phone       *string    `json:"phone"`
 	CreatedFrom *time.Time `json:"created_from"`
 	CreatedTo   *time.Time `json:"created_to"`
 }
@@ -88,6 +90,7 @@ func (q *Queries) CountAdminVendorOrders(ctx context.Context, arg CountAdminVend
 		arg.VendorID,
 		arg.Status,
 		arg.Q,
+		arg.Phone,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 	)
@@ -103,15 +106,17 @@ WHERE vo.vendor_id = $1
   AND ($2::text IS NULL
        OR o.number ILIKE '%' || $2 || '%'
        OR o.customer_name ILIKE '%' || $2 || '%'
-       OR o.email::text ILIKE '%' || $2 || '%')
-  AND ($3::timestamptz IS NULL OR vo.created_at >= $3)
-  AND ($4::timestamptz IS NULL OR vo.created_at < $4)
+       OR o.email::text ILIKE '%' || $2 || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = $3::text)
+  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
+  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
 GROUP BY vo.status
 `
 
 type CountAdminVendorOrdersByStatusParams struct {
 	VendorID    uuid.UUID  `json:"vendor_id"`
 	Q           *string    `json:"q"`
+	Phone       *string    `json:"phone"`
 	CreatedFrom *time.Time `json:"created_from"`
 	CreatedTo   *time.Time `json:"created_to"`
 }
@@ -126,6 +131,7 @@ func (q *Queries) CountAdminVendorOrdersByStatus(ctx context.Context, arg CountA
 	rows, err := q.db.Query(ctx, countAdminVendorOrdersByStatus,
 		arg.VendorID,
 		arg.Q,
+		arg.Phone,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 	)
@@ -154,15 +160,17 @@ WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
   AND ($3::text IS NULL
        OR o.number ILIKE '%' || $3 || '%'
        OR o.customer_name ILIKE '%' || $3 || '%'
-       OR o.email::text ILIKE '%' || $3 || '%')
-  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
-  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
+       OR o.email::text ILIKE '%' || $3 || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = $4::text)
+  AND ($5::timestamptz IS NULL OR vo.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR vo.created_at < $6)
 `
 
 type CountPlatformVendorOrdersParams struct {
 	VendorID    uuid.NullUUID `json:"vendor_id"`
 	Status      *string       `json:"status"`
 	Q           *string       `json:"q"`
+	Phone       *string       `json:"phone"`
 	CreatedFrom *time.Time    `json:"created_from"`
 	CreatedTo   *time.Time    `json:"created_to"`
 }
@@ -172,6 +180,7 @@ func (q *Queries) CountPlatformVendorOrders(ctx context.Context, arg CountPlatfo
 		arg.VendorID,
 		arg.Status,
 		arg.Q,
+		arg.Phone,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 	)
@@ -187,15 +196,17 @@ WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
   AND ($2::text IS NULL
        OR o.number ILIKE '%' || $2 || '%'
        OR o.customer_name ILIKE '%' || $2 || '%'
-       OR o.email::text ILIKE '%' || $2 || '%')
-  AND ($3::timestamptz IS NULL OR vo.created_at >= $3)
-  AND ($4::timestamptz IS NULL OR vo.created_at < $4)
+       OR o.email::text ILIKE '%' || $2 || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = $3::text)
+  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
+  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
 GROUP BY vo.status
 `
 
 type CountPlatformVendorOrdersByStatusParams struct {
 	VendorID    uuid.NullUUID `json:"vendor_id"`
 	Q           *string       `json:"q"`
+	Phone       *string       `json:"phone"`
 	CreatedFrom *time.Time    `json:"created_from"`
 	CreatedTo   *time.Time    `json:"created_to"`
 }
@@ -209,6 +220,7 @@ func (q *Queries) CountPlatformVendorOrdersByStatus(ctx context.Context, arg Cou
 	rows, err := q.db.Query(ctx, countPlatformVendorOrdersByStatus,
 		arg.VendorID,
 		arg.Q,
+		arg.Phone,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 	)
@@ -252,7 +264,7 @@ func (q *Queries) DecrementStock(ctx context.Context, arg DecrementStockParams) 
 }
 
 const getAdminVendorOrder = `-- name: GetAdminVendorOrder :one
-SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, vo.tracking_carrier, vo.tracking_number, vo.tracking, vo.tracking_next_check_at, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
+SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, vo.tracking_carrier, vo.tracking_number, vo.tracking, vo.tracking_next_check_at, o.number, o.user_id, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
        o.shipping_method, o.delivery_area, o.currency, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
@@ -283,6 +295,7 @@ type GetAdminVendorOrderRow struct {
 	Tracking            []byte          `json:"tracking"`
 	TrackingNextCheckAt *time.Time      `json:"tracking_next_check_at"`
 	Number              string          `json:"number"`
+	UserID              uuid.NullUUID   `json:"user_id"`
 	CustomerName        string          `json:"customer_name"`
 	Email               *string         `json:"email"`
 	Phone               *string         `json:"phone"`
@@ -317,6 +330,7 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 		&i.Tracking,
 		&i.TrackingNextCheckAt,
 		&i.Number,
+		&i.UserID,
 		&i.CustomerName,
 		&i.Email,
 		&i.Phone,
@@ -332,8 +346,61 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 	return i, err
 }
 
+const getCustomerHistory = `-- name: GetCustomerHistory :one
+SELECT count(*)::int AS orders,
+       count(*) FILTER (WHERE vo.status = 'collected')::int AS collected,
+       count(*) FILTER (WHERE vo.status = 'cancelled')::int AS cancelled,
+       count(*) FILTER (WHERE vo.status IN ('pending', 'out_for_delivery'))::int AS open,
+       count(*) FILTER (WHERE vo.status = 'cancelled' AND EXISTS (
+           SELECT 1 FROM order_events e
+           WHERE e.vendor_order_id = vo.id AND e.kind = 'status' AND e.was = 'out_for_delivery'))::int AS came_back
+FROM orders o
+JOIN vendor_orders vo ON vo.order_id = o.id
+WHERE vo.vendor_id = $1 AND o.id <> $2
+  AND (o.user_id = $3::uuid
+       OR o.email = $4::citext
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = $5::text)
+`
+
+type GetCustomerHistoryParams struct {
+	VendorID uuid.UUID     `json:"vendor_id"`
+	OrderID  uuid.UUID     `json:"order_id"`
+	UserID   uuid.NullUUID `json:"user_id"`
+	Email    *string       `json:"email"`
+	Phone    *string       `json:"phone"`
+}
+
+type GetCustomerHistoryRow struct {
+	Orders    int32 `json:"orders"`
+	Collected int32 `json:"collected"`
+	Cancelled int32 `json:"cancelled"`
+	Open      int32 `json:"open"`
+	CameBack  int32 `json:"came_back"`
+}
+
+// One vendor's other orders of the same customer: same account, email, or last 10 digits of the phone. A NULL matches
+// nothing. came_back is part of cancelled: it was out for delivery first (known since migration 00017).
+func (q *Queries) GetCustomerHistory(ctx context.Context, arg GetCustomerHistoryParams) (GetCustomerHistoryRow, error) {
+	row := q.db.QueryRow(ctx, getCustomerHistory,
+		arg.VendorID,
+		arg.OrderID,
+		arg.UserID,
+		arg.Email,
+		arg.Phone,
+	)
+	var i GetCustomerHistoryRow
+	err := row.Scan(
+		&i.Orders,
+		&i.Collected,
+		&i.Cancelled,
+		&i.Open,
+		&i.CameBack,
+	)
+	return i, err
+}
+
 const getOrderByID = `-- name: GetOrderByID :one
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area FROM orders WHERE id = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site, api_client_id, cart_token_hash FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -360,13 +427,16 @@ func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 		&i.ShippingMethod,
 		&i.Currency,
 		&i.DeliveryArea,
+		&i.Site,
+		&i.ApiClientID,
+		&i.CartTokenHash,
 	)
 	return i, err
 }
 
 const getOrderByNumber = `-- name: GetOrderByNumber :one
 
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area FROM orders WHERE number = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site, api_client_id, cart_token_hash FROM orders WHERE number = $1
 `
 
 // ── Reads ──────────────────────────────────────────────────────────
@@ -394,15 +464,19 @@ func (q *Queries) GetOrderByNumber(ctx context.Context, number string) (Order, e
 		&i.ShippingMethod,
 		&i.Currency,
 		&i.DeliveryArea,
+		&i.Site,
+		&i.ApiClientID,
+		&i.CartTokenHash,
 	)
 	return i, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area, site,
+                    api_client_id, cart_token_hash)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area, site, api_client_id, cart_token_hash
 `
 
 type InsertOrderParams struct {
@@ -422,6 +496,9 @@ type InsertOrderParams struct {
 	ShippingMethod  string          `json:"shipping_method"`
 	Currency        string          `json:"currency"`
 	DeliveryArea    *string         `json:"delivery_area"`
+	Site            string          `json:"site"`
+	ApiClientID     uuid.NullUUID   `json:"api_client_id"`
+	CartTokenHash   []byte          `json:"cart_token_hash"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order, error) {
@@ -442,6 +519,9 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		arg.ShippingMethod,
 		arg.Currency,
 		arg.DeliveryArea,
+		arg.Site,
+		arg.ApiClientID,
+		arg.CartTokenHash,
 	)
 	var i Order
 	err := row.Scan(
@@ -465,8 +545,40 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		&i.ShippingMethod,
 		&i.Currency,
 		&i.DeliveryArea,
+		&i.Site,
+		&i.ApiClientID,
+		&i.CartTokenHash,
 	)
 	return i, err
+}
+
+const insertOrderEvent = `-- name: InsertOrderEvent :exec
+INSERT INTO order_events (vendor_order_id, kind, was, value, actor_id, actor_name, by_admin)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertOrderEventParams struct {
+	VendorOrderID uuid.UUID     `json:"vendor_order_id"`
+	Kind          string        `json:"kind"`
+	Was           string        `json:"was"`
+	Value         string        `json:"value"`
+	ActorID       uuid.NullUUID `json:"actor_id"`
+	ActorName     string        `json:"actor_name"`
+	ByAdmin       bool          `json:"by_admin"`
+}
+
+// In the same transaction as the change it records.
+func (q *Queries) InsertOrderEvent(ctx context.Context, arg InsertOrderEventParams) error {
+	_, err := q.db.Exec(ctx, insertOrderEvent,
+		arg.VendorOrderID,
+		arg.Kind,
+		arg.Was,
+		arg.Value,
+		arg.ActorID,
+		arg.ActorName,
+		arg.ByAdmin,
+	)
+	return err
 }
 
 const insertOrderItem = `-- name: InsertOrderItem :exec
@@ -573,27 +685,29 @@ WHERE vo.vendor_id = $1
   AND ($3::text IS NULL
        OR o.number ILIKE '%' || $3 || '%'
        OR o.customer_name ILIKE '%' || $3 || '%'
-       OR o.email::text ILIKE '%' || $3 || '%')
-  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
-  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
+       OR o.email::text ILIKE '%' || $3 || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = $4::text)
+  AND ($5::timestamptz IS NULL OR vo.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR vo.created_at < $6)
 ORDER BY
-  CASE WHEN $6::text = 'created_at'  THEN vo.created_at END ASC,
-  CASE WHEN $6::text = '-created_at' THEN vo.created_at END DESC,
-  CASE WHEN $6::text IN ('total', '-total') THEN o.currency END,
-  CASE WHEN $6::text = 'total'       THEN vo.total_cents END ASC,
-  CASE WHEN $6::text = '-total'      THEN vo.total_cents END DESC,
-  CASE WHEN $6::text = 'number'      THEN o.number END ASC,
-  CASE WHEN $6::text = '-number'     THEN o.number END DESC,
-  CASE WHEN $6::text = 'customer'    THEN o.customer_name END ASC,
-  CASE WHEN $6::text = '-customer'   THEN o.customer_name END DESC,
+  CASE WHEN $7::text = 'created_at'  THEN vo.created_at END ASC,
+  CASE WHEN $7::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN $7::text IN ('total', '-total') THEN o.currency END,
+  CASE WHEN $7::text = 'total'       THEN vo.total_cents END ASC,
+  CASE WHEN $7::text = '-total'      THEN vo.total_cents END DESC,
+  CASE WHEN $7::text = 'number'      THEN o.number END ASC,
+  CASE WHEN $7::text = '-number'     THEN o.number END DESC,
+  CASE WHEN $7::text = 'customer'    THEN o.customer_name END ASC,
+  CASE WHEN $7::text = '-customer'   THEN o.customer_name END DESC,
   vo.created_at DESC, vo.id DESC
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListAdminVendorOrdersParams struct {
 	VendorID    uuid.UUID  `json:"vendor_id"`
 	Status      *string    `json:"status"`
 	Q           *string    `json:"q"`
+	Phone       *string    `json:"phone"`
 	CreatedFrom *time.Time `json:"created_from"`
 	CreatedTo   *time.Time `json:"created_to"`
 	Sort        string     `json:"sort"`
@@ -624,6 +738,7 @@ func (q *Queries) ListAdminVendorOrders(ctx context.Context, arg ListAdminVendor
 		arg.VendorID,
 		arg.Status,
 		arg.Q,
+		arg.Phone,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.Sort,
@@ -651,6 +766,91 @@ func (q *Queries) ListAdminVendorOrders(ctx context.Context, arg ListAdminVendor
 			&i.VendorID,
 			&i.VendorName,
 			&i.ItemCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderEmails = `-- name: ListOrderEmails :many
+SELECT id, topic, COALESCE(payload->>'status', '')::text AS package_status, status, last_error, created_at, done_at FROM outbox
+WHERE payload->>'order_id' = $1::text
+  AND (topic = 'email.order_confirmation' OR payload->>'vendor_id' = $2::text)
+ORDER BY id
+`
+
+type ListOrderEmailsParams struct {
+	OrderID  string `json:"order_id"`
+	VendorID string `json:"vendor_id"`
+}
+
+type ListOrderEmailsRow struct {
+	ID            int64      `json:"id"`
+	Topic         string     `json:"topic"`
+	PackageStatus string     `json:"package_status"`
+	Status        string     `json:"status"`
+	LastError     *string    `json:"last_error"`
+	CreatedAt     time.Time  `json:"created_at"`
+	DoneAt        *time.Time `json:"done_at"`
+}
+
+// The emails one vendor sees on its package: the shopper's confirmation, and what is about this package.
+func (q *Queries) ListOrderEmails(ctx context.Context, arg ListOrderEmailsParams) ([]ListOrderEmailsRow, error) {
+	rows, err := q.db.Query(ctx, listOrderEmails, arg.OrderID, arg.VendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderEmailsRow{}
+	for rows.Next() {
+		var i ListOrderEmailsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Topic,
+			&i.PackageStatus,
+			&i.Status,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.DoneAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderEvents = `-- name: ListOrderEvents :many
+SELECT id, vendor_order_id, kind, was, value, actor_id, actor_name, by_admin, created_at FROM order_events WHERE vendor_order_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListOrderEvents(ctx context.Context, vendorOrderID uuid.UUID) ([]OrderEvent, error) {
+	rows, err := q.db.Query(ctx, listOrderEvents, vendorOrderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderEvent{}
+	for rows.Next() {
+		var i OrderEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.VendorOrderID,
+			&i.Kind,
+			&i.Was,
+			&i.Value,
+			&i.ActorID,
+			&i.ActorName,
+			&i.ByAdmin,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -714,27 +914,29 @@ WHERE ($1::uuid IS NULL OR vo.vendor_id = $1)
   AND ($3::text IS NULL
        OR o.number ILIKE '%' || $3 || '%'
        OR o.customer_name ILIKE '%' || $3 || '%'
-       OR o.email::text ILIKE '%' || $3 || '%')
-  AND ($4::timestamptz IS NULL OR vo.created_at >= $4)
-  AND ($5::timestamptz IS NULL OR vo.created_at < $5)
+       OR o.email::text ILIKE '%' || $3 || '%'
+       OR right(regexp_replace(o.phone, '\D', '', 'g'), 10) = $4::text)
+  AND ($5::timestamptz IS NULL OR vo.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR vo.created_at < $6)
 ORDER BY
-  CASE WHEN $6::text = 'created_at'  THEN vo.created_at END ASC,
-  CASE WHEN $6::text = '-created_at' THEN vo.created_at END DESC,
-  CASE WHEN $6::text IN ('total', '-total') THEN o.currency END,
-  CASE WHEN $6::text = 'total'       THEN vo.total_cents END ASC,
-  CASE WHEN $6::text = '-total'      THEN vo.total_cents END DESC,
-  CASE WHEN $6::text = 'number'      THEN o.number END ASC,
-  CASE WHEN $6::text = '-number'     THEN o.number END DESC,
-  CASE WHEN $6::text = 'customer'    THEN o.customer_name END ASC,
-  CASE WHEN $6::text = '-customer'   THEN o.customer_name END DESC,
+  CASE WHEN $7::text = 'created_at'  THEN vo.created_at END ASC,
+  CASE WHEN $7::text = '-created_at' THEN vo.created_at END DESC,
+  CASE WHEN $7::text IN ('total', '-total') THEN o.currency END,
+  CASE WHEN $7::text = 'total'       THEN vo.total_cents END ASC,
+  CASE WHEN $7::text = '-total'      THEN vo.total_cents END DESC,
+  CASE WHEN $7::text = 'number'      THEN o.number END ASC,
+  CASE WHEN $7::text = '-number'     THEN o.number END DESC,
+  CASE WHEN $7::text = 'customer'    THEN o.customer_name END ASC,
+  CASE WHEN $7::text = '-customer'   THEN o.customer_name END DESC,
   vo.created_at DESC, vo.id DESC
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListPlatformVendorOrdersParams struct {
 	VendorID    uuid.NullUUID `json:"vendor_id"`
 	Status      *string       `json:"status"`
 	Q           *string       `json:"q"`
+	Phone       *string       `json:"phone"`
 	CreatedFrom *time.Time    `json:"created_from"`
 	CreatedTo   *time.Time    `json:"created_to"`
 	Sort        string        `json:"sort"`
@@ -764,6 +966,7 @@ func (q *Queries) ListPlatformVendorOrders(ctx context.Context, arg ListPlatform
 		arg.VendorID,
 		arg.Status,
 		arg.Q,
+		arg.Phone,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.Sort,
@@ -1034,6 +1237,20 @@ type RestockVariantParams struct {
 func (q *Queries) RestockVariant(ctx context.Context, arg RestockVariantParams) error {
 	_, err := q.db.Exec(ctx, restockVariant, arg.Qty, arg.ID)
 	return err
+}
+
+const retryOutbox = `-- name: RetryOutbox :execrows
+UPDATE outbox SET status = 'pending', attempts = 0, run_at = now(), last_error = NULL
+WHERE id = $1 AND status = 'dead' AND last_error IS DISTINCT FROM 'superseded'
+`
+
+// 0 rows: it did not fail, or someone already sent it again.
+func (q *Queries) RetryOutbox(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, retryOutbox, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveTracking = `-- name: SaveTracking :exec

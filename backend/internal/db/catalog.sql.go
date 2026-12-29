@@ -157,6 +157,34 @@ func (q *Queries) CountPlatformProducts(ctx context.Context, arg CountPlatformPr
 	return count, err
 }
 
+const countStoreProducts = `-- name: CountStoreProducts :one
+SELECT count(*)
+FROM products p
+JOIN vendors v ON v.id = p.vendor_id
+WHERE p.status = 'active' AND v.active
+  AND ($1::text IS NULL OR v.slug = $1)
+  AND ($2::text IS NULL OR EXISTS (
+        SELECT 1
+        FROM product_categories pc
+        JOIN categories c ON c.id = pc.category_id
+        LEFT JOIN categories parent ON parent.id = c.parent_id
+        WHERE pc.product_id = p.id
+          AND (c.slug = $2 OR parent.slug = $2)))
+`
+
+type CountStoreProductsParams struct {
+	VendorSlug   *string `json:"vendor_slug"`
+	CategorySlug *string `json:"category_slug"`
+}
+
+// Same filters as ListStoreProducts.
+func (q *Queries) CountStoreProducts(ctx context.Context, arg CountStoreProductsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countStoreProducts, arg.VendorSlug, arg.CategorySlug)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createProduct = `-- name: CreateProduct :one
 INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status,
                       cod_eligible, currency, price_cents, compare_at_cents, attributes,
@@ -828,12 +856,16 @@ WHERE p.status = 'active' AND v.active
         LEFT JOIN categories parent ON parent.id = c.parent_id
         WHERE pc.product_id = p.id
           AND (c.slug = $2 OR parent.slug = $2)))
-ORDER BY p.created_at, p.title
+ORDER BY CASE WHEN $3::bool THEN p.created_at END DESC, p.created_at, p.title, p.id
+LIMIT $5::int OFFSET $4::int
 `
 
 type ListStoreProductsParams struct {
 	VendorSlug   *string `json:"vendor_slug"`
 	CategorySlug *string `json:"category_slug"`
+	Newest       bool    `json:"newest"`
+	Off          int32   `json:"off"`
+	Lim          *int32  `json:"lim"`
 }
 
 type ListStoreProductsRow struct {
@@ -853,9 +885,15 @@ type ListStoreProductsRow struct {
 
 // ── Storefront ─────────────────────────────────────────────────────
 // Active products of active vendors; a category filter also matches its
-// children. Optionally one vendor's (vendor page).
+// children. Optionally one vendor's (vendor page), and one page of them (/v1; no limit: all).
 func (q *Queries) ListStoreProducts(ctx context.Context, arg ListStoreProductsParams) ([]ListStoreProductsRow, error) {
-	rows, err := q.db.Query(ctx, listStoreProducts, arg.VendorSlug, arg.CategorySlug)
+	rows, err := q.db.Query(ctx, listStoreProducts,
+		arg.VendorSlug,
+		arg.CategorySlug,
+		arg.Newest,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

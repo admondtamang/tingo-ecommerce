@@ -15,6 +15,7 @@ same PR. Every new feature starts here, not in the code.
 | [system/addresses.md](system/addresses.md) | Structured addresses, autocomplete (Photon), the customer address book |
 | [system/lists.md](system/lists.md) | The list contract: paging, sorting, filters, search |
 | [system/web.md](system/web.md) | Page map, providers, how the web app talks to the API |
+| [integration.md](integration.md) | For other developers: sell TINGO's products on their website (`/v1`) |
 | [DEPLOY.md](DEPLOY.md) | Running it in production |
 | [plans/](plans/) | One spec per feature, written **before** it is built |
 

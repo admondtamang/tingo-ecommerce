@@ -38,6 +38,7 @@ Vercel's routing takes Caddy's place and Postgres is Neon.
 ```mermaid
 flowchart TD
     server --> catalog & cart & checkout & auth & admin & address
+    server & cart & checkout & admin --> apiclient
     checkout --> cart
     cart --> shipping --> address
     admin --> auth
@@ -52,6 +53,7 @@ flowchart TD
 | `server` | Echo setup, route groups, Origin check, timeouts |
 | `catalog` | Public reads: categories, products, vendors (`/store/...`) |
 | `cart` | Server-side cart, `Calculate()` (the only place totals are computed), guest tokens, cart merge on sign-in |
+| `apiclient` | Other websites on `/v1`: key and Origin check, request limit, full image addresses |
 | `checkout` | `POST /store/checkout` transaction, order reads, customer order history |
 | `address` | Structured addresses, customer address book, geocoder proxy (Photon) |
 | `shipping` | Package per vendor (`BuildPackage`), UPS client (OAuth, rates, tracking), `Carriers`: the saved credentials (encrypted with `SETTINGS_KEY`) and tracking refresh; no client when UPS is off |
@@ -73,4 +75,4 @@ See [web.md](web.md). `web/lib/types.ts` is the API contract; `web/lib/api.ts` i
 - Stock and coupon use change only through conditional UPDATEs in the checkout transaction (and restock on cancel).
 - Emails only through the `outbox` table, written in the same transaction as the change that causes them.
 
-Verified against: `q-ups-tracking` (shipping, plan Q), `o-vendor-currency` @ O3 (the rest); Vercel part against the live deploy of 2026-12-28 (plan L)
+Verified against: `s-shop-api` (`/v1`, plan S), `q-ups-tracking` (shipping, plan Q), `o-vendor-currency` @ O3 (the rest); Vercel part against the live deploy of 2026-12-28 (plan L)

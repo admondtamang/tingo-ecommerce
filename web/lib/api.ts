@@ -18,6 +18,8 @@ import type {
   AddressSuggestions,
   SavedAddress,
   SavedAddressInput,
+  AdminApiClient,
+  AdminApiClientInput,
   AdminAuditPage,
   AdminAuditParams,
   AdminCouponParams,
@@ -278,6 +280,11 @@ export const adminApi = {
   /** An empty number removes it. */
   setTracking: (vendor: string, id: string, t: { carrier: Carrier; tracking_number: string }) =>
     send<AdminOrderDetail>("PUT", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}/tracking`, t),
+  addOrderNote: (vendor: string, id: string, text: string) =>
+    send<AdminOrderDetail>("POST", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}/notes`, { text }),
+  /** Only for an email that was not sent; 409 email_not_failed otherwise. */
+  retryOrderEmail: (vendor: string, id: string, email: number) =>
+    send<AdminOrderDetail>("POST", `${vendorPath(vendor)}/orders/${encodeURIComponent(id)}/emails/${email}/retry`),
   vendor: (vendor: string) => browserFetch<AdminVendorDetail>(vendorPath(vendor)),
   updateProfile: (vendor: string, p: AdminVendorProfileInput) => send<AdminVendorDetail>("PUT", `${vendorPath(vendor)}/profile`, p),
   updateShipping: (vendor: string, s: AdminVendorShippingInput) =>
@@ -328,6 +335,8 @@ export const adminApi = {
     actAs: (vendor: string) => send<AdminMe>("POST", `${platform}/vendors/${encodeURIComponent(vendor)}/act`),
     /** Every vendor's orders and products. Super admins change them through the vendor routes (audited). */
     orders: (params: AdminPlatformOrderParams = {}) => browserFetch<AdminOrderList>(`${platform}/orders${query(params)}`),
+    /** A whole order with every vendor's package. Status and tracking change on the package. */
+    order: (number: string) => browserFetch<Order>(`${platform}/orders/${encodeURIComponent(number)}`),
     products: (params: AdminPlatformProductParams = {}) =>
       browserFetch<ListResponse<AdminProduct>>(`${platform}/products${query(params)}`),
     users: (params: AdminUserParams = {}) => browserFetch<AdminUserList>(`${platform}/users${query(params)}`),
@@ -355,6 +364,10 @@ export const adminApi = {
     updateCoupon: (id: string, c: AdminCouponInput) => send<AdminCoupon>("PUT", `${platform}/coupons/${encodeURIComponent(id)}`, c),
     /** Deletes an unused coupon; a used one is deactivated instead (deleted: false). */
     deleteCoupon: (id: string) => send<{ deleted: boolean }>("DELETE", `${platform}/coupons/${encodeURIComponent(id)}`),
+    /** Other websites that sell through /v1. Never deleted, orders point at them: turn one off instead. */
+    apiClients: (params: ListParams = {}) => browserFetch<ListResponse<AdminApiClient>>(`${platform}/api-clients${query(params)}`),
+    createApiClient: (c: AdminApiClientInput) => send<AdminApiClient>("POST", `${platform}/api-clients`, c),
+    updateApiClient: (id: string, c: AdminApiClientInput) => send<AdminApiClient>("PUT", `${platform}/api-clients/${encodeURIComponent(id)}`, c),
     categories: () => browserFetch<AdminCategory[]>(`${platform}/categories`),
     createCategory: (c: AdminCategoryInput) => send<AdminCategory>("POST", `${platform}/categories`, c),
     updateCategory: (id: string, c: AdminCategoryInput) => send<AdminCategory>("PUT", `${platform}/categories/${encodeURIComponent(id)}`, c),

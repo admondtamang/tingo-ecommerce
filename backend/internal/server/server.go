@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/admin"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/apiclient"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
@@ -25,6 +26,7 @@ func New(d app.Deps) *echo.Echo {
 	e.HideBanner = true
 	e.HidePort = true
 	e.HTTPErrorHandler = httpx.ErrorHandler(d.Log)
+	e.JSONSerializer = apiclient.Serializer{Base: d.Cfg.StoreURL}
 	// Client IP (rate limits) from X-Forwarded-For, trusted only when the
 	// direct peer is loopback or a private address (the Next.js proxy).
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
@@ -43,7 +45,18 @@ func New(d app.Deps) *echo.Echo {
 			return nil
 		},
 	}))
+	// /v1 is for pages of other websites. A preflight can't carry their key, so
+	// any website passes it; apiclient.Authenticate checks the request itself.
+	// No credentials: a browser never sends TINGO's cookie along.
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
+		Skipper:       func(c echo.Context) bool { return !apiclient.Is(c) },
+		AllowOrigins:  []string{"*"},
+		AllowHeaders:  []string{echo.HeaderContentType, apiclient.KeyHeader, apiclient.OrderKeyHeader, cart.TokenHeader},
+		ExposeHeaders: []string{cart.TokenHeader},
+		MaxAge:        7200,
+	}))
+	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
+		Skipper:          apiclient.Is,
 		AllowOrigins:     d.Cfg.CORSOrigins,
 		AllowHeaders:     []string{echo.HeaderContentType, cart.TokenHeader},
 		AllowCredentials: true,
@@ -51,8 +64,8 @@ func New(d app.Deps) *echo.Echo {
 	}))
 
 	sess := auth.NewSessions(d.Q, d.Cfg.StoreURL)
-	e.Use(sameOrigin(d.Cfg))
-	e.Use(sess.Middleware)
+	e.Use(exceptAPI(sameOrigin(d.Cfg)))
+	e.Use(exceptAPI(sess.Middleware))
 
 	e.GET("/healthz", func(c echo.Context) error {
 		if err := d.Pool.Ping(c.Request().Context()); err != nil {
@@ -70,8 +83,27 @@ func New(d app.Deps) *echo.Echo {
 	checkout.Register(store, d, carriers)
 	address.Register(store, d)
 
+	v1 := e.Group("/v1", apiclient.Authenticate(d.Q))
+	catalog.RegisterAPI(v1, d)
+	cart.Register(v1, d, carriers)
+	checkout.RegisterAPI(v1, d, carriers)
+
 	admin.Register(e.Group("/admin"), d, sess, carriers)
 	return e
+}
+
+// exceptAPI leaves /v1 out of mw. Its requests carry no session (a cookie is
+// ignored), so there is nothing for the Origin check to protect either.
+func exceptAPI(mw echo.MiddlewareFunc) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		checked := mw(next)
+		return func(c echo.Context) error {
+			if apiclient.Is(c) {
+				return next(c)
+			}
+			return checked(c)
+		}
+	}
 }
 
 // sameOrigin rejects state-changing requests that a browser sent from another

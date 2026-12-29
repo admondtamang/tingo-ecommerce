@@ -301,7 +301,7 @@ export interface Order {
   coupon_code: string | null;
   totals: CartTotals;
   items: OrderItem[];
-  vendor_orders: { vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents; tracking: Tracking | null }[];
+  vendor_orders: { id: string; vendor: VendorRef; status: VendorOrderStatus; shipping: Cents; total: Cents; tracking: Tracking | null }[];
   created_at: string;
   /** Returned only once, from checkout: lets a guest re-open their order. */
   access_key?: string;
@@ -626,7 +626,45 @@ export interface AdminOrderDetail {
   created_at: string;
   updated_at: string;
   items: AdminOrderLine[];
+  /** Newest first. */
+  timeline: TimelineEntry[];
+  customer_history: CustomerHistory;
 }
+
+/**
+ * This vendor's other orders with the same account, email or phone. A hint: guests can type anyone's.
+ * came_back is part of cancelled: out for delivery first, then cancelled.
+ */
+export interface CustomerHistory {
+  orders: number;
+  collected: number;
+  cancelled: number;
+  open: number;
+  came_back: number;
+}
+
+export interface TimelineEmail {
+  kind: "email";
+  /** When it was sent, or queued while it isn't. */
+  at: string;
+  id: number;
+  email: "order_confirmation" | "vendor_new_order" | "package_status";
+  /** package_status: what the email says. */
+  status?: VendorOrderStatus;
+  /** superseded: dropped, because the order changed before it could be sent. */
+  state: "sending" | "retrying" | "sent" | "not_sent" | "superseded";
+  /** The mail server's words; super admins only. */
+  error?: string;
+}
+
+/** One line of a package's history. */
+export type TimelineEntry =
+  | { kind: "placed"; at: string }
+  | { kind: "status"; at: string; by: string; from: VendorOrderStatus; to: VendorOrderStatus }
+  /** A missing from or to: no number. */
+  | { kind: "tracking"; at: string; by: string; from?: string; to?: string }
+  | { kind: "note"; at: string; by: string; text: string }
+  | TimelineEmail;
 
 export interface AdminProduct {
   id: string;
@@ -822,6 +860,24 @@ export interface AdminCoupon {
 }
 
 export type AdminCouponInput = Omit<AdminCoupon, "id" | "used_count" | "created_at">;
+
+/** Another website that sells through /v1. */
+export interface AdminApiClient {
+  id: string;
+  name: string;
+  /** Public: it names the website, it is no password. */
+  key: string;
+  /** Where browsers may call from. Empty: only a server calls. */
+  origins: string[];
+  /** The website's own order page, with {number} in it; "" = no link in the email. */
+  order_url: string;
+  email_customer: boolean;
+  email_vendor: boolean;
+  active: boolean;
+  created_at: string;
+}
+
+export type AdminApiClientInput = Omit<AdminApiClient, "id" | "key" | "created_at">;
 
 export interface AdminCategoryInput {
   name: string;

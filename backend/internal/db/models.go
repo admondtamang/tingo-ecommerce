@@ -49,6 +49,18 @@ type AdminAudit struct {
 	CreatedAt      time.Time     `json:"created_at"`
 }
 
+type ApiClient struct {
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	Key           string    `json:"key"`
+	Origins       []string  `json:"origins"`
+	OrderUrl      string    `json:"order_url"`
+	EmailCustomer bool      `json:"email_customer"`
+	EmailVendor   bool      `json:"email_vendor"`
+	Active        bool      `json:"active"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
 type Cart struct {
 	ID             uuid.UUID       `json:"id"`
 	UserID         uuid.NullUUID   `json:"user_id"`
@@ -61,6 +73,7 @@ type Cart struct {
 	ShippingMethod *string         `json:"shipping_method"`
 	ShippingRates  []byte          `json:"shipping_rates"`
 	DeliveryArea   *string         `json:"delivery_area"`
+	ApiClientID    uuid.NullUUID   `json:"api_client_id"`
 }
 
 type CartItem struct {
@@ -114,6 +127,21 @@ type Order struct {
 	ShippingMethod  string          `json:"shipping_method"`
 	Currency        string          `json:"currency"`
 	DeliveryArea    *string         `json:"delivery_area"`
+	Site            string          `json:"site"`
+	ApiClientID     uuid.NullUUID   `json:"api_client_id"`
+	CartTokenHash   []byte          `json:"cart_token_hash"`
+}
+
+type OrderEvent struct {
+	ID            int64         `json:"id"`
+	VendorOrderID uuid.UUID     `json:"vendor_order_id"`
+	Kind          string        `json:"kind"`
+	Was           string        `json:"was"`
+	Value         string        `json:"value"`
+	ActorID       uuid.NullUUID `json:"actor_id"`
+	ActorName     string        `json:"actor_name"`
+	ByAdmin       bool          `json:"by_admin"`
+	CreatedAt     time.Time     `json:"created_at"`
 }
 
 type OrderItem struct {

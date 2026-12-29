@@ -31,16 +31,16 @@ import { VendorFilter, useOrgOptions } from "./vendor-filter";
 
 // ── Shared ───────────────────────────────────────────────────────────
 
-const smallPrimary = cls.btnPrimary.replace("h-12", "h-10");
+export const smallPrimary = cls.btnPrimary.replace("h-12", "h-10");
 const iconBtn = "size-9 inline-grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low";
 const deleteBtn = "size-9 inline-grid place-items-center rounded-lg text-on-surface-variant hover:bg-error-container hover:text-on-error-container";
 
 /** One page of a platform list, kept while the next page loads. */
-function usePlatformList<P extends object, R>(list: string, params: P, load: (p: P) => Promise<R>) {
+export function usePlatformList<P extends object, R>(list: string, params: P, load: (p: P) => Promise<R>) {
   return useQuery({ queryKey: adminKeys.platform(list, params), queryFn: () => load(params), placeholderData: keepPreviousData });
 }
 
-function SortSelect({ id, lp, options }: { id: string; lp: Pick<ListParamsState, "sort" | "set">; options: { value: string; label: string }[] }) {
+export function SortSelect({ id, lp, options }: { id: string; lp: Pick<ListParamsState, "sort" | "set">; options: { value: string; label: string }[] }) {
   return (
     <FilterSelect id={id} label="Sort" value={lp.sort} onChange={(v) => lp.set({ sort: v })} className="md:hidden">
       {options.map((o) => (
@@ -53,7 +53,7 @@ function SortSelect({ id, lp, options }: { id: string; lp: Pick<ListParamsState,
 }
 
 /** A save handler that maps API field errors onto the form. */
-function useSave() {
+export function useSave() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,7 +76,7 @@ function useSave() {
   return { errors, setErrors, failure, busy, run };
 }
 
-function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
       <div className="flex items-center justify-between gap-4">
@@ -90,16 +90,16 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-function Check({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Check({ id, label, checked, onChange, describedBy }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void; describedBy?: string }) {
   return (
     <label htmlFor={id} className="inline-flex items-center gap-2 font-body text-body-md cursor-pointer">
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-primary" />
+      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-describedby={describedBy} className="size-4 accent-primary" />
       {label}
     </label>
   );
 }
 
-function Pill({ on, yes, no }: { on: boolean; yes: string; no: string }) {
+export function Pill({ on, yes, no }: { on: boolean; yes: string; no: string }) {
   return (
     <span
       className={`rounded-full px-2.5 py-0.5 text-label-sm font-semibold ${
@@ -111,7 +111,7 @@ function Pill({ on, yes, no }: { on: boolean; yes: string; no: string }) {
   );
 }
 
-function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} aria-label={label} className={iconBtn}>
       <Pencil className="size-[18px]" aria-hidden="true" />
@@ -163,7 +163,7 @@ const orgColumns = [
     meta: { align: "right" },
   }),
 ];
-const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+export const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function OrgsView() {
   const qc = useQueryClient();

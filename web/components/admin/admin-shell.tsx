@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Building2, ExternalLink, LogOut, Package, ReceiptText, ScrollText, ShieldCheck, Store, Tags, TicketPercent, Truck, UserCog, Users } from "lucide-react";
+import { Building2, CodeXml, ExternalLink, LogOut, Package, ReceiptText, ScrollText, ShieldCheck, Store, Tags, TicketPercent, Truck, UserCog, Users } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import type { AdminCurrentVendor, AdminMe } from "@/lib/types";
 import { Notice } from "../ui";
@@ -58,6 +58,9 @@ export function useVendorLinks() {
       products: "/admin/platform/products",
       order: (id: string) => `${base}/orders/${id}`,
       product: (id: string) => `${base}/products/${id}`,
+      /** Super admins only: the whole order, with the other vendors' packages. */
+      primaryOrder: (number: string) => `/admin/platform/orders/${encodeURIComponent(number)}`,
+      customerOrders: (contact: string) => `/admin/platform/orders?${new URLSearchParams({ q: contact, vendor_id: scoped.id })}`,
     };
   }
   return {
@@ -65,6 +68,8 @@ export function useVendorLinks() {
     products: "/admin/products",
     order: (id: string) => `/admin/orders/${id}`,
     product: (id: string) => `/admin/products/${id}`,
+    primaryOrder: undefined,
+    customerOrders: (contact: string) => `/admin/orders?${new URLSearchParams({ q: contact })}`,
   };
 }
 
@@ -145,6 +150,7 @@ const platformNav = [
   { href: "/admin/platform/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/admin/platform/categories", label: "Categories", icon: Tags },
   { href: "/admin/platform/shipping", label: "Shipping", icon: Truck },
+  { href: "/admin/platform/developers", label: "Developer settings", icon: CodeXml },
   { href: "/admin/platform/audit", label: "Audit log", icon: ScrollText },
 ];
 

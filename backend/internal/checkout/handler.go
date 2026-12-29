@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/admondtamang/simple-ecommerce/backend/internal/apiclient"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/auth"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
@@ -28,19 +29,27 @@ type handler struct {
 
 // Register mounts this module's routes under /store.
 func Register(g *echo.Group, d app.Deps, carriers *shipping.Carriers) {
+	RegisterAPI(g, d, carriers)
+	g.GET("/account/orders", (&handler{q: d.Q}).accountOrders, auth.RequireUser)
+}
+
+// RegisterAPI mounts what other websites can use too (/v1): no accounts.
+func RegisterAPI(g *echo.Group, d app.Deps, carriers *shipping.Carriers) {
 	h := &handler{svc: NewService(d, carriers), q: d.Q, carriers: carriers}
 	g.POST("/checkout", h.checkout)
 	g.GET("/orders/:number", h.getOrder)
-	g.GET("/account/orders", h.accountOrders, auth.RequireUser)
 }
 
-// POST /store/checkout
+// POST /store/checkout, /v1/checkout
 func (h *handler) checkout(c echo.Context) error {
 	var req Request
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	req.Site = c.Request().Header.Get(echo.HeaderOrigin) // only allowed origins get past server.sameOrigin
+	if !apiclient.Is(c) { // orders of other websites link to those (api_clients.order_url)
+		req.Site = c.Request().Header.Get(echo.HeaderOrigin) // only allowed origins get past server.sameOrigin
+	}
+	req.AllowOrder = apiclient.AllowOrder(c)
 	order, err := h.svc.Place(c.Request().Context(), cart.OwnerOf(c), req)
 	if err != nil {
 		return err
@@ -48,12 +57,16 @@ func (h *handler) checkout(c echo.Context) error {
 	return c.JSON(http.StatusCreated, order)
 }
 
-// GET /store/orders/:number?key=<access_key>
-// The signed-in customer who placed the order needs no key.
+// GET /store/orders/:number?key=<access_key>, /v1/orders/:number (key in the
+// Order-Key header). The signed-in customer who placed the order needs no key.
 func (h *handler) getOrder(c echo.Context) error {
 	uid, _ := auth.UserID(c)
 	ctx := c.Request().Context()
-	o, err := findOrder(ctx, h.q, c.Param("number"), c.QueryParam("key"), uid)
+	key := c.QueryParam("key")
+	if apiclient.Is(c) {
+		key = c.Request().Header.Get(apiclient.OrderKeyHeader)
+	}
+	o, err := findOrder(ctx, h.q, c.Param("number"), key, uid)
 	if err != nil {
 		return err
 	}

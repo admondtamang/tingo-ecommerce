@@ -25,7 +25,7 @@ Live on Vercel with demo data ([plan L](plans/L-vercel.md)); going live for real
   - [x] Server-side cart: guest `Cart-Token` (only its SHA-256 stored); every call returns the full recalculated cart; one `Calculate()` for all totals
   - [x] Coupons: platform-wide, percent/fixed, min subtotal, expiry, max uses; discount split across vendors (largest remainder)
   - [x] Checkout: one transaction; conditional stock + coupon UPDATEs; one order → one vendor order per vendor; order number `TG-<n>`; guest access key
-  - [x] Email outbox + worker: `FOR UPDATE SKIP LOCKED`, SMTP (Mailpit locally), backoff retries, dead after 8 attempts; customer + vendor emails only where an address is set
+  - [x] Email outbox + worker: `FOR UPDATE SKIP LOCKED`, SMTP (Mailpit locally), backoff retries, dead after 56 attempts, about 24 h (8 until plan R); customer + vendor emails only where an address is set
 - [x] **Step 3 — Wire & preview:** web talks to the real API via `/api` rewrite; server field errors shown on the form. → `docs/preview/milestone-a/`
 
 ### Milestone B — minimal admin
@@ -177,6 +177,8 @@ Each needs approval before work starts.
 | **O — Vendor currency (USD or NPR)** | Built: owners pick the currency on the Store page, one currency per cart, orders keep theirs, no exchange rates; Yangla demo tees are Rs 1,200 | [Plan](plans/O-vendor-currency.md) |
 | **P — Delivery fees inside and outside Kathmandu Valley** | Built: a rupee vendor can set a second fee for outside the valley on the Store page; the shopper picks the area at checkout and the order keeps it | [Plan](plans/P-delivery-areas.md) |
 | **Q — UPS settings in the admin, order tracking** | Built: super admins enter the UPS credentials in Admin → Shipping (checked with UPS, stored encrypted); a tracking number per package; the shopper's order page shows the real status. Open: working UPS credentials, how a UPS order is paid | [Plan](plans/Q-ups-tracking.md) |
+| **R — Order history, delivery emails, primary order** | Built: a history on every package (who changed what, private notes, which emails went out, "Send again"); emails when a package leaves or is cancelled, retried for about 24 hours; how the customer's other orders ended; search by phone; super admins see the whole order with all its packages. Not built: refunds, address edits, orders by hand | [Plan](plans/R-order-history.md) |
+| **S — Shop API for other websites** | Built: other websites sell everything on TINGO through `/api/v1` with their own cart and checkout pages; a super admin adds each website and its email switches in Admin → Developer settings. Not built: online payment, telling the website about order changes | [Plan](plans/S-shop-api.md) · [Guide](integration.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments.
 
