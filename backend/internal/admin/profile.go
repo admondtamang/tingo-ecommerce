@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net/http"
@@ -17,11 +18,15 @@ import (
 // The vendor page (/vendors/:slug on the store), edited by the vendor's org
 // members, owners and staff alike. Platform settings stay on /admin/platform.
 
+const maxVendorPhotos = 6
+
 type profileInput struct {
-	Location    string `json:"location"`
-	Description string `json:"description"`
-	LogoURL     string `json:"logo_url"`
-	BannerURL   string `json:"banner_url"`
+	Location    string   `json:"location"`
+	Description string   `json:"description"`
+	LogoURL     string   `json:"logo_url"`
+	BannerURL   string   `json:"banner_url"`
+	Theme       string   `json:"theme"`  // empty keeps the current theme
+	Photos      []string `json:"photos"` // null keeps the current photos
 }
 
 func (in *profileInput) validate() map[string]string {
@@ -41,6 +46,21 @@ func (in *profileInput) validate() map[string]string {
 			f[key] = "Use a site path like /vendors/logo.png or an https:// link."
 		}
 	}
+	switch in.Theme {
+	case "", "classic", "gallery":
+	default:
+		f["theme"] = "Choose one of the themes."
+	}
+	if len(in.Photos) > maxVendorPhotos {
+		f["photos"] = fmt.Sprintf("Use at most %d photos.", maxVendorPhotos)
+	}
+	for i, p := range in.Photos {
+		in.Photos[i] = strings.TrimSpace(p)
+		if tooLong(in.Photos[i], 500) || !validImageURL(in.Photos[i]) {
+			f["photos"] = fmt.Sprintf("Photo %d: use a site path like /vendors/photo.jpg or an https:// link.", i+1)
+			break
+		}
+	}
 	return f
 }
 
@@ -52,9 +72,13 @@ func (h *handler) updateVendorProfile(c echo.Context) error {
 	if f := in.validate(); len(f) > 0 {
 		return httpx.Validation(f)
 	}
+	cur := currentVendor(c)
+	if in.Photos == nil {
+		in.Photos = cur.Photos
+	}
 	v, err := h.q.UpdateVendorProfile(c.Request().Context(), db.UpdateVendorProfileParams{
-		ID: currentVendor(c).ID, Location: in.Location, Description: in.Description,
-		LogoUrl: in.LogoURL, BannerUrl: in.BannerURL,
+		ID: cur.ID, Location: in.Location, Description: in.Description,
+		LogoUrl: in.LogoURL, BannerUrl: in.BannerURL, Theme: cmp.Or(in.Theme, cur.Theme), Photos: in.Photos,
 	})
 	if err != nil {
 		return err

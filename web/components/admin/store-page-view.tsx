@@ -36,7 +36,7 @@ export function StorePageView() {
       .then((v) => {
         if (!alive) return;
         setDetail(v);
-        setDraft({ location: v.location, description: v.description, logo_url: v.logo_url, banner_url: v.banner_url });
+        setDraft({ location: v.location, description: v.description, logo_url: v.logo_url, banner_url: v.banner_url, theme: v.theme, photos: v.photos });
       })
       .catch((err) => alive && !onUnauthorized(err) && setFailure(errorMessage(err)));
     return () => {
@@ -56,7 +56,7 @@ export function StorePageView() {
     setFailure(null);
     try {
       const v = await adminApi.updateProfile(vendor.id, draft);
-      setDraft({ location: v.location, description: v.description, logo_url: v.logo_url, banner_url: v.banner_url });
+      setDraft({ location: v.location, description: v.description, logo_url: v.logo_url, banner_url: v.banner_url, theme: v.theme, photos: v.photos });
       setErrors({});
       setSaved(true);
       // The vendor's location shows in the platform vendor list.

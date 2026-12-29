@@ -199,6 +199,38 @@ func TestProcessBatchSendsBothEmails(t *testing.T) {
 	}
 }
 
+func TestOrderLinkUsesSite(t *testing.T) {
+	for _, tc := range []struct{ name, site, want string }{
+		{"no site: STORE_URL", "", "https://tingo.example/orders/"},
+		{"vendor site", "https://vendor.example", "https://vendor.example/orders/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := testutil.NewDeps(t)
+			d.Cfg.StoreURL = "https://tingo.example"
+			o := placeOrder(t, d, request(), "", [2]string{"everyday-pullover-hoodie", "M"})
+			if tc.site != "" {
+				if _, err := d.Pool.Exec(context.Background(), `UPDATE outbox SET payload = payload || jsonb_build_object('site', $1::text)
+					WHERE topic = $2`, tc.site, checkout.TopicOrderConfirmation); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m := &fakeMailer{}
+			if _, err := NewProcessor(d, m).ProcessBatch(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			for _, msg := range m.sent {
+				if msg.To == "ada@example.com" {
+					if want := tc.want + o.Number; !strings.Contains(msg.Text, want) || !strings.Contains(msg.HTML, want) {
+						t.Errorf("email does not link to %s:\n%s", want, msg.Text)
+					}
+					return
+				}
+			}
+			t.Fatal("no customer email")
+		})
+	}
+}
+
 func TestProcessBatchRetriesOnFailure(t *testing.T) {
 	d := testutil.NewDeps(t)
 	req := request()

@@ -5,6 +5,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/address"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/admin"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
@@ -74,8 +75,10 @@ func New(d app.Deps) *echo.Echo {
 
 // sameOrigin rejects state-changing requests that a browser sent from another
 // site (CSRF). Sessions are SameSite=Lax cookies already; this also covers
-// same-site subdomains. Requests without an Origin header (non-browser
-// clients) are allowed: they cannot carry a victim's cookie.
+// same-site subdomains, so one vendor site cannot act on TINGO or on another.
+// Allowed: a page calling its own hostname, STORE_URL and CORS_ORIGIN.
+// Requests without an Origin header (non-browser clients) are allowed: they
+// cannot carry a victim's cookie.
 func sameOrigin(cfg config.Config) echo.MiddlewareFunc {
 	allowed := map[string]bool{}
 	for _, o := range append([]string{cfg.StoreURL}, cfg.CORSOrigins...) {
@@ -83,13 +86,14 @@ func sameOrigin(cfg config.Config) echo.MiddlewareFunc {
 			allowed[u.Scheme+"://"+u.Host] = true
 		}
 	}
+	scheme, _, _ := strings.Cut(cfg.StoreURL, "://")
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			switch c.Request().Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
 				return next(c)
 			}
-			if o := c.Request().Header.Get(echo.HeaderOrigin); o != "" && !allowed[o] {
+			if o := c.Request().Header.Get(echo.HeaderOrigin); o != "" && o != scheme+"://"+c.Request().Host && !allowed[o] {
 				return httpx.New(http.StatusForbidden, "bad_origin", "Request blocked: it came from another site.")
 			}
 			return next(c)

@@ -11,6 +11,9 @@ flowchart TD
         account["/account, /account/login, /account/register"]
         reset["/forgot-password, /reset-password"]
     end
+    subgraph vsite["Vendor site (own hostname) - app/site/[vendor]"]
+        vhome["/ (vendor page)"] --> vpdp["/products/[slug]"] --> vcart["/cart"] --> vcheckout["/checkout"] --> vorder["/orders/[number]"]
+    end
     subgraph admin[Admin - AdminQueryProvider]
         alogin["/admin/login"]
         vorders["/admin/orders, /orders/[id]"]
@@ -28,6 +31,26 @@ flowchart TD
   localStorage and is dropped after sign-in (the server merges the carts).
 - Admin reads use TanStack Query (`adminKeys`); see [lists.md](lists.md).
 
+## Vendor sites
+`<vendor slug>.yangla.store` shows that vendor's shop and nothing else ([plan M](../plans/M-vendor-sites.md)). TINGO itself is
+`tingo.yangla.store`. A new vendor's site works at once: its slug is its subdomain, and slugs never change.
+
+| Fact | Where |
+|---|---|
+| Hostname → vendor: the subdomain rule, plus `yanglashop.vercel.app`, which does not follow it | `lib/vendor-sites.ts` |
+| `/x` is served from `app/site/[vendor]/x`; the address bar keeps `/x` | `proxy.ts` |
+| Pages that do not exist there (`/vendors`, `/account`, `/admin`, password pages) are a 404, and so is `/site/*` on TINGO | `proxy.ts` |
+| Another vendor's product, and a subdomain without an active vendor, are "not found" | `product-details.tsx`, `vendor-header.tsx` |
+| Guest checkout only. The cart is separate from TINGO's, because the `Cart-Token` in localStorage is per hostname | `lib/api.ts` |
+| A page may call the API on its own hostname, so vendor sites need no `CORS_ORIGIN` entry | `server.sameOrigin` |
+
+Quirks:
+- Vendor scoping is what the site shows, not an API rule. The API accepts any active product in a guest cart.
+- A vendor named "Tingo" or "WWW" would get a subdomain that belongs to TINGO, so it would have no site of its own.
+
+Locally: open `http://<slug>.localhost:3000` and start the API with
+`CORS_ORIGIN=http://localhost:3000,http://<slug>.localhost:3000`, because the Next rewrite does not pass the hostname on.
+
 ## Key components
 | Component | Role |
 |---|---|
@@ -40,8 +63,10 @@ flowchart TD
 | `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
 | `admin/list/*` | `DataTable`, `Pagination`, `SearchInput`, `FilterSelect`, `useListParams` |
 | `admin/product-form-view.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping, image upload/delete/reorder, variant image picker) |
+| `site-header.tsx` | Store header; with `vendor` it shows that vendor's logo and name and drops the vendor and account links |
+| `vendor-shop.tsx`, `product-details.tsx` | Bodies of the vendor and product pages, shared by TINGO and vendor sites |
 | `product-gallery.tsx` | Storefront product image gallery with thumbnails |
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: `k-product-images` @ K5
+Verified against: `m-vendor-sites` @ `yangla.store` update

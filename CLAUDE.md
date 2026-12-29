@@ -34,7 +34,8 @@
   `adm` group so they stay audited.
 - Auth is built in (`backend/internal/auth`): argon2id passwords, sessions in Postgres (cookie `tingo_session`, only the
   token's SHA-256 stored). Use `auth.RequireUser` / `auth.CurrentUser`; never trust user ids from the request body.
-- Unsafe requests must come from `STORE_URL`/`CORS_ORIGIN` (Origin check in `server.sameOrigin`); keep it when adding routes.
+- Unsafe requests must come from the hostname they call, or from `STORE_URL`/`CORS_ORIGIN` (Origin check in `server.sameOrigin`);
+  keep it when adding routes. Never allow `*.yangla.store`: one vendor site could then act on TINGO.
 - Password/invite links are created by the worker at send time; never put a token in the outbox.
 - The password-less dev sign-in exists only with `DEV_LOGIN=true` (on in `tingo dev`). Never enable it in production;
   with `APP_ENV=production` the API refuses to start (see `config.Validate`). New settings that could be unsafe in

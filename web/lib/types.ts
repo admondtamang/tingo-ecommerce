@@ -27,11 +27,17 @@ export interface VendorSummary {
   product_count: number;
 }
 
+/** The look of a vendor's own site (plan N). TINGO's pages do not use it. */
+export type VendorTheme = "classic" | "gallery";
+
 /** Head of a vendor page; its products come from listProducts({ vendor }). */
 export interface VendorProfile extends VendorSummary {
   banner_url: string;
   dispatch_sla: "24h" | "48h" | "3-5d";
   cod_enabled: boolean;
+  theme: VendorTheme;
+  /** Image paths or links, in order, for themes that show them. */
+  photos: string[];
 }
 
 export interface Category {
@@ -307,6 +313,9 @@ export interface AdminVendorDetail {
   description: string;
   logo_url: string;
   banner_url: string;
+  theme: VendorTheme;
+  /** Image paths or links, in order, for themes that show them. */
+  photos: string[];
   active: boolean;
   org_id: string;
   org_name: string;
@@ -338,6 +347,9 @@ export interface AdminVendorProfileInput {
   description: string;
   logo_url: string;
   banner_url: string;
+  theme: VendorTheme;
+  /** Image paths or links, in order, for themes that show them. */
+  photos: string[];
 }
 
 /** The vendor the vendor screens work in (from /admin/me). */

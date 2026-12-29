@@ -51,10 +51,14 @@ Templates: `backend/internal/notify/templates.go` (HTML + text). The confirmatio
 shipping method and cost, the shipping address, billing when it differs, and each package's shipping. The vendor email
 shows that vendor's shipping share and method.
 
+"View your order" links to the site the order was placed on: checkout stores the request's `Origin` (already checked by
+`server.sameOrigin`) as `site` in the `email.order_confirmation` payload. Without `site` the link uses `STORE_URL`. A
+guest's order key is kept in that site's localStorage, so the order opens only there.
+
 ## Background jobs (`tingo worker`)
 | Job | Every | Does |
 |---|---|---|
 | Outbox processor | 1 s | Sends emails as above |
 | Janitor | 1 h | Deletes guest carts idle 30 days, expired sessions, old password links |
 
-Verified against: `i-shipping` @ I6
+Verified against: `m-vendor-sites` @ M3

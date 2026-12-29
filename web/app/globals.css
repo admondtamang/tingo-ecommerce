@@ -3,8 +3,9 @@
 /*
  * TINGO design tokens (from the Stitch design system, DESIGN.md).
  * Cobalt is reserved for primary shopping actions; green only for success.
+ * Not `inline`: utilities must read the variables, so a vendor theme can override them (below).
  */
-@theme inline {
+@theme {
   --color-primary: #0037b0;
   --color-on-primary: #ffffff;
   --color-primary-container: #1d4ed8;
@@ -67,6 +68,8 @@
   --text-mono-md: 14px;
   --text-mono-md--line-height: 20px;
 
+  --radius-button: 0.5rem;
+
   /* Motion */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
@@ -80,7 +83,48 @@ body {
 h1,
 h2,
 h3 {
-  font-family: var(--font-dm-sans);
+  font-family: var(--font-headline);
+}
+
+/*
+ * Gallery theme (plan N), for vendors' own sites: set on the wrapper in app/site/[vendor]/layout.tsx.
+ * White, square photos, round buttons, very light slab headlines, madder red for actions.
+ */
+[data-theme="gallery"] {
+  --color-primary: #7e2235;
+  --color-primary-container: #641a2a;
+  --color-on-primary-container: #f6e4e7;
+  --color-secondary: #5a6266;
+  --color-accent: #8a5200;
+
+  --color-surface: #ffffff;
+  --color-surface-container-low: #f2f2f0;
+  --color-surface-container: #ebebe8;
+  --color-surface-container-high: #e2e2de;
+  --color-on-surface: #2f3437;
+  --color-on-surface-variant: #5a6266;
+  --color-outline: #7a8285;
+  --color-outline-variant: #d9dbda;
+
+  --font-headline: var(--font-hepta-slab);
+  --font-body: var(--font-figtree);
+  --font-mono: var(--font-figtree);
+  --font-weight-bold: 200;
+  --font-weight-semibold: 500;
+
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-button: 999px;
+
+  --text-display-md: 40px;
+  --text-display-md--letter-spacing: -0.8px;
+  --text-headline-lg: 34px;
+  --text-headline-lg--line-height: 40px;
+  --text-headline-lg--letter-spacing: -0.6px;
+}
+/* Small headings stay in the text face; the slab is for large sizes. */
+[data-theme="gallery"] :is(h2, h3):not(.gallery-headline) {
+  font-family: var(--font-body);
 }
 
 .no-scrollbar {

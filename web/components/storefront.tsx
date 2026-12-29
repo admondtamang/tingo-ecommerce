@@ -7,7 +7,7 @@ import type { Category, ProductSummary } from "@/lib/types";
 import { isRemote, money } from "@/lib/format";
 import { cls } from "./ui";
 
-type Sort = "new" | "price-asc" | "price-desc";
+export type Sort = "new" | "price-asc" | "price-desc";
 
 const sorters: Record<Sort, ((a: ProductSummary, b: ProductSummary) => number) | null> = {
   new: null, // the API's order: newest first
@@ -15,20 +15,25 @@ const sorters: Record<Sort, ((a: ProductSummary, b: ProductSummary) => number) |
   "price-desc": (a, b) => b.price - a.price,
 };
 
-/**
- * Product grid with client-side category filter and sort (catalogs are small).
- * On a vendor page (vendorPage) cards leave out the vendor name and only
- * categories that vendor sells are offered.
- */
-export function Storefront({ products, categories, vendorPage = false }: { products: ProductSummary[]; categories: Category[]; vendorPage?: boolean }) {
+/** Client-side category filter and sort (catalogs are small). soldOnly offers only categories these products are in. */
+export function useProductFilter(products: ProductSummary[], categories: Category[], soldOnly: boolean) {
   const [active, setActive] = useState<string>("all");
   const [sort, setSort] = useState<Sort>("new");
   const filtered = active === "all" ? products : products.filter((p) => p.category_slugs.includes(active));
   const sorter = sorters[sort];
   const visible = sorter ? [...filtered].sort(sorter) : filtered;
   const sold = new Set(products.flatMap((p) => p.category_slugs));
-  const tops = categories.filter((c) => !c.parent_slug && (!vendorPage || sold.has(c.slug)));
+  const tops = categories.filter((c) => !c.parent_slug && (!soldOnly || sold.has(c.slug)));
   const filters = [{ slug: "all", name: "All" }, ...tops];
+  return { filters, active, setActive, sort, setSort, visible };
+}
+
+/**
+ * Product grid with category filter and sort. On a vendor page (vendorPage)
+ * cards leave out the vendor name and only categories that vendor sells are offered.
+ */
+export function Storefront({ products, categories, vendorPage = false }: { products: ProductSummary[]; categories: Category[]; vendorPage?: boolean }) {
+  const { filters, active, setActive, sort, setSort, visible } = useProductFilter(products, categories, vendorPage);
 
   return (
     <div className="flex flex-col gap-5 md:gap-6">

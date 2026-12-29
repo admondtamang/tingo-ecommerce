@@ -1,11 +1,5 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
-import { Suspense } from "react";
-import { ArrowLeft } from "lucide-react";
-import { ProductGallery } from "@/components/product-gallery";
-import { ProductPurchase } from "@/components/product-purchase";
+import { ProductDetails } from "@/components/product-details";
 import { SiteHeader } from "@/components/site-header";
-import { PageContainer } from "@/components/ui";
 import { getProduct } from "@/lib/api";
 
 export async function generateMetadata(props: PageProps<"/products/[slug]">) {
@@ -17,36 +11,7 @@ export default function ProductPage(props: PageProps<"/products/[slug]">) {
   return (
     <>
       <SiteHeader />
-      <PageContainer className="flex flex-col gap-6">
-        <Link href="/" className="inline-flex items-center gap-1.5 self-start font-body text-label-lg font-semibold text-on-surface-variant hover:text-on-surface">
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          Back to products
-        </Link>
-        <Suspense fallback={<ProductSkeleton />}>
-          <ProductContent params={props.params} />
-        </Suspense>
-      </PageContainer>
+      <ProductDetails params={props.params} />
     </>
-  );
-}
-
-/** Live product: stock per size is read on every request. */
-async function ProductContent({ params }: { params: Promise<{ slug: string }> }) {
-  const product = await getProduct((await params).slug);
-  if (!product) notFound();
-  return (
-    <div className="grid gap-6 md:gap-8 md:grid-cols-[1.15fr_1fr] items-start">
-      <ProductGallery images={product.images ?? []} fallback={product.image_url} alt={`${product.title} in ${product.color}`} />
-      <ProductPurchase product={product} />
-    </div>
-  );
-}
-
-function ProductSkeleton() {
-  return (
-    <div className="grid gap-6 md:gap-8 md:grid-cols-[1.15fr_1fr] animate-pulse" aria-busy="true">
-      <div className="aspect-[4/5] rounded-xl bg-surface-container" />
-      <div className="h-[520px] rounded-xl bg-surface-container" />
-    </div>
   );
 }

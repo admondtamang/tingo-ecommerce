@@ -1,6 +1,6 @@
 # L — Deploy to Vercel
 
-Status: **in progress** (L1–L3 done: live since 2026-12-28 with demo data. Open: T6 email needs a valid Gmail app password; L4 CI)
+Status: **in progress** (L1–L3 done: live since 2026-12-28 with demo data. Order emails are sent since the app password was replaced that day. Open: password-reset email (T6) not retested; L4 CI)
 Touches: [overview](../system/overview.md), [DEPLOY.md](../DEPLOY.md), [PLAN.md](../PLAN.md)
 
 **TL;DR** — One Vercel project runs all three parts on one origin: `web` (Next.js), `api` (Go container) and `worker`

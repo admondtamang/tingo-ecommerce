@@ -258,6 +258,9 @@ func TestCrossSiteRequestsBlocked(t *testing.T) {
 	testutil.Expect(t, r, http.StatusForbidden)
 	testutil.Expect(t, c.Do(http.MethodPost, "/auth/logout", nil, "Origin", "https://evil.example"), http.StatusForbidden)
 	// Same-origin (the store) passes.
+	// A page may call the API on its own hostname (vendor sites need no setting), but not over another scheme.
+	testutil.Expect(t, c.Do(http.MethodPost, "/auth/logout", nil, "Origin", "https://example.com"), http.StatusForbidden)
+	testutil.Expect(t, c.Do(http.MethodPost, "/auth/logout", nil, "Origin", "http://example.com"), http.StatusNoContent) // httptest's Host
 	testutil.Expect(t, c.Do(http.MethodPost, "/auth/logout", nil, "Origin", "http://localhost:3000"), http.StatusNoContent)
 }
 

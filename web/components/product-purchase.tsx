@@ -11,7 +11,16 @@ import { useCart } from "./cart-provider";
 import { QuantityStepper } from "./quantity-stepper";
 import { Notice, cls } from "./ui";
 
-export function ProductPurchase({ product }: { product: ProductDetail }) {
+/** On the vendor's own site (vendorSite) "Sold by" is left out: /vendors does not exist there. */
+export function ProductPurchase({
+  product,
+  vendorSite = false,
+  className = `${cls.card} p-5 md:p-8`,
+}: {
+  product: ProductDetail;
+  vendorSite?: boolean;
+  className?: string;
+}) {
   const router = useRouter();
   const { run, pending } = useCart();
   const [error, setError] = useState<string | null>(null);
@@ -32,17 +41,21 @@ export function ProductPurchase({ product }: { product: ProductDetail }) {
   }
 
   return (
-    <div className={`${cls.card} p-5 md:p-8 flex flex-col gap-5`}>
+    <div className={`${className} flex flex-col gap-5`}>
       <div className="flex flex-col gap-2">
         <h1 className="text-headline-lg md:text-display-md/[42px] font-bold">{product.title}</h1>
         <p className="font-body text-body-lg text-on-surface-variant">{product.description}</p>
         <p className="font-body text-body-sm text-on-surface-variant">
           Category: <span className="text-on-surface">{product.categories.map((c) => c.name).join(", ")}</span>
-          <span className="mx-1.5">·</span>
-          Sold by{" "}
-          <Link href={`/vendors/${product.vendor.slug}`} className="text-on-surface font-semibold underline underline-offset-2 hover:text-primary">
-            {product.vendor.name}
-          </Link>
+          {!vendorSite && (
+            <>
+              <span className="mx-1.5">·</span>
+              Sold by{" "}
+              <Link href={`/vendors/${product.vendor.slug}`} className="text-on-surface font-semibold underline underline-offset-2 hover:text-primary">
+                {product.vendor.name}
+              </Link>
+            </>
+          )}
         </p>
         <p className="font-mono text-headline-md font-medium tabular-nums">
           {money(product.price)}
@@ -72,7 +85,7 @@ export function ProductPurchase({ product }: { product: ProductDetail }) {
                   setQty(1);
                 }}
                 className={
-                  "h-11 rounded-lg border font-body text-label-lg font-semibold transition-colors duration-[120ms] " +
+                  "h-11 rounded-button border font-body text-label-lg font-semibold transition-colors duration-[120ms] " +
                   (v.size.length > 3 ? "col-span-2 " : "") +
                   (on
                     ? "border-primary bg-surface-container-low text-primary"

@@ -2,6 +2,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -135,7 +136,7 @@ func (p *Processor) handle(ctx context.Context, row db.Outbox) error {
 		if err := json.Unmarshal(row.Payload, &pl); err != nil || pl.OrderID == uuid.Nil {
 			return permanent("invalid payload: %s", row.Payload)
 		}
-		return p.sendOrderConfirmation(ctx, pl.OrderID)
+		return p.sendOrderConfirmation(ctx, pl)
 	case checkout.TopicVendorNewOrder:
 		var pl checkout.VendorNewOrderPayload
 		if err := json.Unmarshal(row.Payload, &pl); err != nil || pl.OrderID == uuid.Nil || pl.VendorID == uuid.Nil {
@@ -174,8 +175,8 @@ func (p *Processor) loadOrder(ctx context.Context, id uuid.UUID) (checkout.Order
 	return view, vos, nil
 }
 
-func (p *Processor) sendOrderConfirmation(ctx context.Context, orderID uuid.UUID) error {
-	o, _, err := p.loadOrder(ctx, orderID)
+func (p *Processor) sendOrderConfirmation(ctx context.Context, pl checkout.OrderConfirmationPayload) error {
+	o, _, err := p.loadOrder(ctx, pl.OrderID)
 	if err != nil {
 		return err
 	}
@@ -190,7 +191,7 @@ func (p *Processor) sendOrderConfirmation(ctx context.Context, orderID uuid.UUID
 		Method:   cart.MethodName(o.ShippingMethod),
 		Total:    cart.Money(o.Totals.Total),
 		Address:  addressOf(o),
-		OrderURL: orderURL(p.d.Cfg.StoreURL, o.Number),
+		OrderURL: orderURL(cmp.Or(pl.Site, p.d.Cfg.StoreURL), o.Number),
 	}
 	if b := o.BillingAddress; b.Name != o.CustomerName || strings.Join(b.Lines(), "|") != strings.Join(o.ShippingAddress.Lines(), "|") {
 		data.Billing = &addressLines{Name: b.Name, Lines: b.Lines()}

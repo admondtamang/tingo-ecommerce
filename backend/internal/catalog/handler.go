@@ -213,7 +213,7 @@ func (h *handler) getVendor(c echo.Context) error {
 	return c.JSON(http.StatusOK, VendorProfile{
 		VendorSummary: VendorSummary{ID: v.ID, Name: v.Name, Slug: v.Slug, Location: v.Location,
 			Description: v.Description, LogoURL: v.LogoUrl, ProductCount: v.ProductCount},
-		BannerURL: v.BannerUrl, DispatchSLA: v.DispatchSla, CODEnabled: v.CodEnabled,
+		BannerURL: v.BannerUrl, DispatchSLA: v.DispatchSla, CODEnabled: v.CodEnabled, Theme: v.Theme, Photos: v.Photos,
 	})
 }
 

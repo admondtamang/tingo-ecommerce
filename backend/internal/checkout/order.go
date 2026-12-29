@@ -24,6 +24,7 @@ const (
 // OrderConfirmationPayload is the outbox payload of TopicOrderConfirmation.
 type OrderConfirmationPayload struct {
 	OrderID uuid.UUID `json:"order_id"`
+	Site    string    `json:"site,omitempty"` // where the email's order link points; "" = STORE_URL
 }
 
 // VendorNewOrderPayload is the outbox payload of TopicVendorNewOrder.

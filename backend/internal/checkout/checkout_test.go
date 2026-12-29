@@ -289,6 +289,28 @@ func TestCheckoutHappyPath(t *testing.T) {
 	}
 }
 
+// The confirmation email must link to the site the order was placed on: a
+// guest's order key exists only in that site's browser storage.
+func TestCheckoutRecordsSite(t *testing.T) {
+	const site = "https://vendor.example"
+	d := testutil.NewDeps(t)
+	d.Cfg.CORSOrigins = append(d.Cfg.CORSOrigins, site)
+	e := server.New(d)
+
+	token, _ := newCart(t, d, "", line{"everyday-pullover-hoodie", "M", 1})
+	do(e, http.MethodPatch, "/store/cart/customer", token, validBody())
+	view := testutil.Decode[cart.Cart](t, testutil.Resp{Body: do(e, http.MethodGet, "/store/cart", token, nil).body})
+	body := map[string]any{"expected_total": view.Totals.Total}
+	c := testutil.NewClient(t, e)
+	c.Headers[cart.TokenHeader] = token
+
+	testutil.Expect(t, c.Do(http.MethodPost, "/store/checkout", body, "Origin", "https://other.example"), http.StatusForbidden)
+	testutil.Expect(t, c.Do(http.MethodPost, "/store/checkout", body, "Origin", site), http.StatusCreated)
+	if n := count(t, d, `SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'site' = $2`, checkout.TopicOrderConfirmation, site); n != 1 {
+		t.Errorf("confirmations with the site = %d, want 1", n)
+	}
+}
+
 func TestCheckoutPhoneOnly(t *testing.T) {
 	d := testutil.NewDeps(t)
 	e := server.New(d)

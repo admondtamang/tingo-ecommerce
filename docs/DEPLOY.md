@@ -76,7 +76,7 @@ See [`deploy/.env.example`](../deploy/.env.example). In short:
 | Variable | Notes |
 |---|---|
 | `APP_ENV=production` | Turns on the startup checks and JSON logs; refuses `seed` and `dev`. Set by the image. |
-| `STORE_URL`, `CORS_ORIGIN` | `https://` origin of the site. Used in email links and the Origin check. |
+| `STORE_URL`, `CORS_ORIGIN` | `https://` origin of the site. Used in email links and the Origin check. `CORS_ORIGIN` is only for pages on another hostname than the API they call; comma-separated. |
 | `DATABASE_URL` | `sslmode=require` (or `verify-full`) for a managed database. |
 | `SMTP_TLS` | `starttls` (587), `tls` (465), or `none` for a relay on a private network (no credentials allowed). |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Both or neither; only sent over TLS. |
@@ -97,7 +97,7 @@ You then own the backups, for example a nightly `docker compose exec postgres pg
 copied off the host.
 
 ## On Vercel
-Live at `https://tingo-ecommerce.vercel.app` (project `tingo-ecommerce`). Design and checks: [plan L](plans/L-vercel.md).
+Live at `https://tingo.yangla.store` (project `tingo-ecommerce`). Design and checks: [plan L](plans/L-vercel.md).
 Config is [`vercel.json`](../vercel.json): `web` and `api` are Services, the worker is a Daemon (all in beta).
 
 | Item | Value |
@@ -117,6 +117,29 @@ npx vercel deploy --prod
 Changed settings only apply after a new deploy. Logs: `npx vercel logs --since 10m`. Worker: `npx vercel daemons ls`.
 
 Quirk: for a few seconds after a deploy reports "ready", the old version can still answer. Wait before testing.
+
+### Domains
+| Hostname | Shows |
+|---|---|
+| `tingo.yangla.store` | TINGO (`STORE_URL`) |
+| `<vendor slug>.yangla.store` | That vendor's shop ([plan M](plans/M-vendor-sites.md)). Nothing to set up per vendor |
+| `yangla.store`, `www.yangla.store` | Redirect to Yangla Clothing's shop, `yangla-clothing.yangla.store` (set on the Vercel project's domains) |
+| `tingo-ecommerce.vercel.app`, `yanglashop.vercel.app` | The earlier addresses of TINGO and Yangla Clothing; still work |
+
+Registrar: Spaceship. DNS: Cloudflare. The CNAMEs must be **DNS only** (grey cloud), so visitors and certificate checks reach Vercel:
+
+| Type | Name | Value | For |
+|---|---|---|---|
+| CNAME | `*` | `969b8a676efd59c1.vercel-dns-017.com` | `tingo`, `www` and every vendor |
+| CNAME | `@` | `969b8a676efd59c1.vercel-dns-017.com` | The bare domain |
+| NS | `_acme-challenge` | `ns1.vercel-dns.com` | Lets Vercel issue and renew the `*` certificate; keep it |
+| NS | `_acme-challenge` | `ns2.vercel-dns.com` | Same |
+
+A record for one name (for example `shop`) hides the `*` record for that name. Check with `npx vercel domains verify tingo.yangla.store`.
+
+For a shop on a domain that is not under `yangla.store`: add it to `OTHER_HOSTS` in `web/lib/vendor-sites.ts`, deploy, then
+`npx vercel domains add <hostname> tingo-ecommerce`.
+Caddy (`deploy/`) serves one hostname only, so vendor sites are Vercel-only for now.
 
 **Demo data:** never run `tingo seed` against it. The seed has a public super-admin password and addresses on domains that are
 not ours. The live demo data came from a copy with no passwords and with every address changed to the owner's inbox.
