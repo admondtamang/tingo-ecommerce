@@ -126,8 +126,8 @@ Nothing can be saved wrongly from either.
 ## Steps
 | Step | Content | Release |
 |---|---|---|
-| V1 | Page bar always there, with its list of pages | 1 |
-| V2 | Audit log, categories, a vendor's members | 1 |
+| V1 ✓ | Page bar always there, with its list of pages | 1 |
+| V2 ✓ | Audit log, categories, a vendor's members | 1 |
 | V3 | `/store/products`, `/store/categories?vendor=`; endless scrolling on TINGO and both themes | 2 |
 | V4 | `/vendors`, account orders | 2 |
 

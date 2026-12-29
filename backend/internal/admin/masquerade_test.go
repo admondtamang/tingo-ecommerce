@@ -29,6 +29,7 @@ type actingMe struct {
 }
 
 type auditRow struct {
+	ID             int64     `json:"id"`
 	ActorEmail     string    `json:"actor_email"`
 	ActingVendorID uuid.UUID `json:"acting_vendor_id"`
 	Action         string    `json:"action"`

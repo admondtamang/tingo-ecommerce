@@ -13,6 +13,40 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countAudit = `-- name: CountAudit :one
+SELECT count(*) FROM admin_audit a
+WHERE ($1::uuid IS NULL OR a.acting_vendor_id = $1)
+  AND ($2::text IS NULL OR a.action = $2)
+  AND ($3::text IS NULL OR a.actor_email ILIKE '%' || $3 || '%')
+  AND ($4::bool IS NULL OR (a.action = 'request' AND (a.status >= 400) = $4))
+  AND ($5::timestamptz IS NULL OR a.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR a.created_at < $6)
+`
+
+type CountAuditParams struct {
+	VendorID    uuid.NullUUID `json:"vendor_id"`
+	Action      *string       `json:"action"`
+	Actor       *string       `json:"actor"`
+	Failed      pgtype.Bool   `json:"failed"`
+	CreatedFrom *time.Time    `json:"created_from"`
+	CreatedTo   *time.Time    `json:"created_to"`
+}
+
+// Same filters as ListAudit.
+func (q *Queries) CountAudit(ctx context.Context, arg CountAuditParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAudit,
+		arg.VendorID,
+		arg.Action,
+		arg.Actor,
+		arg.Failed,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertAudit = `-- name: InsertAudit :exec
 
 INSERT INTO admin_audit (actor_id, actor_email, acting_vendor_id, action, method, path, route, status)
@@ -50,25 +84,24 @@ SELECT a.id, a.actor_email, a.acting_vendor_id, COALESCE(v.name, '') AS vendor_n
        a.action, a.method, a.path, a.route, a.status, a.created_at
 FROM admin_audit a
 LEFT JOIN vendors v ON v.id = a.acting_vendor_id
-WHERE ($1::bigint IS NULL OR a.id < $1)
-  AND ($2::uuid IS NULL OR a.acting_vendor_id = $2)
-  AND ($3::text IS NULL OR a.action = $3)
-  AND ($4::text IS NULL OR a.actor_email ILIKE '%' || $4 || '%')
-  AND ($5::bool IS NULL OR (a.action = 'request' AND (a.status >= 400) = $5))
-  AND ($6::timestamptz IS NULL OR a.created_at >= $6)
-  AND ($7::timestamptz IS NULL OR a.created_at < $7)
+WHERE ($1::uuid IS NULL OR a.acting_vendor_id = $1)
+  AND ($2::text IS NULL OR a.action = $2)
+  AND ($3::text IS NULL OR a.actor_email ILIKE '%' || $3 || '%')
+  AND ($4::bool IS NULL OR (a.action = 'request' AND (a.status >= 400) = $4))
+  AND ($5::timestamptz IS NULL OR a.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR a.created_at < $6)
 ORDER BY a.id DESC
-LIMIT $8
+LIMIT $8 OFFSET $7
 `
 
 type ListAuditParams struct {
-	BeforeID    *int64        `json:"before_id"`
 	VendorID    uuid.NullUUID `json:"vendor_id"`
 	Action      *string       `json:"action"`
 	Actor       *string       `json:"actor"`
 	Failed      pgtype.Bool   `json:"failed"`
 	CreatedFrom *time.Time    `json:"created_from"`
 	CreatedTo   *time.Time    `json:"created_to"`
+	Off         int32         `json:"off"`
 	Lim         int32         `json:"lim"`
 }
 
@@ -85,16 +118,16 @@ type ListAuditRow struct {
 	CreatedAt      time.Time     `json:"created_at"`
 }
 
-// Newest first, one page of a keyset feed: pass the last id seen as before_id.
+// Newest first, one page. A new entry moves the others down, so paging can show a row twice but never skips one.
 func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]ListAuditRow, error) {
 	rows, err := q.db.Query(ctx, listAudit,
-		arg.BeforeID,
 		arg.VendorID,
 		arg.Action,
 		arg.Actor,
 		arg.Failed,
 		arg.CreatedFrom,
 		arg.CreatedTo,
+		arg.Off,
 		arg.Lim,
 	)
 	if err != nil {

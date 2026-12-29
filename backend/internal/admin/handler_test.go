@@ -127,14 +127,13 @@ func placeOrder(t *testing.T, e *echo.Echo, variant uuid.UUID, qty int) string {
 	return decode[struct{ Number string }](t, r).Number
 }
 
-// page is the envelope of every list endpoint (the audit feed uses NextCursor).
+// page is the envelope of every list endpoint.
 type page[T any] struct {
-	Items      []T     `json:"items"`
-	Total      int     `json:"total"`
-	Page       int     `json:"page"`
-	PerPage    int     `json:"per_page"`
-	Sort       string  `json:"sort"`
-	NextCursor *string `json:"next_cursor"`
+	Items   []T    `json:"items"`
+	Total   int    `json:"total"`
+	Page    int    `json:"page"`
+	PerPage int    `json:"per_page"`
+	Sort    string `json:"sort"`
 }
 
 type orderList struct {

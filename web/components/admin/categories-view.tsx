@@ -16,7 +16,7 @@ import { adminApi, errorMessage } from "@/lib/api";
 import { focusInvalid } from "@/lib/form";
 import type { AdminCategory, AdminCategoryInput } from "@/lib/types";
 import { AdminHeader } from "./admin-shell";
-import { AdminPage, useSave } from "./common";
+import { AdminPage, usePagedRows, useSave } from "./common";
 import { adminKeys } from "./query-keys";
 
 /** What is in the panel. Without a `row` it adds a category. */
@@ -122,6 +122,7 @@ export function CategoriesView() {
   const rows = query.data ?? [];
   const tops = rows.filter((c) => !c.parent_id);
   const ordered = tops.flatMap((t) => [t, ...rows.filter((c) => c.parent_id === t.id)]);
+  const { items, bar } = usePagedRows(query.data && ordered);
   const set = <K extends keyof AdminCategoryInput>(k: K) => (v: AdminCategoryInput[K]) => setDraft((d) => ({ ...d, c: { ...d.c, [k]: v }, dirty: true }));
   const { row, c } = draft;
 
@@ -132,10 +133,10 @@ export function CategoriesView() {
       </AdminHeader>
       <AdminPage>
         {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
-        <Card compact>
+        <Card compact className="flex flex-col gap-3">
           <DataTable
             columns={columns}
-            data={query.data && ordered}
+            data={items}
             loading={query.isFetching}
             empty="No categories yet."
             error={query.isError ? errorMessage(query.error) : undefined}
@@ -143,6 +144,7 @@ export function CategoriesView() {
             getRowId={(x) => x.id}
             caption="Categories"
           />
+          {bar}
         </Card>
       </AdminPage>
 

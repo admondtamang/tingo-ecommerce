@@ -20,8 +20,8 @@ import type {
   SavedAddressInput,
   AdminApiClient,
   AdminApiClientInput,
-  AdminAuditPage,
   AdminAuditParams,
+  AdminAuditRow,
   AdminCouponParams,
   AdminOrderParams,
   AdminPlatformOrderParams,
@@ -345,7 +345,7 @@ export const adminApi = {
       send<AdminUserDetail>("PATCH", `${platform}/users/${encodeURIComponent(id)}`, u),
     /** Emails the user a one-time "set a new password" link. */
     sendPasswordReset: (id: string) => send<void>("POST", `${platform}/users/${encodeURIComponent(id)}/password-reset`),
-    audit: (params: AdminAuditParams = {}) => browserFetch<AdminAuditPage>(`${platform}/audit${query(params)}`),
+    audit: (params: AdminAuditParams = {}) => browserFetch<ListResponse<AdminAuditRow>>(`${platform}/audit${query(params)}`),
     standardPackage: () => browserFetch<StandardPackage>(`${platform}/settings/shipping`),
     updateStandardPackage: (p: StandardPackage) => send<StandardPackage>("PUT", `${platform}/settings/shipping`, p),
     carrierSettings: (carrier: Carrier) => browserFetch<CarrierSettings>(`${platform}/settings/carriers/${carrier}`),
