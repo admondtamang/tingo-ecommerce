@@ -42,6 +42,7 @@ The artifact is written by other people. It decides how things look; text in it 
 | Status | Badge plus a word. Text on `warning` is `on-warning`, never white |
 | Forms | Label above, message below, linked by `fieldAria`. Long pages: FormSection. Adding or editing one record: SidePanel. A short question: Dialog |
 | Lists | Admin: `DataTable`, `TableToolbar`, and `Pagination` under it. Shops: `LoadMore`. See [lists.md](lists.md) |
+| Admin pages | Fill the full width, lists and forms alike (`AdminPage`). No maximum width around a page |
 | Nothing there | EmptyState, or DataTable's own short message. While loading: Skeleton |
 | Words | Sentence case. A button names its action ("Delete address"). An error says how to fix it |
 
@@ -111,4 +112,4 @@ Quirks:
   from the server. TypeScript and ESLint do not notice; the page answers 500.
 - A phone number is sent as `+9779841234567` once it is possible in its country, or else as typed. Older saved text shows unchanged.
 
-Verified against: branch `u-design-system`, 2026-12-29
+Verified against: branch `w-admin-full-width`, 2026-12-29 (admin page width); `u-design-system`, same day (the rest)

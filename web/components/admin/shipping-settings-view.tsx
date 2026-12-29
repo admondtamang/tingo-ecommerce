@@ -26,7 +26,7 @@ export function ShippingSettingsView() {
   return (
     <>
       <AdminHeader title="Shipping" />
-      <AdminPage narrow>
+      <AdminPage>
         <FormSections>
           {ups.error && <InlineAlert tone="error" live>{errorMessage(ups.error)}</InlineAlert>}
           {ups.data ? <UPSForm settings={ups.data} /> : !ups.error && <Skeleton className="h-96" />}

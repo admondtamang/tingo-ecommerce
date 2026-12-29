@@ -161,7 +161,7 @@ export function UserDetailView({ params }: { params: Promise<{ id: string }> }) 
   return (
     <>
       <AdminHeader title={user ? user.name || user.email : "Member"} crumbs={crumbs} />
-      <AdminPage narrow>
+      <AdminPage>
         {query.isError && <InlineAlert tone="error" live title="Couldn't load this member">{errorMessage(query.error)}</InlineAlert>}
         {query.isPending && <Skeleton className="h-80" />}
         {user && <UserDetail key={user.id} user={user} />}

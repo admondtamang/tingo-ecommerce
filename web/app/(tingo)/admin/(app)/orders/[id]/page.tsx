@@ -7,7 +7,7 @@ export const metadata = { title: "Order" };
 
 export default function AdminOrderPage(props: PageProps<"/admin/orders/[id]">) {
   return (
-    <Suspense fallback={<AdminPage narrow><Skeleton className="h-80" /></AdminPage>}>
+    <Suspense fallback={<AdminPage><Skeleton className="h-80" /></AdminPage>}>
       <OrderDetailView params={props.params} />
     </Suspense>
   );
