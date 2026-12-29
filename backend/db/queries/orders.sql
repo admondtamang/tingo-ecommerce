@@ -14,8 +14,8 @@ WHERE id = $1 AND active
 
 -- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 RETURNING *;
 
 -- name: InsertVendorOrder :one
@@ -120,7 +120,7 @@ FOR UPDATE;
 
 -- name: GetAdminVendorOrder :one
 SELECT vo.*, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
-       o.shipping_method, o.currency, v.name AS vendor_name
+       o.shipping_method, o.delivery_area, o.currency, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id

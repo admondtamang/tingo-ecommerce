@@ -36,7 +36,7 @@ SELECT ci.id AS item_id, ci.quantity, ci.created_at,
        p.cod_eligible, p.weight_g, p.length_mm, p.width_mm, p.height_mm, p.free_shipping,
        v.id AS vendor_id, v.name AS vendor_name, v.cod_enabled AS vendor_cod_enabled, v.active AS vendor_active,
        v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id,
-       v.currency, p.currency AS price_currency
+       v.currency, p.currency AS price_currency, v.outside_valley_fee_cents
 FROM cart_items ci
 JOIN product_variants pv ON pv.id = ci.variant_id
 JOIN products p ON p.id = pv.product_id
@@ -85,12 +85,15 @@ DELETE FROM carts WHERE user_id IS NULL AND updated_at < @idle_before;
 UPDATE carts t SET
     coupon_id = COALESCE(t.coupon_id, g.coupon_id),
     shipping_method = COALESCE(t.shipping_method, g.shipping_method),
+    delivery_area = COALESCE(t.delivery_area, g.delivery_area),
     customer  = CASE WHEN t.customer = '{}'::jsonb THEN g.customer ELSE g.customer || t.customer END
 FROM carts g
 WHERE t.id = @target_cart_id AND g.id = @source_cart_id;
 
 -- name: SetCartShippingMethod :exec
-UPDATE carts SET shipping_method = $2, updated_at = now() WHERE id = $1;
+-- A NULL area keeps the stored one.
+UPDATE carts SET shipping_method = $2, delivery_area = COALESCE(sqlc.narg(delivery_area), delivery_area), updated_at = now()
+WHERE id = $1;
 
 -- name: SetCartShippingRates :exec
 -- A cache, not cart state: does not bump the version.

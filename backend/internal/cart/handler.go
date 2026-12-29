@@ -92,7 +92,8 @@ type customerRequest struct {
 }
 
 type shippingRequest struct {
-	Method string `json:"method"`
+	Method string  `json:"method"`
+	Area   *string `json:"area"` // nil keeps the stored one
 }
 
 // ── Handlers ───────────────────────────────────────────────────────
@@ -309,7 +310,7 @@ func (h *handler) updateCustomer(c echo.Context) error {
 	})
 }
 
-// PUT /store/cart/shipping {method}
+// PUT /store/cart/shipping {method, area?}
 func (h *handler) setShipping(c echo.Context) error {
 	var req shippingRequest
 	if err := httpx.Bind(c, &req); err != nil {
@@ -317,6 +318,9 @@ func (h *handler) setShipping(c echo.Context) error {
 	}
 	if req.Method != MethodCOD && req.Method != MethodUPS {
 		return httpx.Validation(map[string]string{"method": "Choose a delivery option."})
+	}
+	if req.Area != nil && *req.Area != AreaInsideValley && *req.Area != AreaOutsideValley {
+		return httpx.Validation(map[string]string{"area": ChooseArea})
 	}
 	return h.mutate(c, false, func(ctx context.Context, tc *txCart) error {
 		view, _, err := Load(ctx, tc.q, tc.cart, tc.now, tc.rates)
@@ -326,10 +330,10 @@ func (h *handler) setShipping(c echo.Context) error {
 		for _, o := range view.Shipping.Options {
 			// Without a fresh UPS quote in hand, accept: the reload after commit decides.
 			if o.Method == req.Method && !o.Available && !(o.Reason == ReasonUPSError && view.NeedsRates()) {
-				return tc.conflict(ctx, ErrShippingUnavailable, fmt.Sprintf("%s is not available for this cart.", MethodName(req.Method)))
+				return tc.conflict(ctx, ErrShippingUnavailable, fmt.Sprintf("%s is not available for this cart.", MethodName(req.Method, nil)))
 			}
 		}
-		if err := tc.q.SetCartShippingMethod(ctx, db.SetCartShippingMethodParams{ID: tc.cart.ID, ShippingMethod: &req.Method}); err != nil {
+		if err := tc.q.SetCartShippingMethod(ctx, db.SetCartShippingMethodParams{ID: tc.cart.ID, ShippingMethod: &req.Method, DeliveryArea: req.Area}); err != nil {
 			return fmt.Errorf("set shipping method: %w", err)
 		}
 		return nil

@@ -60,6 +60,7 @@ type Cart struct {
 	UpdatedAt      time.Time       `json:"updated_at"`
 	ShippingMethod *string         `json:"shipping_method"`
 	ShippingRates  []byte          `json:"shipping_rates"`
+	DeliveryArea   *string         `json:"delivery_area"`
 }
 
 type CartItem struct {
@@ -112,6 +113,7 @@ type Order struct {
 	BillingAddress  json.RawMessage `json:"billing_address"`
 	ShippingMethod  string          `json:"shipping_method"`
 	Currency        string          `json:"currency"`
+	DeliveryArea    *string         `json:"delivery_area"`
 }
 
 type OrderItem struct {
@@ -245,26 +247,27 @@ type User struct {
 }
 
 type Vendor struct {
-	ID                uuid.UUID     `json:"id"`
-	OrgID             uuid.UUID     `json:"org_id"`
-	Name              string        `json:"name"`
-	Slug              string        `json:"slug"`
-	Location          string        `json:"location"`
-	NotificationEmail *string       `json:"notification_email"`
-	CodEnabled        bool          `json:"cod_enabled"`
-	CommissionBps     int32         `json:"commission_bps"`
-	DispatchSla       string        `json:"dispatch_sla"`
-	Active            bool          `json:"active"`
-	CreatedAt         time.Time     `json:"created_at"`
-	Description       string        `json:"description"`
-	LogoUrl           string        `json:"logo_url"`
-	BannerUrl         string        `json:"banner_url"`
-	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
-	CodFeeCents       int64         `json:"cod_fee_cents"`
-	UpsEnabled        bool          `json:"ups_enabled"`
-	Theme             string        `json:"theme"`
-	Photos            []string      `json:"photos"`
-	Currency          string        `json:"currency"`
+	ID                    uuid.UUID     `json:"id"`
+	OrgID                 uuid.UUID     `json:"org_id"`
+	Name                  string        `json:"name"`
+	Slug                  string        `json:"slug"`
+	Location              string        `json:"location"`
+	NotificationEmail     *string       `json:"notification_email"`
+	CodEnabled            bool          `json:"cod_enabled"`
+	CommissionBps         int32         `json:"commission_bps"`
+	DispatchSla           string        `json:"dispatch_sla"`
+	Active                bool          `json:"active"`
+	CreatedAt             time.Time     `json:"created_at"`
+	Description           string        `json:"description"`
+	LogoUrl               string        `json:"logo_url"`
+	BannerUrl             string        `json:"banner_url"`
+	ShipFromAddressID     uuid.NullUUID `json:"ship_from_address_id"`
+	CodFeeCents           int64         `json:"cod_fee_cents"`
+	UpsEnabled            bool          `json:"ups_enabled"`
+	Theme                 string        `json:"theme"`
+	Photos                []string      `json:"photos"`
+	Currency              string        `json:"currency"`
+	OutsideValleyFeeCents *int64        `json:"outside_valley_fee_cents"`
 }
 
 type VendorOrder struct {

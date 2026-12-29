@@ -30,10 +30,11 @@ var (
 )
 
 // validateCustomer returns per-field messages for the cart's customer
-// details, or nil when they are complete. Keys match the checkout form:
-// contact, email, phone, name, address.<field>, billing.name,
-// billing.<field>, note.
-func validateCustomer(c cart.Customer) map[string]string {
+// details and delivery area, or nil when they are complete. Keys match the
+// checkout form: contact, email, phone, name, address.<field>, billing.name,
+// billing.<field>, delivery_area, note.
+func validateCustomer(view cart.Cart) map[string]string {
+	c := view.Customer
 	f := map[string]string{}
 	if c.Email == "" && c.Phone == "" {
 		f["contact"] = "Enter an email address or a phone number."
@@ -53,6 +54,9 @@ func validateCustomer(c cart.Customer) map[string]string {
 	if b := c.Billing; b != nil {
 		nameProblem(f, "billing.name", b.Name, "Enter the billing name.")
 		maps.Copy(f, b.Address.Validate("billing."))
+	}
+	if view.NeedsArea() {
+		f["delivery_area"] = cart.ChooseArea
 	}
 	if utf8.RuneCountInString(c.Note) > maxNote {
 		f["note"] = "Keep the note under 500 characters."

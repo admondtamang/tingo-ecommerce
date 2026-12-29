@@ -191,8 +191,8 @@ WHERE id = ANY(@ids::uuid[]) AND notification_email IS NOT NULL AND btrim(notifi
 ORDER BY id;
 
 -- name: UpdateVendorShipping :one
-UPDATE vendors SET cod_fee_cents = @cod_fee_cents, ups_enabled = @ups_enabled,
-                   ship_from_address_id = sqlc.narg(ship_from_address_id)
+UPDATE vendors SET cod_fee_cents = @cod_fee_cents, outside_valley_fee_cents = sqlc.narg(outside_valley_fee_cents),
+                   ups_enabled = @ups_enabled, ship_from_address_id = sqlc.narg(ship_from_address_id)
 WHERE id = @id
 RETURNING *;
 
@@ -213,8 +213,8 @@ SELECT * FROM vendors WHERE id = $1 FOR UPDATE;
 SELECT currency FROM vendors WHERE id = $1 FOR SHARE;
 
 -- name: SwitchVendorCurrency :one
--- The delivery fee was typed in the old currency, and UPS quotes are in USD.
-UPDATE vendors SET currency = $2, cod_fee_cents = 0, ups_enabled = false
+-- The delivery fees were typed in the old currency, and UPS quotes are in USD.
+UPDATE vendors SET currency = $2, cod_fee_cents = 0, outside_valley_fee_cents = NULL, ups_enabled = false
 WHERE id = $1
 RETURNING *;
 

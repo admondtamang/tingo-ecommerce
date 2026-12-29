@@ -89,7 +89,7 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		return Order{}, errCartEmpty()
 	}
 	cust := view.Customer
-	if fields := validateCustomer(cust); fields != nil {
+	if fields := validateCustomer(view); fields != nil {
 		return Order{}, httpx.Validation(fields)
 	}
 
@@ -170,6 +170,7 @@ func (s *Service) Place(ctx context.Context, owner cart.Owner, req Request) (Ord
 		BillingAddress:  billing,
 		Note:            cust.Note,
 		ShippingMethod:  view.Shipping.Method,
+		DeliveryArea:    view.Shipping.Area,
 		CouponCode:      couponCode,
 		SubtotalCents:   view.Totals.Subtotal,
 		DiscountCents:   view.Totals.Discount,

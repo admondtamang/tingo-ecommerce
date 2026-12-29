@@ -51,7 +51,29 @@ Only what is wrong is refused here (lengths, unknown country), not what is missi
 ## Shipping (plan I)
 
 The cart carries the delivery choice. Inputs: product weight/size/free shipping, vendor `cod_fee_cents`,
-`ups_enabled`, ship-from address, the standard package (`shipping_settings`), `carts.shipping_method`, and a UPS quote.
+`outside_valley_fee_cents`, `ups_enabled`, ship-from address, the standard package (`shipping_settings`),
+`carts.shipping_method`, `carts.delivery_area`, and a UPS quote.
+
+### Inside and outside Kathmandu Valley ([plan P](../plans/P-delivery-areas.md))
+When a vendor in the cart has an outside fee, `options` lists `cod` twice, once per `area`, each with its own total:
+
+```json
+"shipping": {
+  "method": "cod", "area": null,
+  "options": [
+    { "method": "cod", "area": "inside_valley",  "available": true, "total": 10000, "vendors": [{ "vendor_id": "…", "cents": 10000 }] },
+    { "method": "cod", "area": "outside_valley", "available": true, "total": 20000, "vendors": [{ "vendor_id": "…", "cents": 20000 }] }
+  ]
+}
+```
+- The shopper picks one area for the whole order. A vendor with a single fee charges it in both.
+- **Nothing is picked for them.** Until they pick, `area` is null, no delivery fee is in any total, and checkout answers 422 on
+  `delivery_area`. This also holds when another method falls back to COD: an area is never guessed.
+- Only rupee vendors can have an outside fee and only dollar vendors can use UPS, so with one currency per cart the two never meet.
+- An area left on the cart after the vendor went back to one fee is ignored: `area` is null and so is `orders.delivery_area`.
+- The area is not checked against the address. The vendor sees both on the order.
+
+### Options
 
 ```json
 "shipping": {
@@ -68,7 +90,7 @@ The cart carries the delivery choice. Inputs: product weight/size/free shipping,
 ```mermaid
 flowchart TD
     S[Cart] --> COD{Every product cod_eligible<br/>and vendor cod_enabled?}
-    COD -- yes --> C1[COD: sum of vendor fees, one per vendor]
+    COD -- yes --> C1[COD: sum of vendor fees, one per vendor<br/>twice, inside and outside, when a vendor has areas]
     COD -- no --> C2[COD unavailable: cod_unavailable]
     S --> K{UPS credentials set?}
     K -- no --> U0[UPS option omitted]
@@ -144,7 +166,7 @@ sequenceDiagram
         S->>DB: UPDATE variants SET stock = stock - qty WHERE stock >= qty
     end
     S->>DB: UPDATE coupons SET used_count+1 WHERE used_count < max_uses
-    S->>DB: INSERT orders (currency, shipping_method), vendor_orders (shipping_cents, shipping_detail), order_items
+    S->>DB: INSERT orders (currency, shipping_method, delivery_area), vendor_orders (shipping_cents, shipping_detail), order_items
     S->>DB: INSERT outbox (customer confirmation, vendor new-order)
     S->>DB: save the address to the book (signed in and save_address)
     S->>DB: DELETE cart, COMMIT
@@ -153,7 +175,7 @@ sequenceDiagram
 
 - If the chosen method fell back (UPS down), the shopper sees COD and its total; checkout places a COD order. The
   web sends the total shown on screen as `expected_total`, so any change they did not see answers `total_changed`.
-- Field keys of the 422: `contact`, `email`, `phone`, `name`, `address.<field>`, `billing.name`, `billing.<field>`, `note`.
+- Field keys of the 422: `contact`, `email`, `phone`, `name`, `address.<field>`, `billing.name`, `billing.<field>`, `delivery_area`, `note`.
 - A failed stock or coupon UPDATE rolls back and answers 409 with the fresh cart, so the UI shows what changed.
 - Concurrency is tested: 20 concurrent checkouts for the last unit → exactly one order.
 - `ListCartLines` reads price, status and currency in one statement, so a checkout racing a vendor's currency switch places the
@@ -176,4 +198,4 @@ sequenceDiagram
 | `validation_failed` | 422 | `fields` holds per-field messages |
 | `rate_limited` | 429 | `PATCH /store/cart/customer` and `PUT /store/cart/shipping`: 1 per second per IP, burst 30 (they can call UPS) |
 
-Verified against: `o-vendor-currency` @ O6
+Verified against: branch `p-delivery-areas`, 2026-12-29 (plan P: delivery areas)

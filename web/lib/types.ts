@@ -206,11 +206,16 @@ export interface CartCustomer {
 
 export type ShippingMethod = "cod" | "ups";
 
+/** Where a rupee order goes, when a vendor in it charges a different fee outside Kathmandu Valley (plan P). */
+export type DeliveryArea = "inside_valley" | "outside_valley";
+
 /** Why an option can't be chosen right now. */
 export type ShippingReason = "cod_unavailable" | "vendor_cod_only" | "no_ship_from" | "address_needed" | "ups_error";
 
 export interface ShippingOption {
   method: ShippingMethod;
+  /** Set when the price depends on the area: then "cod" is listed once per area. */
+  area?: DeliveryArea;
   available: boolean;
   reason?: ShippingReason;
   /** Sum of the vendors' shares. */
@@ -225,6 +230,8 @@ export interface ShippingOption {
 /** The cart's delivery choice. UPS is missing from options when the store has no UPS credentials. */
 export interface CartShipping {
   method: ShippingMethod;
+  /** The area picked. null while options have areas: not picked yet, so no fee is in the totals and checkout answers 422 `delivery_area`. */
+  area: DeliveryArea | null;
   options: ShippingOption[];
 }
 
@@ -268,6 +275,8 @@ export interface Order {
   /** Every order is paid in cash; shipping_method is how it travels. */
   payment_method: "cod";
   shipping_method: ShippingMethod;
+  /** null: the fee did not depend on the area. */
+  delivery_area: DeliveryArea | null;
   payment_status: "pending_collection" | "collected";
   coupon_code: string | null;
   totals: CartTotals;
@@ -336,6 +345,8 @@ export interface AdminVendorDetail {
   role: AdminRole;
   /** Shipping settings (plan I3). */
   cod_fee_cents: Cents;
+  /** null: one fee everywhere. Set: cod_fee_cents is the fee inside Kathmandu Valley, this one outside. */
+  outside_valley_fee_cents: Cents | null;
   ups_enabled: boolean;
   ship_from: FullAddress | null;
 }
@@ -343,6 +354,8 @@ export interface AdminVendorDetail {
 /** PUT /admin/vendors/:vendor/shipping. UPS needs a ship-from address. */
 export interface AdminVendorShippingInput {
   cod_fee_cents: Cents;
+  /** Rupee vendors only; null for one fee everywhere. */
+  outside_valley_fee_cents: Cents | null;
   ups_enabled: boolean;
   ship_from: FullAddress | null;
   /** The currency the fee was typed in; after a switch elsewhere the server answers 409 `currency_changed`. */
@@ -565,6 +578,7 @@ export interface AdminOrderDetail {
   note: string;
   coupon_code: string | null;
   shipping_method: ShippingMethod;
+  delivery_area: DeliveryArea | null;
   subtotal_cents: Cents;
   discount_cents: Cents;
   /** This vendor's share of shipping. Commission is on products only. */

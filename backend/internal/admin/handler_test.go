@@ -119,6 +119,8 @@ func placeOrder(t *testing.T, e *echo.Echo, variant uuid.UUID, qty int) string {
 			"postal_code": "97201", "country_code": "US"},
 	}, "Cart-Token", token)
 	expect(t, r, http.StatusOK)
+	r = shop.do(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "cod", "area": "inside_valley"}, "Cart-Token", token)
+	expect(t, r, http.StatusOK) // the area only counts for vendors that charge by area (Yangla)
 	total := decode[struct{ Totals struct{ Total int64 } }](t, r).Totals.Total
 	r = shop.do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": total}, "Cart-Token", token)
 	expect(t, r, http.StatusCreated)

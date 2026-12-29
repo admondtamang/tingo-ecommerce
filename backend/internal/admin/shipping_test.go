@@ -68,10 +68,11 @@ func TestProductShippingFields(t *testing.T) {
 }
 
 type vendorShipping struct {
-	CodFeeCents       int64      `json:"cod_fee_cents"`
-	UpsEnabled        bool       `json:"ups_enabled"`
-	ShipFromAddressID *uuid.UUID `json:"ship_from_address_id"`
-	ShipFrom          *struct {
+	CodFeeCents           int64      `json:"cod_fee_cents"`
+	OutsideValleyFeeCents *int64     `json:"outside_valley_fee_cents"`
+	UpsEnabled            bool       `json:"ups_enabled"`
+	ShipFromAddressID     *uuid.UUID `json:"ship_from_address_id"`
+	ShipFrom              *struct {
 		Line1     string `json:"line1"`
 		StateCode string `json:"state_code"`
 	} `json:"ship_from"`
@@ -112,6 +113,55 @@ func TestVendorShippingSettings(t *testing.T) {
 	_ = d.Pool.QueryRow(context.Background(), "SELECT count(*) FROM addresses WHERE id = $1", first).Scan(&n)
 	if n != 0 {
 		t.Error("removed ship-from row is deleted")
+	}
+}
+
+// A rupee vendor can charge another fee outside Kathmandu Valley.
+func TestVendorOutsideValleyFee(t *testing.T) {
+	d, e := setup(t, false)
+	base := vendorPath(vendorID(t, d, "yangla-clothing"))
+	owner := signIn(t, e, "owner@yangla.store")
+	save := func(body map[string]any) *int64 {
+		t.Helper()
+		r := owner.Do(http.MethodPut, base+"/shipping", body)
+		testutil.Expect(t, r, http.StatusOK)
+		if v := testutil.Decode[vendorShipping](t, r); v.CodFeeCents != 15000 {
+			t.Fatalf("inside fee: %s", r.Body)
+		}
+		return testutil.Decode[vendorShipping](t, owner.Do(http.MethodGet, base, nil)).OutsideValleyFeeCents
+	}
+	for _, fee := range []int64{0, 25000, 100_000} { // 0: free outside, not "one fee"
+		if got := save(map[string]any{"cod_fee_cents": 15000, "outside_valley_fee_cents": fee}); got == nil || *got != fee {
+			t.Fatalf("saved %v, want %d", got, fee)
+		}
+	}
+	for _, fee := range []int64{-1, 100_001} {
+		r := owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 15000, "outside_valley_fee_cents": fee})
+		if f := testutil.Fields(t, r); r.Code != http.StatusUnprocessableEntity || f["outside_valley_fee_cents"] != "Enter a fee between 0 and Rs 1,000." {
+			t.Fatalf("fee %d: %d %s", fee, r.Code, r.Body)
+		}
+	}
+	if got := save(map[string]any{"cod_fee_cents": 15000, "outside_valley_fee_cents": nil}); got != nil {
+		t.Fatalf("cleared: %d", *got)
+	}
+	save(map[string]any{"cod_fee_cents": 15000, "outside_valley_fee_cents": 25000})
+	if got := save(map[string]any{"cod_fee_cents": 15000}); got != nil {
+		t.Fatalf("left out: %d", *got)
+	}
+
+	// Switching to dollars drops it, and a dollar vendor can't set one.
+	save(map[string]any{"cod_fee_cents": 15000, "outside_valley_fee_cents": 25000})
+	r := owner.Do(http.MethodPut, base+"/currency", map[string]string{"currency": "USD"})
+	testutil.Expect(t, r, http.StatusOK)
+	if v := testutil.Decode[vendorShipping](t, r); v.CodFeeCents != 0 || v.OutsideValleyFeeCents != nil {
+		t.Fatalf("switched: %s", r.Body)
+	}
+	r = owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 300, "outside_valley_fee_cents": 500})
+	if f := testutil.Fields(t, r); r.Code != http.StatusUnprocessableEntity || f["outside_valley_fee_cents"] == "" {
+		t.Fatalf("dollar vendor: %d %s", r.Code, r.Body)
+	}
+	if v := testutil.Decode[vendorShipping](t, owner.Do(http.MethodGet, base, nil)); v.CodFeeCents != 0 {
+		t.Fatalf("a refused save changes nothing: %+v", v)
 	}
 }
 

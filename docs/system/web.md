@@ -70,10 +70,11 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 ## Key components
 | Component | Role |
 |---|---|
-| `checkout-view.tsx` | Contact, shipping address (`AddressFields`, save to my addresses), billing (same by default), Delivery (cart's options, per-vendor prices, warnings), payment note. Every change is saved to the cart (600 ms debounce) so prices follow the address and reloads keep everything; places the order with `expected_total` and `expected_currency`; maps server field errors (`address.*`, `billing.*`) |
-| `cart-view.tsx`, `order-summary.tsx` | Cart lines and totals from the server cart |
-| `order-view.tsx` | Order page: full address lines, shipping method, vendor packages with their shipping, billing |
-| `admin/store-page-view.tsx` | Store page + Currency (owners only) + Shipping (COD fee in the vendor's currency; Ships with UPS and ship-from address, USD vendors only) |
+| `checkout-view.tsx` | Contact, shipping address (`AddressFields`, save to my addresses), billing (same by default), Delivery (cart's options, per-vendor prices, warnings; inside or outside Kathmandu Valley when a vendor charges them differently, never preselected), payment note. A blank address starts in Nepal in a rupee cart, else in the US. Every change is saved to the cart (600 ms debounce) so prices follow the address and reloads keep everything; places the order with `expected_total` and `expected_currency`; maps server field errors (`address.*`, `billing.*`, `delivery_area`) |
+| `cart-provider.tsx` | Holds the last cart the server sent. Cart calls run one at a time, in order, so an older answer never replaces a newer cart |
+| `cart-view.tsx`, `order-summary.tsx` | Cart lines and totals from the server cart. While an area still has to be picked, the shipping line says "Depends on your area" and the total "Total before delivery" |
+| `order-view.tsx` | Order page: full address lines, shipping method with the delivery area, vendor packages with their shipping, billing |
+| `admin/store-page-view.tsx` | Store page + Currency (owners only) + Shipping (delivery fee in the vendor's currency; rupee vendors can set a different fee outside Kathmandu Valley; Ships with UPS and ship-from address, USD vendors only) |
 | `admin/shipping-settings-view.tsx` | `/admin/platform/shipping`: standard package (oz, cm) |
 | `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
 | `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
@@ -85,4 +86,4 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: branch `o-vendor-currency`, 2026-12-29 (lint, type check, build; plan O's screens in a browser, desktop and 390 px)
+Verified against: branch `p-delivery-areas`, 2026-12-29 (lint, type check, build; plan P's screens in a browser, desktop and 375 px)

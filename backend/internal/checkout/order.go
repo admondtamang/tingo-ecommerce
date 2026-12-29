@@ -68,6 +68,7 @@ type Order struct {
 	ShippingAddress address.Address `json:"shipping_address"`
 	BillingAddress  cart.Billing    `json:"billing_address"`
 	ShippingMethod  string          `json:"shipping_method"`
+	DeliveryArea    *string         `json:"delivery_area"` // nil: the fee did not depend on it
 	Note            string          `json:"note"`
 	PaymentMethod   string          `json:"payment_method"`
 	PaymentStatus   string          `json:"payment_status"`
@@ -109,6 +110,7 @@ func BuildOrder(ctx context.Context, q *db.Queries, o db.Order) (Order, error) {
 		ShippingAddress: addr,
 		BillingAddress:  billing,
 		ShippingMethod:  o.ShippingMethod,
+		DeliveryArea:    o.DeliveryArea,
 		Note:            o.Note,
 		PaymentMethod:   o.PaymentMethod,
 		CouponCode:      o.CouponCode,

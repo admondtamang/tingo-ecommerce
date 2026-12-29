@@ -109,3 +109,49 @@ func TestCartUPSShipping(t *testing.T) {
 		t.Fatalf("fallback order: %s %d", method, shippingCents)
 	}
 }
+
+// TestCartDeliveryArea: a cart from a vendor with two fees lists both, charges
+// nothing until the shopper picks, and keeps the area when it is left out.
+func TestCartDeliveryArea(t *testing.T) {
+	d := testutil.NewDeps(t)
+	c := &client{t: t, e: server.New(d)}
+	put := func(body map[string]string) cart.Cart { return c.cart(http.MethodPut, "/store/cart/shipping", body) }
+	got := c.cart(http.MethodPost, "/store/cart/items", addReq{c.variant("white-tee", "M"), 1}) // Yangla: Rs 100 inside, Rs 200 outside
+	if len(got.Shipping.Options) != 2 || got.Shipping.Area != nil || got.Totals.Shipping != 0 || !got.NeedsArea() {
+		t.Fatalf("before picking: %+v totals %+v", got.Shipping, got.Totals)
+	}
+
+	if got = put(map[string]string{"method": "cod"}); got.Shipping.Area != nil || got.Totals.Shipping != 0 {
+		t.Fatalf("method only: %+v", got.Shipping)
+	}
+	got = put(map[string]string{"method": "cod", "area": "outside_valley"})
+	if got.Shipping.Area == nil || *got.Shipping.Area != cart.AreaOutsideValley || got.Totals.Shipping != 20000 || got.Vendors[0].Shipping != 20000 {
+		t.Fatalf("outside: %+v totals %+v", got.Shipping, got.Totals)
+	}
+	for _, area := range []string{"mars", ""} {
+		e := c.fail(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "cod", "area": area}, http.StatusUnprocessableEntity, "validation_failed")
+		if e.Fields["area"] != "Choose inside or outside Kathmandu Valley." {
+			t.Fatalf("area %q: %+v", area, e)
+		}
+	}
+	if got = put(map[string]string{"method": "cod"}); got.Shipping.Area == nil || *got.Shipping.Area != cart.AreaOutsideValley {
+		t.Fatalf("a left out area keeps the stored one: %+v", got.Shipping)
+	}
+	if got = put(map[string]string{"method": "cod", "area": "inside_valley"}); got.Totals.Shipping != 10000 {
+		t.Fatalf("inside: %+v", got.Totals)
+	}
+
+	// The vendor goes back to one fee: the stored area no longer counts.
+	if _, err := d.Pool.Exec(t.Context(), "UPDATE vendors SET cod_fee_cents = 7000, outside_valley_fee_cents = NULL WHERE slug = 'yangla-clothing'"); err != nil {
+		t.Fatal(err)
+	}
+	if got = c.cart(http.MethodGet, "/store/cart", nil); len(got.Shipping.Options) != 1 || got.Shipping.Area != nil || got.Totals.Shipping != 7000 {
+		t.Fatalf("one fee again: %+v totals %+v", got.Shipping, got.Totals)
+	}
+
+	// COD not possible for the item: refused for either area.
+	if _, err := d.Pool.Exec(t.Context(), "UPDATE vendors SET outside_valley_fee_cents = 9000, cod_enabled = false WHERE slug = 'yangla-clothing'"); err != nil {
+		t.Fatal(err)
+	}
+	c.fail(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "cod", "area": "outside_valley"}, http.StatusConflict, cart.ErrShippingUnavailable)
+}

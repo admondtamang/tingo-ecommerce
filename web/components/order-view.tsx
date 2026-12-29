@@ -67,7 +67,7 @@ export function OrderView({ params }: { params: Promise<{ number: string }> }) {
             {addressLines(addr).map((l) => (
               <p key={l}>{l}</p>
             ))}
-            <p className="mt-2 text-body-sm text-on-surface-variant">By {shippingMethodLabel(order.shipping_method)}</p>
+            <p className="mt-2 text-body-sm text-on-surface-variant">By {shippingMethodLabel(order.shipping_method, order.delivery_area)}</p>
           </div>
           <div>
             <h2 className={cls.label}>Billing</h2>

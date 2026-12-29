@@ -56,6 +56,7 @@ import type {
   Category,
   CheckoutRequest,
   Currency,
+  DeliveryArea,
   DevLoginUser,
   MemberRole,
   Order,
@@ -172,7 +173,7 @@ export const cartApi = {
   applyCoupon: (code: string) => send<Cart>("POST", "/store/cart/coupon", { code }),
   removeCoupon: () => send<Cart>("DELETE", "/store/cart/coupon"),
   updateCustomer: (customer: CartCustomer) => send<Cart>("PATCH", "/store/cart/customer", customer),
-  setShipping: (method: ShippingMethod) => send<Cart>("PUT", "/store/cart/shipping", { method }),
+  setShipping: (method: ShippingMethod, area?: DeliveryArea) => send<Cart>("PUT", "/store/cart/shipping", { method, area }),
 };
 
 function orderKeys(): Record<string, string> {
