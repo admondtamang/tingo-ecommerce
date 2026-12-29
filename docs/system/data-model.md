@@ -43,15 +43,15 @@ erDiagram
 | `users` | Customers and admins | `is_super_admin`; argon2id `password_hash`; `failed_logins`/`locked_until` for lockout |
 | `organizations` | A business; owns vendors | Created by super admins only |
 | `org_memberships` | User ↔ org with `role` | `owner` or `staff`; the last owner can't be removed |
-| `vendors` | A shop (storefront page `/vendors/:slug`) | `commission_bps` 0–10000, `dispatch_sla`, `cod_enabled`, `active`, `notification_email`, `location` (free text), description/logo/banner, `ship_from_address_id`, `cod_fee_cents` (0–100000, per order), `ups_enabled`; `theme`, `photos` (look of its own site); `currency` USD/NPR: what it sells in. CHECK: UPS only with USD |
+| `vendors` | A shop (storefront page `/vendors/:slug`) | `commission_bps` 0–10000, `dispatch_sla`, `cod_enabled`, `active`, `notification_email`, `location` (free text), description/logo/banner, `ship_from_address_id`, `cod_fee_cents` (0–100000, per order), `outside_valley_fee_cents` (same range; NULL = one fee everywhere, set = `cod_fee_cents` is the fee inside Kathmandu Valley), `ups_enabled`; `theme`, `photos` (look of its own site); `currency` USD/NPR: what it sells in. CHECKs: UPS only with USD, an outside fee only with NPR |
 | `products` | Belongs to one vendor | `status` draft/active/archived; `price_cents`, `compare_at_cents`; `currency` USD/NPR: what the price was typed in; `cod_eligible`; `updated_at` = optimistic lock; optional `weight_g`, `length_mm`/`width_mm`/`height_mm` (all three or none), display units `weight_unit` oz/kg and `dim_unit` mm/cm, `free_shipping` |
 | `product_images` | Product gallery images (S3/MinIO) | `url`, `s3_key` for deletion, `position` (0 = primary → `products.image_url`); CASCADE on product delete |
 | `product_variants` | Sizes | `stock >= 0`; SKU; optional `image_id` FK to `product_images` (SET NULL on delete) |
 | `categories` | Two-level tree | `parent_id` |
 | `coupons` | Platform-wide | percent (≤100) or fixed cents; `min_subtotal_cents` (both amounts are in USD), `max_uses`, `used_count <= max_uses`, `expires_at` |
-| `carts` | Guest (`token_hash`) or account (`user_id`) | `customer` jsonb = contact, structured address, billing, save_address, note; `shipping_method` cod/ups/null; `shipping_rates` jsonb = cached UPS quote (not cart state, no version bump); `version` bumps on every change |
+| `carts` | Guest (`token_hash`) or account (`user_id`) | `customer` jsonb = contact, structured address, billing, save_address, note; `shipping_method` cod/ups/null; `delivery_area` inside_valley/outside_valley/null (not picked); `shipping_rates` jsonb = cached UPS quote (not cart state, no version bump); `version` bumps on every change |
 | `cart_items` | Variant + quantity | quantity > 0 (max 99 per line in code) |
-| `orders` | One per checkout | `number` TG-n; `email` or `phone` required; `shipping_address`, `billing_address` jsonb snapshots; `payment_method = 'cod'`; `shipping_method` cod/ups; `total = subtotal - discount + shipping`; `currency` USD/NPR, copied from the cart; guest `access_key_hash` |
+| `orders` | One per checkout | `number` TG-n; `email` or `phone` required; `shipping_address`, `billing_address` jsonb snapshots; `payment_method = 'cod'`; `shipping_method` cod/ups; `delivery_area` inside_valley/outside_valley, NULL when the fee did not depend on it; `total = subtotal - discount + shipping`; `currency` USD/NPR, copied from the cart; guest `access_key_hash` |
 | `vendor_orders` | Order's share per vendor | `status` pending/out_for_delivery/collected/cancelled; subtotal, discount share, `shipping_cents`, `shipping_detail` jsonb (method, service), total = subtotal − discount + shipping, commission (products only) |
 | `order_items` | Price/title snapshot per line | survives product edits/deletes (`product_id`, `variant_id` nullable) |
 | `sessions` | Sign-in sessions | only the token's SHA-256; `acting_vendor_id` for masquerade |
@@ -71,4 +71,4 @@ erDiagram
 - Discount is split across vendors by largest remainder, so vendor shares sum exactly to the order discount.
 - Indexes for lists and `pg_trgm` search: migration 00006 (see [lists.md](lists.md)).
 
-Verified against: `o-vendor-currency` @ O3
+Verified against: branch `p-delivery-areas`, 2026-12-29 (plan P: delivery areas)

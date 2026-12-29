@@ -6,13 +6,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Banknote, Mail, Phone, Truck } from "lucide-react";
 import { ApiRequestError, cartApi, checkoutApi, errorMessage } from "@/lib/api";
-import { isRemote, money } from "@/lib/format";
-import type { BillingAddress, Cart, CartCustomer, FullAddress, ShippingMethod, ShippingOption, ShippingReason } from "@/lib/types";
+import { isRemote, money, needsDeliveryArea } from "@/lib/format";
+import type { BillingAddress, Cart, CartCustomer, DeliveryArea, FullAddress, ShippingOption, ShippingReason } from "@/lib/types";
 import { useAccount } from "./account-provider";
 import { AddressFields, emptyAddress } from "./address-fields";
 import { useCart } from "./cart-provider";
 import type { FieldErrors } from "./form";
-import { TextField } from "./form";
+import { FieldNote, TextField } from "./form";
 import { TotalsList } from "./order-summary";
 import { Notice, cls } from "./ui";
 
@@ -36,14 +36,20 @@ const REASONS: Record<ShippingReason, string> = {
   ups_error: "UPS prices are unavailable right now. Try again in a minute.",
 };
 
-function fromCart(c: CartCustomer): Draft {
+const AREAS: Record<DeliveryArea, { title: string; info: string }> = {
+  inside_valley: { title: "Inside Kathmandu Valley", info: "Kathmandu, Lalitpur and Bhaktapur. Cash on delivery." },
+  outside_valley: { title: "Outside Kathmandu Valley", info: "Anywhere else. Cash on delivery." },
+};
+
+function fromCart({ customer: c, totals }: Cart): Draft {
+  const blank = emptyAddress(totals.currency === "NPR" ? "NP" : "US");
   return {
     email: c.email ?? "",
     phone: c.phone ?? "",
     name: c.name ?? "",
-    address: c.address ?? emptyAddress(),
+    address: c.address ?? blank,
     billingSame: !c.billing,
-    billing: c.billing ?? { name: "", ...emptyAddress() },
+    billing: c.billing ?? { name: "", ...blank },
     saveAddress: c.save_address ?? false,
   };
 }
@@ -79,12 +85,14 @@ export function CheckoutView() {
   // null until the first edit: until then the form shows what the cart holds (it survives reloads).
   const [edited, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
+  // Kept apart from errors, which every address save replaces: this one stays until an area is picked.
+  const [areaError, setAreaError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const draft = edited ?? (cart ? fromCart(cart.customer) : null);
+  const draft = edited ?? (cart ? fromCart(cart) : null);
 
   // Every change is saved to the cart, so the delivery prices follow the address.
   const save = useCallback(
@@ -126,6 +134,7 @@ export function CheckoutView() {
 
   const { total: shownTotal, currency: shownCurrency } = cart.totals;
   const mismatch = cart.errors.find((e) => e.code === "currency_mismatch");
+  const areaMissing = needsDeliveryArea(cart);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -150,7 +159,10 @@ export function CheckoutView() {
       await reload();
       router.push(`/orders/${order.number}`);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.fields) setErrors(err.fields);
+      if (err instanceof ApiRequestError && err.fields) {
+        setErrors(err.fields);
+        setAreaError(err.fields.delivery_area);
+      }
       setFailure(err instanceof ApiRequestError && err.fields ? "Please fix the highlighted fields." : errorMessage(err));
       setSubmitting(false);
       // Stock, coupon, delivery or total may have changed: show the server's current cart.
@@ -207,7 +219,11 @@ export function CheckoutView() {
             )}
           </section>
 
-          <DeliverySection cart={cart} onChoose={(m) => run(() => cartApi.setShipping(m))} />
+          <DeliverySection
+            cart={cart}
+            error={areaMissing ? areaError : undefined}
+            onChoose={async (o) => setFailure(await run(() => cartApi.setShipping(o.method, o.area)))}
+          />
 
           <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-3`}>
             <h2 className="text-headline-md font-semibold">Payment</h2>
@@ -240,7 +256,7 @@ export function CheckoutView() {
             ))}
           </ul>
           <div className="border-t border-outline-variant pt-4">
-            <TotalsList totals={cart.totals} couponCode={cart.coupon?.code} totalLabel="Due on delivery" />
+            <TotalsList totals={cart.totals} couponCode={cart.coupon?.code} totalLabel="Due on delivery" areaMissing={areaMissing} />
           </div>
           {mismatch ? (
             <Notice>
@@ -250,7 +266,7 @@ export function CheckoutView() {
             failure && <Notice>{failure}</Notice>
           )}
           <button type="submit" className={cls.btnPrimary} disabled={submitting || !!mismatch}>
-            {submitting ? "Placing order…" : `Place order · ${money(shownTotal, shownCurrency)}`}
+            {submitting ? "Placing order…" : areaMissing ? "Place order" : `Place order · ${money(shownTotal, shownCurrency)}`}
           </button>
         </aside>
       </div>
@@ -259,37 +275,54 @@ export function CheckoutView() {
 }
 
 /** The delivery options the cart offers, with each one's price; picking one saves it on the cart. */
-function DeliverySection({ cart, onChoose }: { cart: Cart; onChoose: (m: ShippingMethod) => void }) {
+function DeliverySection({ cart, error, onChoose }: { cart: Cart; error?: string; onChoose: (o: ShippingOption) => Promise<void> }) {
+  const [picking, setPicking] = useState<string | null>(null); // shown as picked while the server recalculates
   const changed = cart.errors.find((e) => e.code === "shipping_method_changed");
   const vendorName = (id: string) => cart.vendors.find((v) => v.vendor.id === id)?.vendor.name ?? "Seller";
-  const label = (o: ShippingOption) => (o.method === "ups" ? (o.service ?? "UPS") : "Cash on delivery");
+  const label = (o: ShippingOption) => (o.area ? AREAS[o.area].title : o.method === "ups" ? (o.service ?? "UPS") : "Cash on delivery");
   const price = (o: ShippingOption) => (o.total === 0 ? "Free" : money(o.total, cart.totals.currency));
   return (
     <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
       <h2 id="delivery-heading" className="text-headline-md font-semibold">Delivery</h2>
       {changed && <Notice tone="info">{changed.message}</Notice>}
-      <div role="radiogroup" aria-labelledby="delivery-heading" className="flex flex-col gap-3">
+      {/* Focusable, so a failed submit can move here like to any other invalid field. */}
+      <div
+        role="radiogroup"
+        tabIndex={-1}
+        aria-labelledby="delivery-heading"
+        aria-invalid={!!error}
+        aria-describedby={error ? "delivery-err" : undefined}
+        className="flex flex-col gap-3"
+      >
         {cart.shipping.options.map((o) => {
-          const checked = o.method === cart.shipping.method && o.available;
+          const id = o.area ?? o.method; // "cod" is listed once per area
+          const checked = picking ? id === picking : o.method === cart.shipping.method && (!o.area || o.area === cart.shipping.area) && o.available;
+          const pick = async () => {
+            setPicking(id);
+            await onChoose(o);
+            setPicking((p) => (p === id ? null : p)); // a later pick stays
+          };
           const Icon = o.method === "ups" ? Truck : Banknote;
           return (
             <label
-              key={o.method}
+              key={id}
               className={`flex gap-3 rounded-lg border-2 p-4 ${checked ? "border-primary bg-surface-container-low" : "border-outline-variant"} ${o.available ? "cursor-pointer" : "opacity-70"}`}
             >
-              <input type="radio" name="delivery" value={o.method} checked={checked} disabled={!o.available} onChange={() => onChoose(o.method)} className="mt-1 size-5 accent-primary shrink-0" aria-describedby={`delivery-${o.method}-info`} />
+              <input type="radio" name="delivery" value={id} checked={checked} disabled={!o.available} onChange={pick} className="mt-1 size-5 accent-primary shrink-0" aria-describedby={`delivery-${id}-info`} />
               <Icon className="size-6 text-primary shrink-0" aria-hidden="true" />
               <span className="flex-1 min-w-0">
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="font-headline text-title-md font-semibold">{label(o)}</span>
                   {o.available && <span className="font-mono tabular-nums">{price(o)}</span>}
                 </span>
-                <span id={`delivery-${o.method}-info`} className="block font-body text-body-sm text-on-surface-variant">
+                <span id={`delivery-${id}-info`} className="block font-body text-body-sm text-on-surface-variant">
                   {!o.available && o.reason
                     ? REASONS[o.reason]
-                    : o.method === "cod"
-                      ? "Local courier, delivered in 2–4 business days."
-                      : "Tracked delivery with UPS."}
+                    : o.area
+                      ? AREAS[o.area].info
+                      : o.method === "cod"
+                        ? "Local courier, delivered in 2–4 business days."
+                        : "Tracked delivery with UPS."}
                 </span>
                 {o.available && cart.vendors.length > 1 && (
                   <span className="mt-2 block font-body text-body-sm">
@@ -306,6 +339,7 @@ function DeliverySection({ cart, onChoose }: { cart: Cart; onChoose: (m: Shippin
           );
         })}
       </div>
+      <FieldNote id="delivery" error={error} />
       {cart.shipping.options
         .filter((o) => o.method === cart.shipping.method && o.warnings?.length)
         .map((o) => (

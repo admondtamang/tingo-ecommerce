@@ -72,6 +72,10 @@ func placeOrder(t *testing.T, d app.Deps, req cart.Customer, coupon string, slug
 	if err := d.Q.SetCartCustomer(ctx, db.SetCartCustomerParams{ID: c.ID, Customer: custJSON}); err != nil {
 		t.Fatal(err)
 	}
+	method, area := cart.MethodCOD, cart.AreaOutsideValley // the area only counts for vendors that charge by area (Yangla)
+	if err := d.Q.SetCartShippingMethod(ctx, db.SetCartShippingMethodParams{ID: c.ID, ShippingMethod: &method, DeliveryArea: &area}); err != nil {
+		t.Fatal(err)
+	}
 	fresh, err := d.Q.LockCart(ctx, c.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -199,11 +203,11 @@ func TestProcessBatchSendsBothEmails(t *testing.T) {
 	}
 }
 
-// Both emails show the order's currency, also after the vendor switched to another.
+// Both emails show the order's currency and delivery area, also after the vendor switched to another currency.
 func TestEmailsInNPR(t *testing.T) {
 	d := testutil.NewDeps(t)
 	placeOrder(t, d, request(), "WELCOME10", [2]string{"white-tee", "M"})
-	if _, err := d.Pool.Exec(context.Background(), `UPDATE vendors SET currency = 'USD' WHERE slug = 'yangla-clothing'`); err != nil {
+	if _, err := d.Pool.Exec(context.Background(), `UPDATE vendors SET currency = 'USD', outside_valley_fee_cents = NULL WHERE slug = 'yangla-clothing'`); err != nil {
 		t.Fatal(err)
 	}
 	m := &fakeMailer{}
@@ -211,7 +215,8 @@ func TestEmailsInNPR(t *testing.T) {
 		t.Fatalf("processed %d, sent %d, err %v", n, len(m.sent), err)
 	}
 	for _, msg := range m.sent {
-		for _, want := range []string{"Rs 1,200", "Rs 120", "Rs 1,080"} { // price, discount, total
+		for _, want := range []string{"Rs 1,200", "Rs 120", "Rs 200", "Rs 1,280", // price, discount, delivery, total
+			"Shipping (Cash on delivery, outside Kathmandu Valley)"} {
 			if !strings.Contains(msg.Text, want) || !strings.Contains(msg.HTML, want) {
 				t.Errorf("%s: missing %q in %s", msg.To, want, msg.Text)
 			}

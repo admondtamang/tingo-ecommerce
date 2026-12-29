@@ -7,6 +7,7 @@ package cart
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -142,6 +143,14 @@ func (c Cart) Blocking() bool {
 	return false
 }
 
+// NeedsArea reports that the delivery fee depends on the area and the shopper
+// has not picked one: no fee is in the totals yet, and checkout must refuse.
+func (c Cart) NeedsArea() bool {
+	return c.Shipping.Area == nil && slices.ContainsFunc(c.Shipping.Options, func(o ShippingOption) bool {
+		return o.Available && o.Area != ""
+	})
+}
+
 // ── Calculator ─────────────────────────────────────────────────────
 
 // Input is everything the calculator needs; all of it is read fresh.
@@ -152,6 +161,7 @@ type Input struct {
 	Customer Customer
 	Now      time.Time
 	Method   string           // carts.shipping_method; "" = not chosen
+	Area     string           // carts.delivery_area; "" = not picked
 	Std      shipping.Package // the standard package (shipping_settings)
 	UPS      *Quote           // nil = UPS not configured, option omitted
 }
@@ -252,7 +262,10 @@ func inCartCurrency(lines []db.ListCartLinesRow) []db.ListCartLinesRow {
 
 // applyShipping picks the method and puts its cost on the vendors and totals.
 // The chosen method wins when available; otherwise the first available one
-// (COD, then UPS), with an info problem when the customer had chosen.
+// (COD, then UPS), with an info problem when the customer had chosen. An
+// option for an area the shopper did not pick is never used: until they pick,
+// no fee is charged. Areas and UPS never meet: a cart has one currency, only
+// NPR vendors have areas and only USD vendors have UPS.
 func (c *Cart) applyShipping(in Input) {
 	opts := shippingOptions(in)
 	c.Shipping = Shipping{Options: opts}
@@ -260,28 +273,38 @@ func (c *Cart) applyShipping(in Input) {
 	if want == "" {
 		want = MethodCOD
 	}
+	for i := range opts {
+		if opts[i].Area != "" && opts[i].Area == in.Area {
+			c.Shipping.Area = &opts[i].Area
+		}
+	}
+	usable := func(o ShippingOption) bool { return o.Available && (o.Area == "" || o.Area == in.Area) }
 	var pick *ShippingOption
 	for i := range opts {
-		if opts[i].Method == want && opts[i].Available {
+		if opts[i].Method == want && usable(opts[i]) {
 			pick = &opts[i]
 		}
 	}
 	if pick == nil {
 		for i := range opts {
-			if opts[i].Available {
+			if usable(opts[i]) {
 				pick = &opts[i]
 				break
 			}
 		}
 		if pick != nil && in.Method != "" && len(in.Lines) > 0 {
 			c.Errors = append(c.Errors, Problem{Code: ErrShippingChanged,
-				Message: fmt.Sprintf("%s is not available for this cart right now, so %s is used.", MethodName(want), MethodName(pick.Method))})
+				Message: fmt.Sprintf("%s is not available for this cart right now, so %s is used.", MethodName(want, nil), MethodName(pick.Method, nil))})
 		}
 	}
 	if pick == nil {
 		c.Shipping.Method = want
+		if c.NeedsArea() {
+			c.Shipping.Method = MethodCOD
+			return
+		}
 		// Address first: UPS may still become available at checkout.
-		if len(opts) > 1 && opts[1].Reason == ReasonAddressNeeded {
+		if slices.ContainsFunc(opts, func(o ShippingOption) bool { return o.Reason == ReasonAddressNeeded }) {
 			return
 		}
 		for _, l := range in.Lines {
@@ -305,11 +328,16 @@ func (c *Cart) applyShipping(in Input) {
 }
 
 // MethodName is how a shipping method is named to people (cart messages, emails).
-func MethodName(m string) string {
-	if m == MethodUPS {
+func MethodName(m string, area *string) string {
+	switch {
+	case m == MethodUPS:
 		return UPSService
+	case area == nil:
+		return "Cash on delivery"
+	case *area == AreaOutsideValley:
+		return "Cash on delivery, outside Kathmandu Valley"
 	}
-	return "Cash on delivery"
+	return "Cash on delivery, inside Kathmandu Valley"
 }
 
 // CheckCoupon validates a coupon against a subtotal without a full cart.

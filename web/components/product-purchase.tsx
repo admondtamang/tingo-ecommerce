@@ -138,7 +138,7 @@ export function ProductPurchase({
 
       <div className="flex items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-low px-4 py-3">
         <Truck className="size-5 text-primary shrink-0" aria-hidden="true" />
-        <p className="font-body text-body-sm text-on-surface-variant">Free shipping & Cash on Delivery available at checkout.</p>
+        <p className="font-body text-body-sm text-on-surface-variant">Cash on delivery. Any delivery fee is shown at checkout.</p>
       </div>
     </div>
   );

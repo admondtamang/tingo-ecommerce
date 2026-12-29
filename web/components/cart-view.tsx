@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, ShoppingBag, Trash2, X } from "lucide-react";
 import { cartApi } from "@/lib/api";
-import { isRemote, money } from "@/lib/format";
+import { isRemote, money, needsDeliveryArea } from "@/lib/format";
 import { useCart } from "./cart-provider";
 import { QuantityStepper } from "./quantity-stepper";
 import { TotalsList } from "./order-summary";
@@ -159,7 +159,7 @@ export function CartView() {
             </p>
           ))}
 
-          <TotalsList totals={cart.totals} couponCode={cart.coupon?.code} />
+          <TotalsList totals={cart.totals} couponCode={cart.coupon?.code} areaMissing={needsDeliveryArea(cart)} />
 
           {multiVendor && (
             <p className="font-body text-body-sm text-on-surface-variant">

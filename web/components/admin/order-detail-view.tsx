@@ -88,8 +88,8 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                     <dd className={`${cls.price} text-success`}>−{money(order.discount_cents, order.currency)}</dd>
                   </div>
                 )}
-                <div className="flex justify-between">
-                  <dt className="text-on-surface-variant">Shipping ({shippingMethodLabel(order.shipping_method)})</dt>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-on-surface-variant">Shipping ({shippingMethodLabel(order.shipping_method, order.delivery_area)})</dt>
                   <dd className={cls.price}>{order.shipping_cents === 0 ? "Free" : money(order.shipping_cents, order.currency)}</dd>
                 </div>
                 <div className="flex justify-between font-semibold">
@@ -138,7 +138,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
                         <span key={l} className="block">{l}</span>
                       ))}
                     </p>
-                    <p className="text-body-sm text-on-surface-variant">By {shippingMethodLabel(order.shipping_method)}</p>
+                    <p className="text-body-sm text-on-surface-variant">By {shippingMethodLabel(order.shipping_method, order.delivery_area)}</p>
                   </>
                 )}
                 {a && order.billing_address && (

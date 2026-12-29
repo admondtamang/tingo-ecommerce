@@ -81,8 +81,12 @@ func Load(ctx context.Context, q *db.Queries, c db.Cart, now time.Time, r Rates)
 	if c.ShippingMethod != nil {
 		method = *c.ShippingMethod
 	}
+	area := ""
+	if c.DeliveryArea != nil {
+		area = *c.DeliveryArea
+	}
 	view := Calculate(Input{Version: c.Version, Lines: lines, Coupon: coupon, Customer: customer, Now: now,
-		Method: method, Std: std, UPS: ups})
+		Method: method, Area: area, Std: std, UPS: ups})
 	view.needsRates = stale
 	return view, lines, nil
 }

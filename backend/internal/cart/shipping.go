@@ -12,6 +12,15 @@ const (
 	MethodUPS = "ups"
 )
 
+// Delivery areas (carts.delivery_area, orders.delivery_area), for vendors with vendors.outside_valley_fee_cents.
+const (
+	AreaInsideValley  = "inside_valley"
+	AreaOutsideValley = "outside_valley"
+)
+
+// ChooseArea is the message for a missing or unknown area (cart and checkout).
+const ChooseArea = "Choose inside or outside Kathmandu Valley."
+
 // UPSService is the only UPS service offered for now (code 03).
 const UPSService = "UPS Ground"
 
@@ -40,6 +49,7 @@ type ShippingWarning struct {
 
 type ShippingOption struct {
 	Method    string            `json:"method"`
+	Area      string            `json:"area,omitempty"` // set when the price depends on it: then COD is listed once per area
 	Available bool              `json:"available"`
 	Reason    string            `json:"reason,omitempty"`
 	Total     int64             `json:"total"`
@@ -51,6 +61,7 @@ type ShippingOption struct {
 // Shipping is the cart's delivery choice: the method in use and every option.
 type Shipping struct {
 	Method  string           `json:"method"`
+	Area    *string          `json:"area"` // nil: not picked, or no option has areas
 	Options []ShippingOption `json:"options"`
 }
 
@@ -113,10 +124,13 @@ func upsPlan(lines []db.ListCartLinesRow, cust Customer, std shipping.Package) (
 	return reason, pkgs, warnings
 }
 
-// shippingOptions builds the COD option and, when UPS is configured (ups
-// non-nil), the UPS option. Pure.
+// shippingOptions builds the COD option (one per area, inside first, when a
+// vendor charges another fee outside Kathmandu Valley) and, when UPS is
+// configured (ups non-nil), the UPS option. Pure.
 func shippingOptions(in Input) []ShippingOption {
 	cod := ShippingOption{Method: MethodCOD, Available: true, Vendors: []VendorShipping{}}
+	outside := ShippingOption{Method: MethodCOD, Area: AreaOutsideValley, Vendors: []VendorShipping{}}
+	areas := false
 	fee := map[uuid.UUID]bool{}
 	for _, l := range in.Lines {
 		if !l.CodEligible || !l.VendorCodEnabled {
@@ -126,9 +140,20 @@ func shippingOptions(in Input) []ShippingOption {
 			fee[l.VendorID] = true
 			cod.Vendors = append(cod.Vendors, VendorShipping{VendorID: l.VendorID, Cents: l.CodFeeCents})
 			cod.Total += l.CodFeeCents
+			cents := l.CodFeeCents // one fee: the same in both areas
+			if l.OutsideValleyFeeCents != nil {
+				cents, areas = *l.OutsideValleyFeeCents, true
+			}
+			outside.Vendors = append(outside.Vendors, VendorShipping{VendorID: l.VendorID, Cents: cents})
+			outside.Total += cents
 		}
 	}
 	opts := []ShippingOption{cod}
+	if areas {
+		opts[0].Area = AreaInsideValley
+		outside.Available, outside.Reason = cod.Available, cod.Reason
+		opts = append(opts, outside)
+	}
 	if in.UPS == nil {
 		return opts
 	}

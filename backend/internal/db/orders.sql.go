@@ -219,7 +219,7 @@ func (q *Queries) DecrementStock(ctx context.Context, arg DecrementStockParams) 
 
 const getAdminVendorOrder = `-- name: GetAdminVendorOrder :one
 SELECT vo.id, vo.order_id, vo.vendor_id, vo.status, vo.subtotal_cents, vo.discount_cents, vo.total_cents, vo.commission_cents, vo.created_at, vo.updated_at, vo.shipping_cents, vo.shipping_detail, o.number, o.customer_name, o.email, o.phone, o.shipping_address, o.billing_address, o.note, o.coupon_code,
-       o.shipping_method, o.currency, v.name AS vendor_name
+       o.shipping_method, o.delivery_area, o.currency, v.name AS vendor_name
 FROM vendor_orders vo
 JOIN orders o ON o.id = vo.order_id
 JOIN vendors v ON v.id = vo.vendor_id
@@ -253,6 +253,7 @@ type GetAdminVendorOrderRow struct {
 	Note            string          `json:"note"`
 	CouponCode      *string         `json:"coupon_code"`
 	ShippingMethod  string          `json:"shipping_method"`
+	DeliveryArea    *string         `json:"delivery_area"`
 	Currency        string          `json:"currency"`
 	VendorName      string          `json:"vendor_name"`
 }
@@ -282,6 +283,7 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 		&i.Note,
 		&i.CouponCode,
 		&i.ShippingMethod,
+		&i.DeliveryArea,
 		&i.Currency,
 		&i.VendorName,
 	)
@@ -289,7 +291,7 @@ func (q *Queries) GetAdminVendorOrder(ctx context.Context, arg GetAdminVendorOrd
 }
 
 const getOrderByID = `-- name: GetOrderByID :one
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency FROM orders WHERE id = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -315,13 +317,14 @@ func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 		&i.BillingAddress,
 		&i.ShippingMethod,
 		&i.Currency,
+		&i.DeliveryArea,
 	)
 	return i, err
 }
 
 const getOrderByNumber = `-- name: GetOrderByNumber :one
 
-SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency FROM orders WHERE number = $1
+SELECT id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area FROM orders WHERE number = $1
 `
 
 // ── Reads ──────────────────────────────────────────────────────────
@@ -348,15 +351,16 @@ func (q *Queries) GetOrderByNumber(ctx context.Context, number string) (Order, e
 		&i.BillingAddress,
 		&i.ShippingMethod,
 		&i.Currency,
+		&i.DeliveryArea,
 	)
 	return i, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders (user_id, access_key_hash, email, phone, customer_name, shipping_address, billing_address,
-                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency
+                    note, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, shipping_method, currency, delivery_area)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+RETURNING id, number, user_id, access_key_hash, email, phone, customer_name, shipping_address, note, payment_method, coupon_code, subtotal_cents, discount_cents, shipping_cents, total_cents, created_at, billing_address, shipping_method, currency, delivery_area
 `
 
 type InsertOrderParams struct {
@@ -375,6 +379,7 @@ type InsertOrderParams struct {
 	TotalCents      int64           `json:"total_cents"`
 	ShippingMethod  string          `json:"shipping_method"`
 	Currency        string          `json:"currency"`
+	DeliveryArea    *string         `json:"delivery_area"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order, error) {
@@ -394,6 +399,7 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		arg.TotalCents,
 		arg.ShippingMethod,
 		arg.Currency,
+		arg.DeliveryArea,
 	)
 	var i Order
 	err := row.Scan(
@@ -416,6 +422,7 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		&i.BillingAddress,
 		&i.ShippingMethod,
 		&i.Currency,
+		&i.DeliveryArea,
 	)
 	return i, err
 }

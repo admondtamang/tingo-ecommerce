@@ -1,6 +1,6 @@
 # O — Vendor currency
 
-Status: **built** (O1–O6; approved by the owner on 2026-12-29). Open: O7, go live
+Status: **done**, live since 2026-12-29 ([PR #14](https://github.com/admondtamang/tingo-ecommerce/pull/14))
 Touches: [data-model](../system/data-model.md), [api](../system/api.md), [cart-checkout](../system/cart-checkout.md),
 [orders-emails](../system/orders-emails.md), [lists](../system/lists.md), [web](../system/web.md), [overview](../system/overview.md)
 

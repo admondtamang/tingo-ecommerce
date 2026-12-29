@@ -10,7 +10,7 @@ const dmMono = DM_Mono({ variable: "--font-dm-mono", subsets: ["latin"], weight:
 
 export const metadata: Metadata = {
   title: { default: "TINGO — Everyday apparel", template: "%s · TINGO" },
-  description: "Everyday clothing with free shipping and Cash on Delivery.",
+  description: "Everyday clothing with Cash on Delivery.",
 };
 
 export const viewport: Viewport = { themeColor: "#FAF8FF" };

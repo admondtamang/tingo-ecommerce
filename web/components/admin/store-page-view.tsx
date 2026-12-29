@@ -339,11 +339,13 @@ function CurrencySettings({ detail, onSwitched }: { detail: AdminVendorDetail; o
   );
 }
 
-/** Cash-on-delivery fee, UPS on/off and the ship-from address UPS rates are calculated from. UPS is for USD vendors only. */
+/** Delivery fee (rupee vendors can set a second one for outside the valley), UPS on/off and the ship-from address for UPS rates (USD vendors only). */
 function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
   const vendor = useVendor();
   const onUnauthorized = useOnUnauthorized();
   const [fee, setFee] = useState(centsToInput(initial.cod_fee_cents));
+  const [areas, setAreas] = useState(initial.outside_valley_fee_cents !== null);
+  const [outsideFee, setOutsideFee] = useState(centsToInput(initial.outside_valley_fee_cents));
   const [ups, setUps] = useState(initial.ups_enabled);
   const [shipFrom, setShipFrom] = useState<FullAddress>(initial.ship_from ?? emptyAddress());
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -354,16 +356,31 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const cents = parseMoney(fee.trim() || "0");
-    if (Number.isNaN(cents)) {
-      setErrors({ cod_fee_cents: "Enter an amount like 3 or 3.50." });
+    const outsideCents = areas ? parseMoney(outsideFee) : null;
+    const invalid: FieldErrors = {};
+    if (Number.isNaN(cents)) invalid.cod_fee_cents = "Enter an amount like 3 or 3.50.";
+    if (Number.isNaN(outsideCents)) {
+      invalid.outside_valley_fee_cents = outsideFee.trim() ? "Enter an amount like 3 or 3.50." : "Enter the fee outside the valley.";
+    }
+    if (Object.keys(invalid).length) {
+      setErrors(invalid);
+      setNote(null);
       return;
     }
     const hasAddress = shipFrom.line1.trim() !== "" || shipFrom.city.trim() !== "";
     setBusy(true);
     setNote(null);
     try {
-      const v = await adminApi.updateShipping(vendor.id, { cod_fee_cents: cents, ups_enabled: ups, ship_from: hasAddress ? shipFrom : null, currency: initial.currency });
+      const v = await adminApi.updateShipping(vendor.id, {
+        cod_fee_cents: cents,
+        outside_valley_fee_cents: outsideCents,
+        ups_enabled: ups,
+        ship_from: hasAddress ? shipFrom : null,
+        currency: initial.currency,
+      });
       setFee(centsToInput(v.cod_fee_cents));
+      setAreas(v.outside_valley_fee_cents !== null);
+      setOutsideFee(centsToInput(v.outside_valley_fee_cents));
       setUps(v.ups_enabled);
       setShipFrom(v.ship_from ?? emptyAddress());
       setErrors({});
@@ -396,7 +413,7 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
       </div>
       <TextField
         id="cod_fee"
-        label={`Cash-on-delivery fee per order (${initial.currency})`}
+        label={usd ? "Cash-on-delivery fee per order (USD)" : areas ? "Inside the valley (NPR)" : "Delivery fee per order (NPR)"}
         inputMode="decimal"
         value={fee}
         onChange={setFee}
@@ -404,6 +421,24 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
         hint="0 for free delivery."
         className="max-w-xs"
       />
+      {!usd && (
+        <label className="flex items-center gap-2 font-body text-body-md">
+          <input type="checkbox" className="size-5 accent-primary" checked={areas} onChange={(e) => setAreas(e.target.checked)} />
+          Different fee outside Kathmandu Valley
+        </label>
+      )}
+      {areas && (
+        <TextField
+          id="outside_valley_fee"
+          label="Outside the valley (NPR)"
+          inputMode="decimal"
+          value={outsideFee}
+          onChange={setOutsideFee}
+          error={errors.outside_valley_fee_cents}
+          hint="0 for free delivery."
+          className="max-w-xs"
+        />
+      )}
       {usd && (
         <>
           <div>

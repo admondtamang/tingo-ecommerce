@@ -424,7 +424,8 @@ type OrderDetail struct {
 	Note            string          `json:"note"`
 	CouponCode      *string         `json:"coupon_code"`
 	ShippingMethod  string          `json:"shipping_method"`
-	Currency        string          `json:"currency"` // the order's, not the vendor's current one
+	DeliveryArea    *string         `json:"delivery_area"` // nil: the fee did not depend on it
+	Currency        string          `json:"currency"`      // the order's, not the vendor's current one
 	SubtotalCents   int64           `json:"subtotal_cents"`
 	DiscountCents   int64           `json:"discount_cents"`
 	ShippingCents   int64           `json:"shipping_cents"` // this vendor's share
@@ -461,7 +462,7 @@ func (h *handler) loadOrder(ctx context.Context, q *db.Queries, vendorID, id uui
 		VendorID: o.VendorID, VendorName: o.VendorName,
 		CustomerName: o.CustomerName, Email: o.Email, Phone: o.Phone,
 		ShippingAddress: o.ShippingAddress, BillingAddress: o.BillingAddress, Note: o.Note, CouponCode: o.CouponCode,
-		ShippingMethod: o.ShippingMethod, Currency: o.Currency, ShippingCents: o.ShippingCents,
+		ShippingMethod: o.ShippingMethod, DeliveryArea: o.DeliveryArea, Currency: o.Currency, ShippingCents: o.ShippingCents,
 		SubtotalCents: o.SubtotalCents, DiscountCents: o.DiscountCents, TotalCents: o.TotalCents,
 		CommissionCents: o.CommissionCents, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
 		Items: make([]OrderLine, 0, len(items)),

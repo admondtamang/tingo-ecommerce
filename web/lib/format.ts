@@ -1,5 +1,5 @@
 import { countryName } from "./countries";
-import type { BillingAddress, Cents, Currency, FullAddress } from "./types";
+import type { BillingAddress, Cart, Cents, Currency, DeliveryArea, FullAddress, ShippingMethod } from "./types";
 
 const formats: Record<Currency, Intl.NumberFormat> = {
   USD: new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }),
@@ -32,7 +32,15 @@ export function sameBilling(shippingName: string, shipping: FullAddress, billing
   return billing.name === shippingName && addressLines(billing).join("|") === addressLines(shipping).join("|");
 }
 
-/** How an order travels: "UPS Ground" or "cash on delivery". */
-export function shippingMethodLabel(m: "cod" | "ups"): string {
-  return m === "ups" ? "UPS Ground" : "cash on delivery"; // same names as cart.MethodName in Go
+const areaNames: Record<DeliveryArea, string> = { inside_valley: "inside Kathmandu Valley", outside_valley: "outside Kathmandu Valley" };
+
+/** How an order travels: "UPS Ground", "cash on delivery" or "cash on delivery, inside Kathmandu Valley". */
+export function shippingMethodLabel(m: ShippingMethod, area: DeliveryArea | null): string {
+  if (m === "ups") return "UPS Ground"; // same names as cart.MethodName in Go
+  return area ? `cash on delivery, ${areaNames[area]}` : "cash on delivery";
+}
+
+/** True while the shopper still has to pick a delivery area: the totals have no delivery fee yet. */
+export function needsDeliveryArea(cart: Cart): boolean {
+  return !cart.shipping.area && cart.shipping.options.some((o) => o.area && o.available);
 }

@@ -51,6 +51,9 @@ UPDATE vendors SET theme = 'gallery', logo_url = '/vendors/yangla/logo.png',
                    '/vendors/yangla/hoodie-white-terrace.jpg', '/vendors/yangla/hoodies-team.jpg', '/vendors/yangla/hoodie-navy-back.jpg']
 WHERE slug = 'yangla-clothing';
 
+-- Delivery inside and outside Kathmandu Valley (plan P): Rs 100 and Rs 200 are made-up demo fees, not Yangla's real ones.
+UPDATE vendors SET cod_fee_cents = 10000, outside_valley_fee_cents = 20000 WHERE slug = 'yangla-clothing';
+
 INSERT INTO categories (name, slug, position) VALUES
     ('Tops', 'tops', 1),
     ('Hoodies', 'hoodies', 2),

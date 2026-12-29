@@ -1,6 +1,7 @@
 package cart
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -404,5 +405,97 @@ func TestShippingFreeItemsAndCoupon(t *testing.T) {
 	c := Calculate(Input{Now: testNow, Lines: []db.ListCartLinesRow{l}, Coupon: coupon("percent", 50)})
 	if c.Totals.Shipping != 250 || c.Totals.Discount != 500 || c.Totals.Total != 750 {
 		t.Fatalf("totals %+v", c.Totals)
+	}
+}
+
+// outside gives a line's vendor a second fee, outside Kathmandu Valley.
+func outside(fee int64) lineOpt {
+	return func(l *db.ListCartLinesRow) { l.OutsideValleyFeeCents = &fee }
+}
+
+func TestShippingAreas(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	// Vendor a charges by area; vendor b has one fee, charged in both.
+	two := []db.ListCartLinesRow{
+		line(120000, 1, 5, npr, vendor(a), shipOpts(10000, false, outside(20000))),
+		line(50000, 1, 5, npr, vendor(b), shipOpts(5000, false)),
+	}
+	oneFee := []db.ListCartLinesRow{line(120000, 1, 5, npr, shipOpts(10000, false))}
+	noCOD := []db.ListCartLinesRow{line(120000, 1, 5, npr, shipOpts(10000, false, outside(20000), func(l *db.ListCartLinesRow) { l.CodEligible = false }))}
+
+	for _, tt := range []struct {
+		name      string
+		in        Input
+		options   int
+		area      string // "" = null
+		shipping  int64
+		needsArea bool
+		errors    []string
+	}{
+		{"one fee", Input{Lines: oneFee}, 1, "", 10000, false, nil},
+		{"inside", Input{Lines: two, Method: MethodCOD, Area: AreaInsideValley}, 2, AreaInsideValley, 15000, false, nil},
+		{"outside", Input{Lines: two, Method: MethodCOD, Area: AreaOutsideValley}, 2, AreaOutsideValley, 25000, false, nil},
+		{"area without a method", Input{Lines: two, Area: AreaOutsideValley}, 2, AreaOutsideValley, 25000, false, nil},
+		{"not picked", Input{Lines: two, Method: MethodCOD}, 2, "", 0, true, nil},
+		{"area left from before", Input{Lines: oneFee, Method: MethodCOD, Area: AreaOutsideValley}, 1, "", 10000, false, nil},
+		{"stale ups, not picked", Input{Lines: two, Method: MethodUPS, UPS: &Quote{}}, 3, "", 0, true, nil},
+		{"stale ups, picked", Input{Lines: two, Method: MethodUPS, UPS: &Quote{}, Area: AreaOutsideValley}, 3, AreaOutsideValley, 25000, false, []string{ErrShippingChanged}},
+		{"no COD, not picked", Input{Lines: noCOD}, 2, "", 0, false, []string{ErrCODUnavailable}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.in.Now = testNow
+			c := Calculate(tt.in)
+			area := ""
+			if c.Shipping.Area != nil {
+				area = *c.Shipping.Area
+			}
+			if c.Shipping.Method != MethodCOD || len(c.Shipping.Options) != tt.options || area != tt.area || c.NeedsArea() != tt.needsArea {
+				t.Fatalf("shipping %+v area %q needs area %v", c.Shipping, area, c.NeedsArea())
+			}
+			var shares int64
+			for _, g := range c.Vendors {
+				shares += g.Shipping
+			}
+			if c.Totals.Shipping != tt.shipping || shares != tt.shipping || c.Totals.Total != c.Totals.Subtotal+tt.shipping {
+				t.Fatalf("totals %+v vendors %+v", c.Totals, c.Vendors)
+			}
+			var codes []string
+			for _, e := range c.Errors {
+				codes = append(codes, e.Code)
+			}
+			if !slices.Equal(codes, tt.errors) || c.Blocking() != slices.Contains(tt.errors, ErrCODUnavailable) {
+				t.Fatalf("errors %+v blocking %v", c.Errors, c.Blocking())
+			}
+		})
+	}
+
+	// Both prices are listed before anything is picked, inside first.
+	opts := Calculate(Input{Now: testNow, Lines: two}).Shipping.Options
+	if len(opts) != 2 {
+		t.Fatalf("options %+v", opts)
+	}
+	in, out := opts[0], opts[1]
+	if in.Area != AreaInsideValley || !in.Available || in.Total != 15000 || !slices.Equal(in.Vendors, []VendorShipping{{a, 10000}, {b, 5000}}) {
+		t.Errorf("inside %+v", in)
+	}
+	if out.Area != AreaOutsideValley || !out.Available || out.Total != 25000 || !slices.Equal(out.Vendors, []VendorShipping{{a, 20000}, {b, 5000}}) {
+		t.Errorf("outside %+v", out)
+	}
+}
+
+func TestMethodName(t *testing.T) {
+	for _, tt := range []struct {
+		method string
+		area   *string
+		want   string
+	}{
+		{MethodCOD, nil, "Cash on delivery"},
+		{MethodCOD, ptr(AreaInsideValley), "Cash on delivery, inside Kathmandu Valley"},
+		{MethodCOD, ptr(AreaOutsideValley), "Cash on delivery, outside Kathmandu Valley"},
+		{MethodUPS, nil, "UPS Ground"},
+	} {
+		if got := MethodName(tt.method, tt.area); got != tt.want {
+			t.Errorf("MethodName(%s) = %q, want %q", tt.method, got, tt.want)
+		}
 	}
 }

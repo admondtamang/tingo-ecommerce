@@ -49,7 +49,8 @@ sequenceDiagram
 
 Templates: `backend/internal/notify/templates.go` (HTML + text). The confirmation shows items, totals, the
 shipping method and cost, the shipping address, billing when it differs, and each package's shipping. The vendor email
-shows that vendor's shipping share and method. Every amount is in the order's currency (`orders.currency`), also after the
+shows that vendor's shipping share and method. When the shopper picked a delivery area, the method names it in both emails:
+"Cash on delivery, inside Kathmandu Valley" (`cart.MethodName`). Every amount is in the order's currency (`orders.currency`), also after the
 vendor switched to another: `$74.00`, `Rs 1,200` (`cart.Money`).
 
 "View your order" links to the site the order was placed on: checkout stores the request's `Origin` (already checked by
@@ -62,4 +63,4 @@ guest's order key is kept in that site's localStorage, so the order opens only t
 | Outbox processor | 1 s | Sends emails as above |
 | Janitor | 1 h | Deletes guest carts idle 30 days, expired sessions, old password links |
 
-Verified against: `o-vendor-currency` @ O3
+Verified against: branch `p-delivery-areas`, 2026-12-29 (plan P: delivery areas)

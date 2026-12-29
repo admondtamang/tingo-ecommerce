@@ -9,6 +9,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/app"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/checkout"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
 	"github.com/google/uuid"
@@ -76,16 +77,17 @@ func TestCheckoutCurrency(t *testing.T) {
 	signIn(t, shop, "shopper@tingo.store")
 	testutil.Expect(t, shop.Do(http.MethodPost, "/store/cart/items", map[string]any{"variant_id": variantID(t, d, "white-tee", "M"), "quantity": 1}), http.StatusOK)
 	testutil.Expect(t, shop.Do(http.MethodPatch, "/store/cart/customer", validBody()), http.StatusOK)
+	testutil.Expect(t, shop.Do(http.MethodPut, "/store/cart/shipping", map[string]string{"method": "cod", "area": "inside_valley"}), http.StatusOK) // Rs 100
 
-	r := shop.Do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": 120000, "expected_currency": "USD"})
+	r := shop.Do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": 130000, "expected_currency": "USD"})
 	if e := testutil.Decode[apiError](t, r); r.Code != http.StatusConflict || e.Code != checkout.ErrTotalChanged ||
-		!strings.Contains(e.Message, "Rs 1,200.") || e.Cart == nil {
+		!strings.Contains(e.Message, "Rs 1,300.") || e.Cart == nil {
 		t.Fatalf("other currency: %d %s", r.Code, r.Body)
 	}
-	r = shop.Do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": 120000, "expected_currency": "NPR"})
+	r = shop.Do(http.MethodPost, "/store/checkout", map[string]any{"expected_total": 130000, "expected_currency": "NPR"})
 	testutil.Expect(t, r, http.StatusCreated)
 	o := testutil.Decode[checkout.Order](t, r)
-	if o.Totals.Currency != "NPR" || o.Totals.Total != 120000 {
+	if o.Totals.Currency != "NPR" || o.Totals.Total != 130000 {
 		t.Fatalf("order totals %+v", o.Totals)
 	}
 
@@ -95,7 +97,7 @@ func TestCheckoutCurrency(t *testing.T) {
 		t.Errorf("order after the vendor's switch: %+v", got.Totals)
 	}
 	list := testutil.Decode[[]checkout.AccountOrder](t, shop.Do(http.MethodGet, "/store/account/orders", nil))
-	if len(list) != 1 || list[0].Currency != "NPR" || list[0].Total != 120000 {
+	if len(list) != 1 || list[0].Currency != "NPR" || list[0].Total != 130000 {
 		t.Errorf("account orders %+v", list)
 	}
 }
@@ -112,9 +114,14 @@ func TestCheckoutDuringCurrencySwitch(t *testing.T) {
 	const n = 20
 	tokens := make([]string, n)
 	for i := range tokens {
-		tokens[i], _ = newCart(t, d, "", line{"white-tee", "M", 1})
+		var c db.Cart
+		tokens[i], c = newCart(t, d, "", line{"white-tee", "M", 1})
 		if r := do(e, http.MethodPatch, "/store/cart/customer", tokens[i], validBody()); r.status != http.StatusOK {
 			t.Fatalf("customer: %d %s", r.status, r.body)
+		}
+		method, area := cart.MethodCOD, cart.AreaInsideValley // set directly: the route's rate limit is lower than n carts need
+		if err := d.Q.SetCartShippingMethod(t.Context(), db.SetCartShippingMethodParams{ID: c.ID, ShippingMethod: &method, DeliveryArea: &area}); err != nil {
+			t.Fatal(err)
 		}
 	}
 	results := make([]response, n)
@@ -124,7 +131,7 @@ func TestCheckoutDuringCurrencySwitch(t *testing.T) {
 	for i := range n {
 		wg.Go(func() {
 			<-start
-			results[i] = do(e, http.MethodPost, "/store/checkout", tokens[i], map[string]any{"expected_total": 120000})
+			results[i] = do(e, http.MethodPost, "/store/checkout", tokens[i], map[string]any{"expected_total": 130000})
 		})
 	}
 	wg.Go(func() {
@@ -144,7 +151,7 @@ func TestCheckoutDuringCurrencySwitch(t *testing.T) {
 			t.Errorf("unexpected %d: %s", r.status, r.body)
 		}
 	}
-	if n := count(t, d, `SELECT count(*) FROM orders WHERE currency = 'NPR' AND total_cents = 120000`); n != created {
+	if n := count(t, d, `SELECT count(*) FROM orders WHERE currency = 'NPR' AND total_cents = 130000`); n != created {
 		t.Errorf("NPR orders %d, created %d", n, created)
 	}
 	if n := count(t, d, `SELECT count(*) FROM orders`); n != created {

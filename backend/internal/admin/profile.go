@@ -95,10 +95,11 @@ func (h *handler) updateVendorProfile(c echo.Context) error {
 const maxCODFeeCents = 100_000 // $1,000 or Rs 1,000
 
 type shippingInput struct {
-	CODFeeCents int64            `json:"cod_fee_cents"`
-	UPSEnabled  bool             `json:"ups_enabled"`
-	ShipFrom    *address.Address `json:"ship_from"` // nil keeps no address (or removes it)
-	Currency    string           `json:"currency"`  // the one the fee was typed in; empty: the vendor's
+	CODFeeCents           int64            `json:"cod_fee_cents"`
+	OutsideValleyFeeCents *int64           `json:"outside_valley_fee_cents"` // nil: one fee everywhere
+	UPSEnabled            bool             `json:"ups_enabled"`
+	ShipFrom              *address.Address `json:"ship_from"` // nil keeps no address (or removes it)
+	Currency              string           `json:"currency"`  // the one the fees were typed in; empty: the vendor's
 }
 
 func (h *handler) updateVendorShipping(c echo.Context) error {
@@ -110,6 +111,9 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	f := map[string]string{}
 	if in.CODFeeCents < 0 || in.CODFeeCents > maxCODFeeCents {
 		f["cod_fee_cents"] = fmt.Sprintf("Enter a fee between 0 and %s.", cart.Money(maxCODFeeCents, v.Currency))
+	}
+	if out := in.OutsideValleyFeeCents; out != nil && (*out < 0 || *out > maxCODFeeCents) {
+		f["outside_valley_fee_cents"] = fmt.Sprintf("Enter a fee between 0 and %s.", cart.Money(maxCODFeeCents, v.Currency))
 	}
 	if in.ShipFrom != nil {
 		in.ShipFrom.Normalize()
@@ -141,6 +145,9 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	if in.UPSEnabled && cur.Currency != cart.USD { // checked under the lock: a switch may have just happened
 		return httpx.Validation(map[string]string{"ups_enabled": "UPS is only for vendors that sell in USD."})
 	}
+	if in.OutsideValleyFeeCents != nil && cur.Currency != cart.NPR {
+		return httpx.Validation(map[string]string{"outside_valley_fee_cents": "A fee outside Kathmandu Valley is only for vendors that sell in NPR."})
+	}
 	shipFrom := cur.ShipFromAddressID
 	if in.ShipFrom != nil {
 		a := *in.ShipFrom
@@ -171,7 +178,7 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 		shipFrom = uuid.NullUUID{}
 	}
 	updated, err := q.UpdateVendorShipping(ctx, db.UpdateVendorShippingParams{
-		ID: v.ID, CodFeeCents: in.CODFeeCents, UpsEnabled: in.UPSEnabled, ShipFromAddressID: shipFrom,
+		ID: v.ID, CodFeeCents: in.CODFeeCents, OutsideValleyFeeCents: in.OutsideValleyFeeCents, UpsEnabled: in.UPSEnabled, ShipFromAddressID: shipFrom,
 	})
 	if err != nil {
 		return fmt.Errorf("update vendor shipping: %w", err)

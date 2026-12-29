@@ -180,7 +180,7 @@ const createVendor = `-- name: CreateVendor :one
 
 INSERT INTO vendors (org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency, outside_valley_fee_cents
 `
 
 type CreateVendorParams struct {
@@ -228,6 +228,7 @@ func (q *Queries) CreateVendor(ctx context.Context, arg CreateVendorParams) (Ven
 		&i.Theme,
 		&i.Photos,
 		&i.Currency,
+		&i.OutsideValleyFeeCents,
 	)
 	return i, err
 }
@@ -404,7 +405,7 @@ func (q *Queries) GetShippingSettings(ctx context.Context) (ShippingSetting, err
 }
 
 const getVendor = `-- name: GetVendor :one
-SELECT id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency FROM vendors WHERE id = $1
+SELECT id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency, outside_valley_fee_cents FROM vendors WHERE id = $1
 `
 
 func (q *Queries) GetVendor(ctx context.Context, id uuid.UUID) (Vendor, error) {
@@ -431,6 +432,7 @@ func (q *Queries) GetVendor(ctx context.Context, id uuid.UUID) (Vendor, error) {
 		&i.Theme,
 		&i.Photos,
 		&i.Currency,
+		&i.OutsideValleyFeeCents,
 	)
 	return i, err
 }
@@ -451,7 +453,7 @@ func (q *Queries) HideVendorProducts(ctx context.Context, vendorID uuid.UUID) (i
 }
 
 const listAllVendors = `-- name: ListAllVendors :many
-SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at, v.description, v.logo_url, v.banner_url, v.ship_from_address_id, v.cod_fee_cents, v.ups_enabled, v.theme, v.photos, v.currency, o.name AS org_name, pc.product_count
+SELECT v.id, v.org_id, v.name, v.slug, v.location, v.notification_email, v.cod_enabled, v.commission_bps, v.dispatch_sla, v.active, v.created_at, v.description, v.logo_url, v.banner_url, v.ship_from_address_id, v.cod_fee_cents, v.ups_enabled, v.theme, v.photos, v.currency, v.outside_valley_fee_cents, o.name AS org_name, pc.product_count
 FROM vendors v
 JOIN organizations o ON o.id = v.org_id
 CROSS JOIN LATERAL (SELECT count(*)::int AS product_count FROM products p
@@ -482,28 +484,29 @@ type ListAllVendorsParams struct {
 }
 
 type ListAllVendorsRow struct {
-	ID                uuid.UUID     `json:"id"`
-	OrgID             uuid.UUID     `json:"org_id"`
-	Name              string        `json:"name"`
-	Slug              string        `json:"slug"`
-	Location          string        `json:"location"`
-	NotificationEmail *string       `json:"notification_email"`
-	CodEnabled        bool          `json:"cod_enabled"`
-	CommissionBps     int32         `json:"commission_bps"`
-	DispatchSla       string        `json:"dispatch_sla"`
-	Active            bool          `json:"active"`
-	CreatedAt         time.Time     `json:"created_at"`
-	Description       string        `json:"description"`
-	LogoUrl           string        `json:"logo_url"`
-	BannerUrl         string        `json:"banner_url"`
-	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
-	CodFeeCents       int64         `json:"cod_fee_cents"`
-	UpsEnabled        bool          `json:"ups_enabled"`
-	Theme             string        `json:"theme"`
-	Photos            []string      `json:"photos"`
-	Currency          string        `json:"currency"`
-	OrgName           string        `json:"org_name"`
-	ProductCount      int32         `json:"product_count"`
+	ID                    uuid.UUID     `json:"id"`
+	OrgID                 uuid.UUID     `json:"org_id"`
+	Name                  string        `json:"name"`
+	Slug                  string        `json:"slug"`
+	Location              string        `json:"location"`
+	NotificationEmail     *string       `json:"notification_email"`
+	CodEnabled            bool          `json:"cod_enabled"`
+	CommissionBps         int32         `json:"commission_bps"`
+	DispatchSla           string        `json:"dispatch_sla"`
+	Active                bool          `json:"active"`
+	CreatedAt             time.Time     `json:"created_at"`
+	Description           string        `json:"description"`
+	LogoUrl               string        `json:"logo_url"`
+	BannerUrl             string        `json:"banner_url"`
+	ShipFromAddressID     uuid.NullUUID `json:"ship_from_address_id"`
+	CodFeeCents           int64         `json:"cod_fee_cents"`
+	UpsEnabled            bool          `json:"ups_enabled"`
+	Theme                 string        `json:"theme"`
+	Photos                []string      `json:"photos"`
+	Currency              string        `json:"currency"`
+	OutsideValleyFeeCents *int64        `json:"outside_valley_fee_cents"`
+	OrgName               string        `json:"org_name"`
+	ProductCount          int32         `json:"product_count"`
 }
 
 func (q *Queries) ListAllVendors(ctx context.Context, arg ListAllVendorsParams) ([]ListAllVendorsRow, error) {
@@ -543,6 +546,7 @@ func (q *Queries) ListAllVendors(ctx context.Context, arg ListAllVendorsParams) 
 			&i.Theme,
 			&i.Photos,
 			&i.Currency,
+			&i.OutsideValleyFeeCents,
 			&i.OrgName,
 			&i.ProductCount,
 		); err != nil {
@@ -840,7 +844,7 @@ func (q *Queries) LockOrgOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UU
 }
 
 const lockVendor = `-- name: LockVendor :one
-SELECT id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency FROM vendors WHERE id = $1 FOR UPDATE
+SELECT id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency, outside_valley_fee_cents FROM vendors WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockVendor(ctx context.Context, id uuid.UUID) (Vendor, error) {
@@ -867,6 +871,7 @@ func (q *Queries) LockVendor(ctx context.Context, id uuid.UUID) (Vendor, error) 
 		&i.Theme,
 		&i.Photos,
 		&i.Currency,
+		&i.OutsideValleyFeeCents,
 	)
 	return i, err
 }
@@ -895,9 +900,9 @@ func (q *Queries) ShareVendorCurrency(ctx context.Context, id uuid.UUID) (string
 }
 
 const switchVendorCurrency = `-- name: SwitchVendorCurrency :one
-UPDATE vendors SET currency = $2, cod_fee_cents = 0, ups_enabled = false
+UPDATE vendors SET currency = $2, cod_fee_cents = 0, outside_valley_fee_cents = NULL, ups_enabled = false
 WHERE id = $1
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency, outside_valley_fee_cents
 `
 
 type SwitchVendorCurrencyParams struct {
@@ -905,7 +910,7 @@ type SwitchVendorCurrencyParams struct {
 	Currency string    `json:"currency"`
 }
 
-// The delivery fee was typed in the old currency, and UPS quotes are in USD.
+// The delivery fees were typed in the old currency, and UPS quotes are in USD.
 func (q *Queries) SwitchVendorCurrency(ctx context.Context, arg SwitchVendorCurrencyParams) (Vendor, error) {
 	row := q.db.QueryRow(ctx, switchVendorCurrency, arg.ID, arg.Currency)
 	var i Vendor
@@ -930,6 +935,7 @@ func (q *Queries) SwitchVendorCurrency(ctx context.Context, arg SwitchVendorCurr
 		&i.Theme,
 		&i.Photos,
 		&i.Currency,
+		&i.OutsideValleyFeeCents,
 	)
 	return i, err
 }
@@ -1047,7 +1053,7 @@ UPDATE vendors SET
     name = $2, location = $3, notification_email = $4, cod_enabled = $5,
     commission_bps = $6, dispatch_sla = $7, active = $8
 WHERE id = $1
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency, outside_valley_fee_cents
 `
 
 type UpdateVendorParams struct {
@@ -1095,6 +1101,7 @@ func (q *Queries) UpdateVendor(ctx context.Context, arg UpdateVendorParams) (Ven
 		&i.Theme,
 		&i.Photos,
 		&i.Currency,
+		&i.OutsideValleyFeeCents,
 	)
 	return i, err
 }
@@ -1102,7 +1109,7 @@ func (q *Queries) UpdateVendor(ctx context.Context, arg UpdateVendorParams) (Ven
 const updateVendorProfile = `-- name: UpdateVendorProfile :one
 UPDATE vendors SET location = $2, description = $3, logo_url = $4, banner_url = $5, theme = $6, photos = $7
 WHERE id = $1
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency, outside_valley_fee_cents
 `
 
 type UpdateVendorProfileParams struct {
@@ -1149,27 +1156,30 @@ func (q *Queries) UpdateVendorProfile(ctx context.Context, arg UpdateVendorProfi
 		&i.Theme,
 		&i.Photos,
 		&i.Currency,
+		&i.OutsideValleyFeeCents,
 	)
 	return i, err
 }
 
 const updateVendorShipping = `-- name: UpdateVendorShipping :one
-UPDATE vendors SET cod_fee_cents = $1, ups_enabled = $2,
-                   ship_from_address_id = $3
-WHERE id = $4
-RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency
+UPDATE vendors SET cod_fee_cents = $1, outside_valley_fee_cents = $2,
+                   ups_enabled = $3, ship_from_address_id = $4
+WHERE id = $5
+RETURNING id, org_id, name, slug, location, notification_email, cod_enabled, commission_bps, dispatch_sla, active, created_at, description, logo_url, banner_url, ship_from_address_id, cod_fee_cents, ups_enabled, theme, photos, currency, outside_valley_fee_cents
 `
 
 type UpdateVendorShippingParams struct {
-	CodFeeCents       int64         `json:"cod_fee_cents"`
-	UpsEnabled        bool          `json:"ups_enabled"`
-	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
-	ID                uuid.UUID     `json:"id"`
+	CodFeeCents           int64         `json:"cod_fee_cents"`
+	OutsideValleyFeeCents *int64        `json:"outside_valley_fee_cents"`
+	UpsEnabled            bool          `json:"ups_enabled"`
+	ShipFromAddressID     uuid.NullUUID `json:"ship_from_address_id"`
+	ID                    uuid.UUID     `json:"id"`
 }
 
 func (q *Queries) UpdateVendorShipping(ctx context.Context, arg UpdateVendorShippingParams) (Vendor, error) {
 	row := q.db.QueryRow(ctx, updateVendorShipping,
 		arg.CodFeeCents,
+		arg.OutsideValleyFeeCents,
 		arg.UpsEnabled,
 		arg.ShipFromAddressID,
 		arg.ID,
@@ -1196,6 +1206,7 @@ func (q *Queries) UpdateVendorShipping(ctx context.Context, arg UpdateVendorShip
 		&i.Theme,
 		&i.Photos,
 		&i.Currency,
+		&i.OutsideValleyFeeCents,
 	)
 	return i, err
 }
