@@ -3,52 +3,53 @@
 import Image from "next/image";
 import Link from "next/link";
 import { isRemote, money } from "@/lib/format";
-import type { Category, ProductSummary } from "@/lib/types";
-import { sorts, useProductFilter } from "@/lib/use-product-filter";
-import { Button } from "./ds/button";
+import { sorts } from "@/lib/shop";
+import type { ProductSummary } from "@/lib/types";
+import { useShop, type ShopProps } from "@/lib/use-shop";
 import { Card } from "./ds/card";
 import { EmptyState } from "./ds/empty-state";
 import { Box } from "./ds/icons";
 import { Select } from "./ds/select";
+import { FromStart, LoadMore } from "./load-more";
 
 /**
- * Product grid with category filter and sort. On a vendor page (vendorPage)
- * cards leave out the vendor name and only categories that vendor sells are offered.
+ * Product grid with category filter and sort; more products load while scrolling.
+ * On a vendor page (vendor) cards leave out the vendor name.
  */
-export function Storefront({ products, categories, vendorPage = false }: { products: ProductSummary[]; categories: Category[]; vendorPage?: boolean }) {
-  const { filters, active, setActive, sort, setSort, visible } = useProductFilter(products, categories, vendorPage);
+export function Storefront(props: ShopProps) {
+  const { filters, sort, setSort, pending, rows, rowsRef, more, href } = useShop(props);
 
   return (
     <div className="flex flex-col gap-4 font-sans text-body-1 text-body md:gap-6">
       <div className="flex items-center gap-3">
         <nav aria-label="Product categories" className="no-scrollbar -my-1 -ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1 pl-4 md:-ml-1 md:pl-1">
           {filters.map((c) => (
-            <Button
-              variant="bare"
-              key={c.slug}
-              aria-pressed={c.slug === active}
-              onClick={() => setActive(c.slug)}
-              className="h-8 shrink-0 cursor-pointer rounded-full border border-control px-3.5 font-semibold text-body transition-colors duration-150 hover:border-control-hover hover:text-heading aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-hover focus-ring"
+            <Link
+              key={c.link.href}
+              {...c.link}
+              className="inline-flex h-8 shrink-0 items-center rounded-full border border-control px-3.5 font-semibold text-body transition-colors duration-150 hover:border-control-hover hover:text-heading aria-[current=true]:border-primary aria-[current=true]:bg-primary-subtle aria-[current=true]:text-primary-hover focus-ring"
             >
               {c.name}
-            </Button>
+            </Link>
           ))}
         </nav>
         <Select aria-label="Sort products" value={sort} onChange={setSort} options={sorts} align="end" />
       </div>
 
-      <ul className="grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-3">
-        {visible.map((p, i) => (
+      <FromStart page={props.shop.page} href={href} />
+      <ul ref={rowsRef} aria-busy={pending} className="grid grid-cols-2 gap-3 transition-opacity duration-150 aria-busy:opacity-60 md:gap-6 lg:grid-cols-3">
+        {rows.map((p, i) => (
           <li key={p.id}>
-            <ProductCard product={p} priority={i < 3} showVendor={!vendorPage} />
+            <ProductCard product={p} priority={i < 3} showVendor={!props.vendor} />
           </li>
         ))}
       </ul>
-      {visible.length === 0 && (
+      {more.total === 0 && (
         <Card>
-          <EmptyState icon={Box} tone={products.length === 0 ? "new" : "neutral"} title={products.length === 0 ? "No products here yet" : "No products in this category yet"} />
+          <EmptyState icon={Box} tone={props.shop.category ? "neutral" : "new"} title={props.shop.category ? "No products in this category yet" : "No products here yet"} />
         </Card>
       )}
+      <LoadMore more={more} noun="products" href={href} />
     </div>
   );
 }

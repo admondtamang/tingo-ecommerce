@@ -108,10 +108,19 @@ type AccountOrder struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// GET /store/account/orders — the signed-in customer's last 50 orders.
+// GET /store/account/orders?page=&per_page=&sort= — the signed-in customer's orders.
 func (h *handler) accountOrders(c echo.Context) error {
-	uid, _ := auth.UserID(c)
-	rows, err := h.q.ListUserOrders(c.Request().Context(), uuid.NullUUID{UUID: uid, Valid: true})
+	l, err := httpx.ParseList(c, httpx.ListSpec{Sorts: []string{"created_at"}, DefaultSort: "-created_at", PerPage: 24})
+	if err != nil {
+		return err
+	}
+	id, _ := auth.UserID(c)
+	uid := uuid.NullUUID{UUID: id, Valid: true}
+	total, err := h.q.CountUserOrders(c.Request().Context(), uid)
+	if err != nil {
+		return fmt.Errorf("count user orders: %w", err)
+	}
+	rows, err := h.q.ListUserOrders(c.Request().Context(), db.ListUserOrdersParams{UserID: uid, Sort: l.Sort, Lim: l.Limit(), Off: l.Offset()})
 	if err != nil {
 		return fmt.Errorf("list user orders: %w", err)
 	}
@@ -119,5 +128,5 @@ func (h *handler) accountOrders(c echo.Context) error {
 	for _, r := range rows {
 		out = append(out, AccountOrder{Number: r.Number, Total: r.TotalCents, Currency: r.Currency, ItemCount: r.ItemCount, Statuses: r.Statuses, CreatedAt: r.CreatedAt})
 	}
-	return c.JSON(http.StatusOK, out)
+	return c.JSON(http.StatusOK, httpx.NewListResponse(l, out, total))
 }

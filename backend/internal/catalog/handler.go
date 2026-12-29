@@ -25,15 +25,15 @@ type handler struct {
 func Register(g *echo.Group, d app.Deps) {
 	h := &handler{q: d.Q, storage: d.Storage}
 	g.GET("/categories", h.listCategories)
-	g.GET("/products", h.listProducts)
+	g.GET("/products", h.listProductPage)
 	g.GET("/products/:slug", h.getProduct)
-	g.GET("/vendors", h.listVendors)
+	g.GET("/vendors", h.listVendorPage)
 	g.GET("/vendors/:slug", h.getVendor)
 	g.GET("/images/products/:product/:file", h.getImage)
 }
 
-// RegisterAPI mounts the catalog for other websites under /v1. Its product
-// list is paged from the start: adding pages later would break them.
+// RegisterAPI mounts the catalog for other websites under /v1. Its vendor
+// list has no pages: adding them now would break those websites.
 func RegisterAPI(g *echo.Group, d app.Deps) {
 	h := &handler{q: d.Q, storage: d.Storage}
 	g.GET("/categories", h.listCategories)
@@ -62,8 +62,9 @@ func (h *handler) getImage(c echo.Context) error {
 	return c.Stream(http.StatusOK, contentType, body)
 }
 
+// GET /store/categories?vendor=, /v1/categories?vendor=
 func (h *handler) listCategories(c echo.Context) error {
-	rows, err := h.q.ListCategories(c.Request().Context())
+	rows, err := h.q.ListStoreCategories(c.Request().Context(), param(c, "vendor"))
 	if err != nil {
 		return fmt.Errorf("list categories: %w", err)
 	}
@@ -84,27 +85,19 @@ func (h *handler) listCategories(c echo.Context) error {
 	return c.JSON(http.StatusOK, out)
 }
 
-func (h *handler) listProducts(c echo.Context) error {
-	out, err := h.products(c, db.ListStoreProductsParams{CategorySlug: param(c, "category"), VendorSlug: param(c, "vendor")})
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, out)
-}
-
-// GET /v1/products?vendor=&category=&page=&per_page=&sort=
+// GET /store/products?vendor=&category=&page=&per_page=&sort=, /v1/products
 func (h *handler) listProductPage(c echo.Context) error {
-	l, err := httpx.ParseList(c, httpx.ListSpec{Sorts: []string{"created_at"}, DefaultSort: "created_at", PerPage: 50})
+	l, err := httpx.ParseList(c, httpx.ListSpec{Sorts: []string{"created_at", "price"}, DefaultSort: "created_at", PerPage: 50})
 	if err != nil {
 		return err
 	}
-	category, vendor, limit := param(c, "category"), param(c, "vendor"), l.Limit()
+	category, vendor := param(c, "category"), param(c, "vendor")
 	total, err := h.q.CountStoreProducts(c.Request().Context(), db.CountStoreProductsParams{CategorySlug: category, VendorSlug: vendor})
 	if err != nil {
 		return fmt.Errorf("count products: %w", err)
 	}
 	items, err := h.products(c, db.ListStoreProductsParams{
-		CategorySlug: category, VendorSlug: vendor, Newest: l.Sort == "-created_at", Lim: &limit, Off: l.Offset(),
+		CategorySlug: category, VendorSlug: vendor, Sort: l.Sort, Lim: l.Limit(), Off: l.Offset(),
 	})
 	if err != nil {
 		return err
@@ -223,17 +216,44 @@ func param(c echo.Context, name string) *string {
 	return nil
 }
 
-func (h *handler) listVendors(c echo.Context) error {
-	rows, err := h.q.ListStoreVendors(c.Request().Context())
+// GET /store/vendors?page=&per_page=&sort=
+func (h *handler) listVendorPage(c echo.Context) error {
+	l, err := httpx.ParseList(c, httpx.ListSpec{Sorts: []string{"name"}, DefaultSort: "name", PerPage: 24})
 	if err != nil {
-		return fmt.Errorf("list vendors: %w", err)
+		return err
+	}
+	total, err := h.q.CountStoreVendors(c.Request().Context())
+	if err != nil {
+		return fmt.Errorf("count vendors: %w", err)
+	}
+	limit := l.Limit()
+	items, err := h.vendors(c, db.ListStoreVendorsParams{Sort: l.Sort, Lim: &limit, Off: l.Offset()})
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, httpx.NewListResponse(l, items, total))
+}
+
+// GET /v1/vendors: all of them, by name.
+func (h *handler) listVendors(c echo.Context) error {
+	out, err := h.vendors(c, db.ListStoreVendorsParams{Sort: "name"})
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+func (h *handler) vendors(c echo.Context, p db.ListStoreVendorsParams) ([]VendorSummary, error) {
+	rows, err := h.q.ListStoreVendors(c.Request().Context(), p)
+	if err != nil {
+		return nil, fmt.Errorf("list vendors: %w", err)
 	}
 	out := make([]VendorSummary, 0, len(rows))
 	for _, v := range rows {
 		out = append(out, VendorSummary{ID: v.ID, Name: v.Name, Slug: v.Slug, Location: v.Location,
 			Description: v.Description, LogoURL: v.LogoUrl, ProductCount: v.ProductCount})
 	}
-	return c.JSON(http.StatusOK, out)
+	return out, nil
 }
 
 // getVendor is a vendor page's head. Inactive vendors are not found.

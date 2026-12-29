@@ -1,28 +1,30 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getVendor, listCategories, listProducts } from "@/lib/api";
+import { readShop, shopParams } from "@/lib/shop";
 import { Skeleton } from "./ds/spinner";
 import { Storefront } from "./storefront";
 import { VendorHero } from "./vendor-page";
 
 /** A vendor's banner, facts and products on TINGO (/vendors/[slug]). */
-export function VendorShop({ slug }: { slug: Promise<string> }) {
+export function VendorShop(props: PageProps<"/vendors/[slug]">) {
   return (
     <Suspense fallback={<VendorSkeleton />}>
-      <VendorContent slug={slug} />
+      <VendorContent {...props} />
     </Suspense>
   );
 }
 
 /** Live: the vendor's active products, prices and stock on every request. */
-async function VendorContent({ slug: slugPromise }: { slug: Promise<string> }) {
-  const slug = await slugPromise;
-  const [vendor, products, categories] = await Promise.all([getVendor(slug), listProducts({ vendor: slug }), listCategories()]);
+async function VendorContent({ params, searchParams }: PageProps<"/vendors/[slug]">) {
+  const [{ slug }, search] = await Promise.all([params, searchParams]);
+  const shop = readShop(search);
+  const [vendor, products, categories] = await Promise.all([getVendor(slug), listProducts(shopParams(shop, slug)), listCategories(slug)]);
   if (!vendor) notFound();
   return (
     <>
       <VendorHero vendor={vendor} />
-      <Storefront products={products} categories={categories} vendorPage />
+      <Storefront products={products} categories={categories} shop={shop} path={`/vendors/${slug}`} vendor={slug} />
     </>
   );
 }

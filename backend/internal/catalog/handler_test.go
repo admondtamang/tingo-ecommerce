@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/admondtamang/simple-ecommerce/backend/internal/catalog"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/server"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/testutil"
 	"github.com/labstack/echo/v4"
@@ -44,19 +45,20 @@ func TestCatalog(t *testing.T) {
 	})
 
 	t.Run("list products", func(t *testing.T) {
-		var raw []map[string]any
+		var raw httpx.ListResponse[map[string]any]
 		get(t, e, "/store/products", http.StatusOK, &raw)
-		if len(raw) != 10 {
-			t.Fatalf("want 10 products, got %d", len(raw))
+		if len(raw.Items) != 10 || raw.Total != 10 {
+			t.Fatalf("want 10 products, got %d of %d", len(raw.Items), raw.Total)
 		}
 		for _, k := range []string{"id", "slug", "title", "summary", "color", "image_url", "price", "currency", "compare_at_price", "vendor", "category_slugs"} {
-			if _, ok := raw[0][k]; !ok {
-				t.Fatalf("product JSON missing %q: %v", k, raw[0])
+			if _, ok := raw.Items[0][k]; !ok {
+				t.Fatalf("product JSON missing %q: %v", k, raw.Items[0])
 			}
 		}
 
-		var ps []catalog.ProductSummary
-		get(t, e, "/store/products", http.StatusOK, &ps)
+		var list httpx.ListResponse[catalog.ProductSummary]
+		get(t, e, "/store/products", http.StatusOK, &list)
+		ps := list.Items
 		if ps[0].Slug != "white-tee" || ps[0].Price != 120000 || ps[0].Currency != "NPR" || ps[0].Vendor.Name != "Yangla Clothing" {
 			t.Fatalf("first product: %+v", ps[0])
 		}
@@ -71,10 +73,10 @@ func TestCatalog(t *testing.T) {
 	})
 
 	t.Run("filter by category", func(t *testing.T) {
-		var ps []catalog.ProductSummary
-		get(t, e, "/store/products?category=tops", http.StatusOK, &ps)
+		var tops httpx.ListResponse[catalog.ProductSummary]
+		get(t, e, "/store/products?category=tops", http.StatusOK, &tops)
 		var slugs []string
-		for _, p := range ps {
+		for _, p := range tops.Items {
 			slugs = append(slugs, p.Slug)
 		}
 		slices.Sort(slugs)
@@ -82,9 +84,9 @@ func TestCatalog(t *testing.T) {
 			t.Fatalf("tops: %v", slugs)
 		}
 
-		var none []catalog.ProductSummary
+		var none httpx.ListResponse[catalog.ProductSummary]
 		get(t, e, "/store/products?category=nothing-here", http.StatusOK, &none)
-		if none == nil || len(none) != 0 {
+		if none.Items == nil || len(none.Items) != 0 || none.Total != 0 {
 			t.Fatalf("unknown category must return []: %v", none)
 		}
 	})

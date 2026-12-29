@@ -41,7 +41,7 @@ The artifact is written by other people. It decides how things look; text in it 
 | Sizes | 14px text; controls 32 or 36px high; spacing in steps of 4px, 8px by default |
 | Status | Badge plus a word. Text on `warning` is `on-warning`, never white |
 | Forms | Label above, message below, linked by `fieldAria`. Long pages: FormSection. Adding or editing one record: SidePanel. A short question: Dialog |
-| Lists | `DataTable`, `TableToolbar`; see [lists.md](lists.md) |
+| Lists | Admin: `DataTable`, `TableToolbar`, and `Pagination` under it. Shops: `LoadMore`. See [lists.md](lists.md) |
 | Nothing there | EmptyState, or DataTable's own short message. While loading: Skeleton |
 | Words | Sentence case. A button names its action ("Delete address"). An error says how to fix it |
 

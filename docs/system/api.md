@@ -7,10 +7,11 @@ allowed Origin, except on `/v1`. Lists follow [lists.md](lists.md).
 ## Public store (`/store`)
 | Route | Purpose |
 |---|---|
-| `GET /store/categories` | Category tree |
-| `GET /store/products` | Active products (category, vendor filters) |
+| `GET /store/categories` | Category tree, not paged. `?vendor=<slug>`: only the categories in which that vendor has an active product, and the parents of those subcategories; unknown vendor: `[]` |
+| `GET /store/products` | Active products, paged ([lists.md](lists.md)): 50 per page; `vendor` and `category` filters (a category includes its subcategories). Sort `created_at` (default, oldest first), `-created_at`, `price`, `-price` (both: dollars first, then by amount) |
 | `GET /store/products/:slug` | Product detail with sizes and stock |
-| `GET /store/vendors` · `GET /store/vendors/:slug` | Vendor directory and vendor page (with `theme` and `photos` of its own site) |
+| `GET /store/vendors` | Vendor directory: active vendors with an active product. Paged, 24 per page, sort `name` (default) or `-name` |
+| `GET /store/vendors/:slug` | Vendor page (with `theme` and `photos` of its own site) |
 | `GET /store/cart` | Current cart (guest `Cart-Token` header or session) |
 | `POST /store/cart/items` `{variant_id, quantity, replace_cart?}` · `PATCH/DELETE /store/cart/items/:id` | Add, change quantity, remove. An item in another currency than the cart's: 409 `currency_mismatch` with the cart; with `replace_cart: true` the cart is emptied first (coupon and contact stay) |
 | `POST/DELETE /store/cart/coupon` | Apply / remove a coupon |
@@ -18,7 +19,7 @@ allowed Origin, except on `/v1`. Lists follow [lists.md](lists.md).
 | `PUT /store/cart/shipping` `{method, area?}` | Choose `cod` or `ups`, and `inside_valley` or `outside_valley` when the options carry an `area` (left out: the stored one stays; unknown: 422 on `area`); 409 `shipping_unavailable` with the cart when not available |
 | `POST /store/checkout` `{expected_total, expected_currency?}` | Place the order from the cart ([cart-checkout.md](cart-checkout.md)); 409 `total_changed` when either differs; 422 on `delivery_area` when an area still has to be picked |
 | `GET /store/orders/:number` | Order page (access key for guests, or the owner's session). Each `vendor_orders[]` has its `id`, `status` and `tracking` ([orders-emails.md](orders-emails.md#tracking)) |
-| `GET /store/account/orders` | Signed-in customer's orders |
+| `GET /store/account/orders` | All orders of the signed-in customer. Paged, 24 per page, sort `-created_at` (default) or `created_at` |
 | `GET /store/images/products/:product/:file` | An uploaded product image, read from the private bucket; cached for a year (names are never reused) |
 | `GET /store/geo/autocomplete?q=&country=` | Address suggestions ([addresses.md](addresses.md)); rate limited |
 | `GET/POST /store/account/addresses` · `PUT/DELETE …/:id` · `POST …/:id/default` | Customer address book (signed in) |
@@ -33,8 +34,8 @@ What developers read: [integration.md](../integration.md). The same handlers as 
 
 | Route | Differs from `/store` |
 |---|---|
-| `GET /v1/products` | Paged ([lists.md](lists.md)): 50 per page, sort `created_at` or `-created_at`; `vendor` and `category` filters |
-| `GET /v1/products/:slug` · `/v1/vendors` · `/v1/categories` | Same |
+| `GET /v1/products` · `/v1/products/:slug` · `/v1/categories` | Same |
+| `GET /v1/vendors` | A plain list of all vendors by name, not paged: other websites rely on it |
 | `/v1/cart`, `/v1/cart/items`, `/coupon`, `/customer`, `/shipping` | Same; only carts made with this key |
 | `POST /v1/checkout` | Same body. A cart that was already ordered answers its order again ([cart-checkout.md](cart-checkout.md#shop-api-v1)) |
 | `GET /v1/orders/:number` | The access key comes in the `Order-Key` header |
@@ -99,4 +100,4 @@ Text: key → on → address → limit → handler. CORS lets any website pass t
 
 `GET /healthz` — liveness.
 
-Verified against: branch `r-vendor-carrier`, 2026-12-29 (plan T: carrier setting); `s-shop-api` (plan S: shop API); the rest `r-order-history` (plan R), same day
+Verified against: plan V, API of release 2 (`/store` lists), 2026-12-29; branch `r-vendor-carrier`, 2026-12-29 (plan T: carrier setting); `s-shop-api` (plan S: shop API); the rest `r-order-history` (plan R), same day

@@ -85,7 +85,7 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 |---|---|
 | `money(cents, currency)`: `$74.00`; `Rs 1,200`, and `Rs 1,200.50` only when there are paisa. The currency is required, so the type check finds a screen that forgets it | `lib/format.ts` |
 | Amount fields accept `1200`, `1,200.50`, `$48` and `Rs 1,200`. The sign is dropped, it does not choose the currency | `parseMoney` in `lib/form.ts` |
-| Sorting by price puts dollars first, in both directions, then sorts by amount | `lib/use-product-filter.ts`, used by the store and both vendor themes |
+| Sorting by price puts dollars first, in both directions, then sorts by amount | The API (`ListStoreProducts`), for the store and both vendor themes |
 | Adding an item in another currency is refused (409 `currency_mismatch`). The page offers "Start a new cart" (same request with `replace_cart`) and "Go to cart" | `lib/use-purchase.ts` (what happens), `product-purchase.tsx` and `vendor-themes/shared/purchase.tsx` (how it looks) |
 | A cart that is mixed anyway: flagged items show their own currency and the server's message, and checkout stays closed until they are removed | `components/cart-view.tsx`, `components/checkout-view.tsx` |
 | Checkout sends `expected_currency` with `expected_total` | `components/checkout-view.tsx` |
@@ -113,10 +113,11 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 | `admin/admin-shell.tsx` | Sidebar, vendor switcher, user menu, header with breadcrumb, the "acting as" banner. `--shell-top` is the height of what sticks above it |
 | `admin/{orgs,vendors,coupons,categories,audit}-view.tsx` | The platform lists; adding and editing in a SidePanel |
 | `admin/product-form-view.tsx`, `product-sizes.tsx`, `product-images.tsx` | Product editor (sizes, stock deltas, optimistic lock, optional Shipping: weight oz/kg, size mm/cm, free shipping, image upload/delete/reorder, variant image picker) |
+| `load-more.tsx`, `lib/use-shop.ts` | Lists that grow while scrolling, in TINGO's shop and the vendor themes ([lists.md](lists.md#shops-more-while-scrolling)) |
 | `site-header.tsx` | TINGO's store header; each step towards the order drops more of its links |
 | `vendor-shop.tsx`, `product-details.tsx` | Bodies of TINGO's vendor and product pages. Vendor shops have their own |
 | `status-badge.tsx`, `item-row.tsx`, `quantity-stepper.tsx`, `product-gallery.tsx` | Small store parts the design system does not have |
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: branch `u-design-system`, 2026-12-29 (layouts, themes, components). Earlier: branch `s-shop-api`, 2026-12-29 (Developer settings); branch `r-order-history`, same day (lint, type check, build; plan R's screens in a browser, 1440 and 375 px); theme picker and vendor sites: branch `n-theme-picker`, same day
+Verified against: branch `v-shop-scrolling`, 2026-12-29 (shop lists); `u-design-system`, same day (layouts, themes, components). Earlier: branch `s-shop-api`, 2026-12-29 (Developer settings); branch `r-order-history`, same day (lint, type check, build; plan R's screens in a browser, 1440 and 375 px); theme picker and vendor sites: branch `n-theme-picker`, same day

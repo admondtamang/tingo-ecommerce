@@ -185,6 +185,20 @@ func (q *Queries) CountStoreProducts(ctx context.Context, arg CountStoreProducts
 	return count, err
 }
 
+const countStoreVendors = `-- name: CountStoreVendors :one
+SELECT count(*)
+FROM vendors v
+WHERE v.active AND EXISTS (SELECT 1 FROM products p WHERE p.vendor_id = v.id AND p.status = 'active')
+`
+
+// Same vendors as ListStoreVendors.
+func (q *Queries) CountStoreVendors(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countStoreVendors)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createProduct = `-- name: CreateProduct :one
 INSERT INTO products (vendor_id, title, slug, summary, description, color, image_url, status,
                       cod_eligible, currency, price_cents, compare_at_cents, attributes,
@@ -841,6 +855,53 @@ func (q *Queries) ListPlatformProducts(ctx context.Context, arg ListPlatformProd
 	return items, nil
 }
 
+const listStoreCategories = `-- name: ListStoreCategories :many
+SELECT c.id, c.parent_id, c.name, c.slug
+FROM categories c
+WHERE $1::text IS NULL OR c.id IN (
+        SELECT unnest(ARRAY[own.id, own.parent_id])
+        FROM products p
+        JOIN vendors v ON v.id = p.vendor_id
+        JOIN product_categories pc ON pc.product_id = p.id
+        JOIN categories own ON own.id = pc.category_id
+        WHERE p.status = 'active' AND v.active AND v.slug = $1)
+ORDER BY c.position, c.name
+`
+
+type ListStoreCategoriesRow struct {
+	ID       uuid.UUID     `json:"id"`
+	ParentID uuid.NullUUID `json:"parent_id"`
+	Name     string        `json:"name"`
+	Slug     string        `json:"slug"`
+}
+
+// With a vendor: only those in which ListStoreProducts finds something of
+// theirs, so a category or the parent of one.
+func (q *Queries) ListStoreCategories(ctx context.Context, vendorSlug *string) ([]ListStoreCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, listStoreCategories, vendorSlug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoreCategoriesRow{}
+	for rows.Next() {
+		var i ListStoreCategoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Name,
+			&i.Slug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStoreProducts = `-- name: ListStoreProducts :many
 
 SELECT p.id, p.slug, p.title, p.summary, p.color, p.image_url, p.price_cents, p.compare_at_cents,
@@ -856,16 +917,21 @@ WHERE p.status = 'active' AND v.active
         LEFT JOIN categories parent ON parent.id = c.parent_id
         WHERE pc.product_id = p.id
           AND (c.slug = $2 OR parent.slug = $2)))
-ORDER BY CASE WHEN $3::bool THEN p.created_at END DESC, p.created_at, p.title, p.id
-LIMIT $5::int OFFSET $4::int
+ORDER BY
+  CASE WHEN $3::text = '-created_at' THEN p.created_at END DESC,
+  CASE WHEN $3::text IN ('price', '-price') THEN v.currency <> 'USD' END,
+  CASE WHEN $3::text = 'price'       THEN p.price_cents END ASC,
+  CASE WHEN $3::text = '-price'      THEN p.price_cents END DESC,
+  p.created_at, p.title, p.id
+LIMIT $5 OFFSET $4
 `
 
 type ListStoreProductsParams struct {
 	VendorSlug   *string `json:"vendor_slug"`
 	CategorySlug *string `json:"category_slug"`
-	Newest       bool    `json:"newest"`
+	Sort         string  `json:"sort"`
 	Off          int32   `json:"off"`
-	Lim          *int32  `json:"lim"`
+	Lim          int32   `json:"lim"`
 }
 
 type ListStoreProductsRow struct {
@@ -885,12 +951,13 @@ type ListStoreProductsRow struct {
 
 // ── Storefront ─────────────────────────────────────────────────────
 // Active products of active vendors; a category filter also matches its
-// children. Optionally one vendor's (vendor page), and one page of them (/v1; no limit: all).
+// children. Optionally one vendor's (vendor page). Price sorts put dollars
+// first both ways: amounts in different currencies do not compare.
 func (q *Queries) ListStoreProducts(ctx context.Context, arg ListStoreProductsParams) ([]ListStoreProductsRow, error) {
 	rows, err := q.db.Query(ctx, listStoreProducts,
 		arg.VendorSlug,
 		arg.CategorySlug,
-		arg.Newest,
+		arg.Sort,
 		arg.Off,
 		arg.Lim,
 	)
@@ -932,8 +999,15 @@ FROM vendors v
 JOIN products p ON p.vendor_id = v.id AND p.status = 'active'
 WHERE v.active
 GROUP BY v.id
-ORDER BY v.name
+ORDER BY CASE WHEN $1::text = '-name' THEN v.name END DESC, v.name, v.id
+LIMIT $3::int OFFSET $2::int
 `
+
+type ListStoreVendorsParams struct {
+	Sort string `json:"sort"`
+	Off  int32  `json:"off"`
+	Lim  *int32 `json:"lim"`
+}
 
 type ListStoreVendorsRow struct {
 	ID           uuid.UUID `json:"id"`
@@ -946,8 +1020,9 @@ type ListStoreVendorsRow struct {
 }
 
 // The vendor directory: active vendors with at least one active product.
-func (q *Queries) ListStoreVendors(ctx context.Context) ([]ListStoreVendorsRow, error) {
-	rows, err := q.db.Query(ctx, listStoreVendors)
+// One page of them, or all without a limit (/v1).
+func (q *Queries) ListStoreVendors(ctx context.Context, arg ListStoreVendorsParams) ([]ListStoreVendorsRow, error) {
+	rows, err := q.db.Query(ctx, listStoreVendors, arg.Sort, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

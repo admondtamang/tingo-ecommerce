@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 import { authApi, errorMessage } from "@/lib/api";
 import { apiFailure, type FieldErrors } from "@/lib/form";
 import { money, orderStatus } from "@/lib/format";
-import type { AccountOrder } from "@/lib/types";
+import { PER_PAGE } from "@/lib/shop";
+import type { AccountOrder, ListResponse } from "@/lib/types";
+import { useLoadMore } from "@/lib/use-load-more";
 import { hardNavigate, useAccount } from "../account-provider";
 import { Button, ButtonLink } from "../ds/button";
 import { Card } from "../ds/card";
@@ -16,14 +18,16 @@ import { ArrowRight2, Box, Element3, LogoutCurve } from "../ds/icons";
 import { InlineAlert } from "../ds/inline-alert";
 import { Skeleton } from "../ds/spinner";
 import { ThemeToggle } from "../ds/theme-toggle";
+import { LoadMore } from "../load-more";
 import { AddressBook } from "./address-book";
 
+const ordersPage = (page: number) => authApi.orders({ page, per_page: PER_PAGE });
 const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 export function AccountView() {
   const router = useRouter();
   const { account, refresh } = useAccount();
-  const [orders, setOrders] = useState<AccountOrder[] | null>(null);
+  const [orders, setOrders] = useState<ListResponse<AccountOrder> | null>(null);
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -33,7 +37,7 @@ export function AccountView() {
   useEffect(() => {
     if (!account) return;
     let alive = true;
-    authApi.orders().then(
+    ordersPage(1).then(
       (o) => alive && setOrders(o),
       (e) => alive && setOrdersError(errorMessage(e)),
     );
@@ -76,7 +80,7 @@ export function AccountView() {
             </h2>
             {ordersError && <InlineAlert tone="error" live>{ordersError}</InlineAlert>}
             {orders === null && !ordersError && <Skeleton className="h-24" />}
-            {orders?.length === 0 && (
+            {orders?.total === 0 && (
               <EmptyState
                 small
                 as="h3"
@@ -91,24 +95,7 @@ export function AccountView() {
                 Your orders and where they are will show here.
               </EmptyState>
             )}
-            {orders && orders.length > 0 && (
-              <ul className="flex flex-col divide-y divide-divider">
-                {orders.map((o) => (
-                  <li key={o.number}>
-                    <Link href={`/orders/${o.number}`} className="-mx-2 flex items-center gap-4 rounded-lg px-2 py-3 hover:bg-surface-muted focus-ring">
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-semibold text-heading tabular-nums">{o.number}</span>
-                        <span className="block text-muted">
-                          {dateFmt.format(new Date(o.created_at))} · {o.item_count} item{o.item_count === 1 ? "" : "s"} · {orderStatus(o.statuses)}
-                        </span>
-                      </span>
-                      <span className="text-heading tabular-nums">{money(o.total, o.currency)}</span>
-                      <ArrowRight2 className="size-4 text-icon-default" aria-hidden="true" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {orders && orders.total > 0 && <OrderList first={orders} />}
           </Card>
           <AddressBook />
         </div>
@@ -123,6 +110,32 @@ export function AccountView() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The newest orders; older ones load while scrolling. */
+function OrderList({ first }: { first: ListResponse<AccountOrder> }) {
+  const { rows, rowsRef, more } = useLoadMore({ id: "orders", first, load: ordersPage, rowKey: (o) => o.number });
+  return (
+    <>
+      <ul ref={rowsRef} className="flex flex-col divide-y divide-divider">
+        {rows.map((o) => (
+          <li key={o.number}>
+            <Link href={`/orders/${o.number}`} className="-mx-2 flex items-center gap-4 rounded-lg px-2 py-3 hover:bg-surface-muted focus-ring">
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-heading tabular-nums">{o.number}</span>
+                <span className="block text-muted">
+                  {dateFmt.format(new Date(o.created_at))} · {o.item_count} item{o.item_count === 1 ? "" : "s"} · {orderStatus(o.statuses)}
+                </span>
+              </span>
+              <span className="text-heading tabular-nums">{money(o.total, o.currency)}</span>
+              <ArrowRight2 className="size-4 text-icon-default" aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <LoadMore more={more} noun="orders" />
+    </>
   );
 }
 

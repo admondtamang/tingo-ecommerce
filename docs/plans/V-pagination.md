@@ -1,6 +1,6 @@
 # V — Pages in every admin list, endless scrolling in the shops
 
-Status: **in progress**, approved 2026-12-29
+Status: **built**, approved 2026-12-29 (release 1: branch `v-pagination`, release 2: `v-shop-scrolling`)
 Touches: [lists](../system/lists.md), [api](../system/api.md), [web](../system/web.md), [design](../system/design.md)
 
 **TL;DR** — Every admin list gets a page bar that is always visible. Most lists already have one, but it hides while everything fits on
@@ -30,7 +30,7 @@ Nobody meets a list that ends without saying so, or a shop page that ships its w
 | 3 | Categories, a vendor's members | Paged in the browser. Categories need every row anyway, to show the tree; members are a handful. No API change |
 | 4 | Endless scrolling | The server renders the first 24, so the page is quick and search engines see it. The browser adds the next 24 shortly before the end |
 | 5 | It pauses | After 4 loads by itself (120 products) a "Show more" button continues it. Otherwise nobody reaches the photos and footer below the Gallery grid |
-| 6 | "Show more" is a link | To `?page=2`, so it works without JavaScript, by keyboard and for search engines |
+| 6 | "Show more" is a link | To `?page=2`, for search engines, the keyboard and new tabs. *Found while building:* without JavaScript the shops show no products, before this plan too, because they stream in after the page's frame. Not changed here |
 | 7 | Category and sort | In the URL and done by the API, because the browser no longer has all products. Links can be shared, Back works |
 | 8 | "Newest" | **Shows the oldest first today** (`catalog.sql`, `ListStoreProducts`). It will really be newest first, which changes the order of the home page |
 | 9 | Price sort | As now: dollars first, then by amount |
@@ -94,7 +94,7 @@ address shows the first page, not an error.
 | `components/ds/data-table.tsx` | Page bar as in decision 1 |
 | `lib/use-load-more.ts` (new) | The states above; leaves out rows it already has. Used by all five lists |
 | `components/load-more.tsx` (new) | "Show more", loading, "Try again"; tells screen readers how many were added |
-| `lib/use-product-filter.ts` | Shrinks to the sort options and the links |
+| `lib/shop.ts`, `lib/use-shop.ts` | Replace `lib/use-product-filter.ts`: the address, the sort options and the links |
 | `storefront.tsx`, `classic/shop.tsx`, `gallery/shop.tsx`, `vendors/page.tsx`, `account-view.tsx` | Use both; each theme keeps its own look |
 | `audit-view.tsx`, `categories-view.tsx`, `members-view.tsx` | Page bar |
 
@@ -120,7 +120,7 @@ Nothing can be saved wrongly from either.
 | Audit log | Go: total with each filter | Total equals the rows |
 | Endless scrolling | Browser, 60 products, 1440 and 390 px, all three looks | 60 shown once each; pause; failed request, then "Try again"; keyboard only |
 | Back | Browser: open product 40, go back | Same place, same products |
-| Without JavaScript | Browser with it switched off | "Show more" leads through all products |
+| Search engines | Fetch each page and follow its "Show more" link | The links lead through all products |
 | Admin | Browser: every list with 0, 1, 25, 26 and 60 rows | Bar right each time |
 
 ## Steps
@@ -128,13 +128,13 @@ Nothing can be saved wrongly from either.
 |---|---|---|
 | V1 ✓ | Page bar always there, with its list of pages | 1 |
 | V2 ✓ | Audit log, categories, a vendor's members | 1 |
-| V3 | `/store/products`, `/store/categories?vendor=`; endless scrolling on TINGO and both themes | 2 |
-| V4 | `/vendors`, account orders | 2 |
+| V3 ✓ | `/store/products`, `/store/categories?vendor=`; endless scrolling on TINGO and both themes | 2 |
+| V4 ✓ | `/vendors`, account orders | 2 |
 
 Each release is committed, and its pull request opened, before the next one starts.
 
 ## Docs to update when done
-- [ ] docs/system/lists.md, api.md, web.md, design.md, docs/integration.md (new sorts)
-- [ ] CLAUDE.md: the audit log is no longer a cursor feed
-- [ ] plans/F-lists-search.md: F6 and F7 point here
-- [ ] PLAN.md row
+- [x] docs/system/lists.md, api.md, web.md, design.md, docs/integration.md (new sorts)
+- [x] CLAUDE.md: the audit log is no longer a cursor feed
+- [x] plans/F-lists-search.md: F6 and F7 point here
+- [x] PLAN.md row
