@@ -13,6 +13,7 @@ import (
 	"github.com/admondtamang/simple-ecommerce/backend/internal/cart"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/db"
 	"github.com/admondtamang/simple-ecommerce/backend/internal/httpx"
+	"github.com/admondtamang/simple-ecommerce/backend/internal/shipping"
 	"github.com/labstack/echo/v4"
 )
 
@@ -97,9 +98,9 @@ const maxCODFeeCents = 100_000 // $1,000 or Rs 1,000
 type shippingInput struct {
 	CODFeeCents           int64            `json:"cod_fee_cents"`
 	OutsideValleyFeeCents *int64           `json:"outside_valley_fee_cents"` // nil: one fee everywhere
-	UPSEnabled            bool             `json:"ups_enabled"`
-	ShipFrom              *address.Address `json:"ship_from"` // nil keeps no address (or removes it)
-	Currency              string           `json:"currency"`  // the one the fees were typed in; empty: the vendor's
+	ShippingCarrier       *string          `json:"shipping_carrier"`         // "ups" or "" (none); nil: a page from before plan T
+	ShipFrom              *address.Address `json:"ship_from"`                // nil keeps no address (or removes it)
+	Currency              string           `json:"currency"`                 // the one the fees were typed in; empty: the vendor's
 }
 
 func (h *handler) updateVendorShipping(c echo.Context) error {
@@ -107,6 +108,10 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	if err := httpx.Bind(c, &in); err != nil {
 		return err
 	}
+	if in.ShippingCarrier == nil { // saving would turn UPS off; that page has no field to show an error on
+		return httpx.New(http.StatusUnprocessableEntity, "page_outdated", "This page is out of date. Reload the page, then save again.")
+	}
+	carrier := *in.ShippingCarrier
 	v := currentVendor(c)
 	f := map[string]string{}
 	if in.CODFeeCents < 0 || in.CODFeeCents > maxCODFeeCents {
@@ -119,8 +124,13 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 		in.ShipFrom.Normalize()
 		maps.Copy(f, in.ShipFrom.Validate("ship_from."))
 	}
-	if in.UPSEnabled && in.ShipFrom == nil {
-		f["ups_enabled"] = "Add a ship-from address to ship with UPS."
+	switch {
+	case carrier == "":
+		in.ShippingCarrier = nil // stored as NULL
+	case carrier != shipping.CarrierUPS:
+		f["shipping_carrier"] = "Unknown delivery company."
+	case in.ShipFrom == nil:
+		f["shipping_carrier"] = "Add a ship-from address to ship with UPS."
 	}
 	if len(f) > 0 {
 		return httpx.Validation(f)
@@ -142,8 +152,8 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 	if err := checkCurrency(cmp.Or(in.Currency, cur.Currency), cur.Currency); err != nil {
 		return err
 	}
-	if in.UPSEnabled && cur.Currency != cart.USD { // checked under the lock: a switch may have just happened
-		return httpx.Validation(map[string]string{"ups_enabled": "UPS is only for vendors that sell in USD."})
+	if carrier == shipping.CarrierUPS && cur.Currency != cart.USD { // checked under the lock: a switch may have just happened
+		return httpx.Validation(map[string]string{"shipping_carrier": "UPS is only for vendors that sell in USD."})
 	}
 	if in.OutsideValleyFeeCents != nil && cur.Currency != cart.NPR {
 		return httpx.Validation(map[string]string{"outside_valley_fee_cents": "A fee outside Kathmandu Valley is only for vendors that sell in NPR."})
@@ -178,7 +188,7 @@ func (h *handler) updateVendorShipping(c echo.Context) error {
 		shipFrom = uuid.NullUUID{}
 	}
 	updated, err := q.UpdateVendorShipping(ctx, db.UpdateVendorShippingParams{
-		ID: v.ID, CodFeeCents: in.CODFeeCents, OutsideValleyFeeCents: in.OutsideValleyFeeCents, UpsEnabled: in.UPSEnabled, ShipFromAddressID: shipFrom,
+		ID: v.ID, CodFeeCents: in.CODFeeCents, OutsideValleyFeeCents: in.OutsideValleyFeeCents, ShippingCarrier: in.ShippingCarrier, ShipFromAddressID: shipFrom,
 	})
 	if err != nil {
 		return fmt.Errorf("update vendor shipping: %w", err)

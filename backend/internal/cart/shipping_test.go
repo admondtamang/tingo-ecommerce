@@ -41,7 +41,7 @@ func TestCartUPSShipping(t *testing.T) {
 		WITH a AS (INSERT INTO addresses (vendor_id, line1, city, state, state_code, postal_code, country_code)
 		           SELECT id, '10 Mill St', 'Portland', 'Oregon', 'OR', '97201', 'US' FROM vendors WHERE slug = 'knitlab'
 		           RETURNING id, vendor_id)
-		UPDATE vendors v SET ups_enabled = true, cod_fee_cents = 300, ship_from_address_id = a.id FROM a WHERE v.id = a.vendor_id`); err != nil {
+		UPDATE vendors v SET shipping_carrier = 'ups', cod_fee_cents = 300, ship_from_address_id = a.id FROM a WHERE v.id = a.vendor_id`); err != nil {
 		t.Fatal(err)
 	}
 	c := &client{t: t, e: server.New(d)}

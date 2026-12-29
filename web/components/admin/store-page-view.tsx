@@ -346,7 +346,7 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
   const [fee, setFee] = useState(centsToInput(initial.cod_fee_cents));
   const [areas, setAreas] = useState(initial.outside_valley_fee_cents !== null);
   const [outsideFee, setOutsideFee] = useState(centsToInput(initial.outside_valley_fee_cents));
-  const [ups, setUps] = useState(initial.ups_enabled);
+  const [ups, setUps] = useState(initial.shipping_carrier === "ups");
   const [shipFrom, setShipFrom] = useState<FullAddress>(initial.ship_from ?? emptyAddress());
   const [errors, setErrors] = useState<FieldErrors>({});
   const [note, setNote] = useState<{ tone: "info" | "error"; text: string } | null>(null);
@@ -374,14 +374,14 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
       const v = await adminApi.updateShipping(vendor.id, {
         cod_fee_cents: cents,
         outside_valley_fee_cents: outsideCents,
-        ups_enabled: ups,
+        shipping_carrier: ups ? "ups" : "",
         ship_from: hasAddress ? shipFrom : null,
         currency: initial.currency,
       });
       setFee(centsToInput(v.cod_fee_cents));
       setAreas(v.outside_valley_fee_cents !== null);
       setOutsideFee(centsToInput(v.outside_valley_fee_cents));
-      setUps(v.ups_enabled);
+      setUps(v.shipping_carrier === "ups");
       setShipFrom(v.ship_from ?? emptyAddress());
       setErrors({});
       setNote({ tone: "info", text: "Shipping settings saved." });
@@ -446,8 +446,8 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
               <input type="checkbox" className="size-5 accent-primary" checked={ups} onChange={(e) => setUps(e.target.checked)} />
               Ship with UPS
             </label>
-            {errors.ups_enabled ? (
-              <p className="mt-1 font-body text-body-sm text-error">{errors.ups_enabled}</p>
+            {errors.shipping_carrier ? (
+              <p className="mt-1 font-body text-body-sm text-error">{errors.shipping_carrier}</p>
             ) : (
               <p className="mt-1 font-body text-body-sm text-on-surface-variant">
                 Off means cash on delivery only, and UPS is not offered for carts with your products.

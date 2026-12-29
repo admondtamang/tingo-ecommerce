@@ -69,8 +69,8 @@ Text: key → on → address → limit → handler. CORS lets any website pass t
 | `GET /admin/me` | Orgs and vendors (each with its `currency`) the caller can open |
 | `POST /admin/platform/vendors/:id/act` · `POST /admin/act/exit` | Start / end masquerade |
 | `GET /admin/categories` | Categories for the product form |
-| `GET /admin/vendors/:vendor` · `PUT …/profile` | Vendor store page (GET includes `currency`, `cod_fee_cents`, `outside_valley_fee_cents`, `ups_enabled`, `ship_from`). PUT: `theme` (`classic`, `gallery`; otherwise 422) and `photos` (at most 6) keep their value when left out |
-| `PUT …/shipping` `{cod_fee_cents, outside_valley_fee_cents?, ups_enabled, ship_from, currency?}` | Vendor shipping settings; UPS needs a ship-from address and a USD vendor (422 on `ups_enabled`). `outside_valley_fee_cents`: rupee vendors only (else 422); null or left out means one fee everywhere. `currency` is the one the fee was typed in: 409 `currency_changed` after a switch |
+| `GET /admin/vendors/:vendor` · `PUT …/profile` | Vendor store page (GET includes `currency`, `cod_fee_cents`, `outside_valley_fee_cents`, `shipping_carrier` (`ups`, or null: the vendor delivers itself), `ship_from`). PUT: `theme` (`classic`, `gallery`; otherwise 422) and `photos` (at most 6) keep their value when left out |
+| `PUT …/shipping` `{cod_fee_cents, outside_valley_fee_cents?, shipping_carrier, ship_from, currency?}` | Vendor shipping settings; `shipping_carrier` is `ups` or `""` (none); UPS needs a ship-from address and a USD vendor (422 on `shipping_carrier`). Left out: 422 `page_outdated`, because that page was opened before plan T and would turn UPS off. `outside_valley_fee_cents`: rupee vendors only (else 422); null or left out means one fee everywhere. `currency` is the one the fee was typed in: 409 `currency_changed` after a switch |
 | `PUT …/currency` `{currency}` | Switch what the vendor sells in (owners only). In one transaction: currency, delivery fee 0, no outside fee, UPS off, active products → draft. Answers the vendor plus `hidden_products`; the same currency changes nothing; unknown: 422 |
 | `GET …/orders` · `GET/PATCH …/orders/:id` | Vendor orders, status changes; `currency` is the order's, `delivery_area` the area picked (or null), `tracking` the package's tracking (or null). One order also has `timeline` and `customer_history` ([orders-emails.md](orders-emails.md#order-history)) |
 | `POST …/orders/:id/notes` `{text}` | Add a private note, 1–1,000 characters (else 422 on `text`), also to a finished order. 201 with the order |
@@ -99,4 +99,4 @@ Text: key → on → address → limit → handler. CORS lets any website pass t
 
 `GET /healthz` — liveness.
 
-Verified against: branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `r-order-history` (plan R), same day
+Verified against: branch `r-vendor-carrier`, 2026-12-29 (plan T: carrier setting); `s-shop-api` (plan S: shop API); the rest `r-order-history` (plan R), same day

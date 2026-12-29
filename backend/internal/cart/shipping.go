@@ -90,7 +90,7 @@ func upsPlan(lines []db.ListCartLinesRow, cust Customer, std shipping.Package) (
 	var lineIdx = map[uuid.UUID][]db.ListCartLinesRow{}
 	for _, l := range lines {
 		switch {
-		case !l.VendorUpsEnabled:
+		case l.VendorShippingCarrier != shipping.CarrierUPS:
 			reason = ReasonVendorCODOnly
 		case !l.ShipFromAddressID.Valid && reason == "":
 			reason = ReasonNoShipFrom

@@ -192,7 +192,7 @@ ORDER BY id;
 
 -- name: UpdateVendorShipping :one
 UPDATE vendors SET cod_fee_cents = @cod_fee_cents, outside_valley_fee_cents = sqlc.narg(outside_valley_fee_cents),
-                   ups_enabled = @ups_enabled, ship_from_address_id = sqlc.narg(ship_from_address_id)
+                   shipping_carrier = sqlc.narg(shipping_carrier), ship_from_address_id = sqlc.narg(ship_from_address_id)
 WHERE id = @id
 RETURNING *;
 
@@ -225,7 +225,7 @@ SELECT currency FROM vendors WHERE id = $1 FOR SHARE;
 
 -- name: SwitchVendorCurrency :one
 -- The delivery fees were typed in the old currency, and UPS quotes are in USD.
-UPDATE vendors SET currency = $2, cod_fee_cents = 0, outside_valley_fee_cents = NULL, ups_enabled = false
+UPDATE vendors SET currency = $2, cod_fee_cents = 0, outside_valley_fee_cents = NULL, shipping_carrier = NULL
 WHERE id = $1
 RETURNING *;
 

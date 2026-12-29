@@ -14,11 +14,11 @@ import (
 )
 
 type vendorCurrency struct {
-	Currency       string `json:"currency"`
-	CodFeeCents    int64  `json:"cod_fee_cents"`
-	UpsEnabled     bool   `json:"ups_enabled"`
-	OrgName        string `json:"org_name"`
-	HiddenProducts *int   `json:"hidden_products"`
+	Currency        string `json:"currency"`
+	CodFeeCents     int64  `json:"cod_fee_cents"`
+	ShippingCarrier string `json:"shipping_carrier"` // null: ""
+	OrgName         string `json:"org_name"`
+	HiddenProducts  *int   `json:"hidden_products"`
 }
 
 type currencyRow struct {
@@ -35,7 +35,7 @@ func TestVendorCurrency(t *testing.T) {
 	hoodie, _ := variantStock(t, d, "TG-HD-420-CBL-M")
 	placeOrder(t, e, hoodie, 1)
 	addr := map[string]any{"line1": "10 Mill St", "city": "Portland", "state": "Oregon", "postal_code": "97201", "country_code": "US"}
-	ship := map[string]any{"cod_fee_cents": 300, "ups_enabled": true, "ship_from": addr}
+	ship := map[string]any{"cod_fee_cents": 300, "shipping_carrier": "ups", "ship_from": addr}
 	testutil.Expect(t, owner.Do(http.MethodPut, base+"/shipping", ship), http.StatusOK)
 	put := func(c *testutil.Client, currency string) testutil.Resp {
 		return c.Do(http.MethodPut, base+"/currency", map[string]string{"currency": currency})
@@ -60,7 +60,7 @@ func TestVendorCurrency(t *testing.T) {
 	// ── Same currency: nothing changes ────────────────────────────
 	r = put(owner, "USD")
 	testutil.Expect(t, r, http.StatusOK)
-	if v := testutil.Decode[vendorCurrency](t, r); v.Currency != "USD" || v.CodFeeCents != 300 || !v.UpsEnabled || v.HiddenProducts == nil || *v.HiddenProducts != 0 {
+	if v := testutil.Decode[vendorCurrency](t, r); v.Currency != "USD" || v.CodFeeCents != 300 || v.ShippingCarrier != "ups" || v.HiddenProducts == nil || *v.HiddenProducts != 0 {
 		t.Fatalf("same currency: %s", r.Body)
 	}
 	shop := testutil.NewClient(t, e)
@@ -69,7 +69,7 @@ func TestVendorCurrency(t *testing.T) {
 	// ── Switch: products hidden at their old price, fee 0, UPS off ─
 	r = put(owner, "NPR")
 	testutil.Expect(t, r, http.StatusOK)
-	if v := testutil.Decode[vendorCurrency](t, r); v.Currency != "NPR" || v.CodFeeCents != 0 || v.UpsEnabled || v.OrgName == "" || v.HiddenProducts == nil || *v.HiddenProducts != 2 {
+	if v := testutil.Decode[vendorCurrency](t, r); v.Currency != "NPR" || v.CodFeeCents != 0 || v.ShippingCarrier != "" || v.OrgName == "" || v.HiddenProducts == nil || *v.HiddenProducts != 2 {
 		t.Fatalf("switched: %s", r.Body)
 	}
 	testutil.Expect(t, shop.Do(http.MethodGet, "/store/products/everyday-pullover-hoodie", nil), http.StatusNotFound)
@@ -90,16 +90,16 @@ func TestVendorCurrency(t *testing.T) {
 	// ── Shipping: no UPS, and the fee is in rupees ────────────────
 	r = owner.Do(http.MethodPut, base+"/shipping", ship)
 	testutil.Expect(t, r, http.StatusUnprocessableEntity)
-	if testutil.Fields(t, r)["ups_enabled"] == "" {
+	if testutil.Fields(t, r)["shipping_carrier"] == "" {
 		t.Fatalf("UPS for an NPR vendor: %s", r.Body)
 	}
-	r = owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 100_001})
+	r = owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 100_001, "shipping_carrier": ""})
 	if f := testutil.Fields(t, r); r.Code != http.StatusUnprocessableEntity || !strings.Contains(f["cod_fee_cents"], "Rs 1,000") {
 		t.Fatalf("fee range: %s", r.Body)
 	}
-	testutil.Expect(t, owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 15000}), http.StatusOK)
+	testutil.Expect(t, owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 15000, "shipping_carrier": ""}), http.StatusOK)
 	// A Store page left open since before the switch: its fee was typed in dollars.
-	r = owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 300, "currency": "USD"})
+	r = owner.Do(http.MethodPut, base+"/shipping", map[string]any{"cod_fee_cents": 300, "shipping_carrier": "", "currency": "USD"})
 	if testutil.Expect(t, r, http.StatusConflict); !strings.Contains(string(r.Body), "currency_changed") {
 		t.Fatalf("stale fee: %s", r.Body)
 	}

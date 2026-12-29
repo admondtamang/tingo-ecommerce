@@ -1,6 +1,6 @@
 # T — Generic carrier setting on vendors (`ups_enabled` → `shipping_carrier`)
 
-Status: **in progress** (approved 2026-12-29, branch `r-vendor-carrier`). Written as plan R with migrations 17 and 18; both were taken, so it is plan T with 19 and 20.
+Status: **release 1 built, release 2 open** (approved 2026-12-29, branch `r-vendor-carrier`). Written as plan R with migrations 17 and 18; both were taken, so it is plan T with 19 and 20.
 Touches: [data-model](../system/data-model.md), [api](../system/api.md), [cart-checkout](../system/cart-checkout.md), [DEPLOY](../DEPLOY.md).
 
 ## Goal
@@ -42,6 +42,39 @@ Text: add and copy → both versions work → deploy → old column has no reade
 | 1 | `00019_vendor_shipping_carrier.sql` | add `shipping_carrier`, fill it from `ups_enabled`, `vendors_carrier_currency`, trigger `vendors_sync_carrier` | drop all of it; `ups_enabled` is still correct |
 | 2 | `00020_drop_ups_enabled.sql` | drop the trigger, its function and `ups_enabled` (Postgres drops `vendors_ups_usd` with it) | add the column, fill it from `shipping_carrier`, `vendors_ups_usd`, the trigger |
 
+#### Migration for release 2
+Kept here until then, because a file in `migrations/` would run with release 1. Tested on 2026-12-29: up, down, up, and the full suite
+of release 1 passes on it.
+```sql
+-- Plan T, release 2: nothing reads ups_enabled any more.
+
+-- +goose Up
+DROP TRIGGER vendors_sync_carrier ON vendors;
+DROP FUNCTION vendors_sync_carrier();
+ALTER TABLE vendors DROP COLUMN ups_enabled; -- and vendors_ups_usd with it
+
+-- +goose Down
+ALTER TABLE vendors ADD COLUMN ups_enabled boolean NOT NULL DEFAULT false;
+UPDATE vendors SET ups_enabled = true WHERE shipping_carrier = 'ups';
+ALTER TABLE vendors ADD CONSTRAINT vendors_ups_usd CHECK (currency = 'USD' OR NOT ups_enabled);
+-- +goose StatementBegin
+CREATE FUNCTION vendors_sync_carrier() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.shipping_carrier IS NULL AND NEW.ups_enabled THEN
+            NEW.shipping_carrier := 'ups';
+        END IF;
+    ELSIF NEW.shipping_carrier IS NOT DISTINCT FROM OLD.shipping_carrier AND NEW.ups_enabled <> OLD.ups_enabled THEN
+        NEW.shipping_carrier := CASE WHEN NEW.ups_enabled THEN 'ups' END;
+    END IF;
+    NEW.ups_enabled := NEW.shipping_carrier IS NOT DISTINCT FROM 'ups';
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER vendors_sync_carrier BEFORE INSERT OR UPDATE ON vendors
+    FOR EACH ROW EXECUTE FUNCTION vendors_sync_carrier();
+```
+
 ### API
 | Route | Before | After |
 |---|---|---|
@@ -77,7 +110,8 @@ Text: add and copy → both versions work → deploy → old column has no reade
 After T2 the version before T1 can't run any more. A rollback on Vercel goes one version back, to T1, which works.
 
 ## Docs to update when done
-- [ ] `data-model.md` (vendors row, `shipping_carriers` row), `api.md`, `cart-checkout.md`
-- [ ] `DEPLOY.md`: how to drop a column (add → stop naming it with `pending_drops.sql` → drop in the next release)
-- [ ] `plans/Q-ups-tracking.md` decision 1b
-- [ ] PLAN.md row
+- [x] `data-model.md` (vendors row, `shipping_carriers` row), `api.md`, `cart-checkout.md`
+- [x] `DEPLOY.md`: how to drop a column (add → stop naming it with `pending_drops.sql` → drop in the next release)
+- [x] `plans/Q-ups-tracking.md` decision 1b
+- [x] PLAN.md row
+- [ ] After release 2: the `ups_enabled` line under Invariants in `data-model.md`, the PLAN.md row

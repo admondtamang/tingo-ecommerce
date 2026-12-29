@@ -367,7 +367,8 @@ export interface AdminVendorDetail {
   cod_fee_cents: Cents;
   /** null: one fee everywhere. Set: cod_fee_cents is the fee inside Kathmandu Valley, this one outside. */
   outside_valley_fee_cents: Cents | null;
-  ups_enabled: boolean;
+  /** The delivery company it ships with; null: it delivers itself. */
+  shipping_carrier: Carrier | null;
   ship_from: FullAddress | null;
 }
 
@@ -376,7 +377,8 @@ export interface AdminVendorShippingInput {
   cod_fee_cents: Cents;
   /** Rupee vendors only; null for one fee everywhere. */
   outside_valley_fee_cents: Cents | null;
-  ups_enabled: boolean;
+  /** "": none. */
+  shipping_carrier: Carrier | "";
   ship_from: FullAddress | null;
   /** The currency the fee was typed in; after a switch elsewhere the server answers 409 `currency_changed`. */
   currency: Currency;

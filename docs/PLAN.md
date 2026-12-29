@@ -179,6 +179,7 @@ Each needs approval before work starts.
 | **Q — UPS settings in the admin, order tracking** | Built: super admins enter the UPS credentials in Admin → Shipping (checked with UPS, stored encrypted); a tracking number per package; the shopper's order page shows the real status. Open: working UPS credentials, how a UPS order is paid | [Plan](plans/Q-ups-tracking.md) |
 | **R — Order history, delivery emails, primary order** | Built: a history on every package (who changed what, private notes, which emails went out, "Send again"); emails when a package leaves or is cancelled, retried for about 24 hours; how the customer's other orders ended; search by phone; super admins see the whole order with all its packages. Not built: refunds, address edits, orders by hand | [Plan](plans/R-order-history.md) |
 | **S — Shop API for other websites** | Built: other websites sell everything on TINGO through `/api/v1` with their own cart and checkout pages; a super admin adds each website and its email switches in Admin → Developer settings. Not built: online payment, telling the website about order changes | [Plan](plans/S-shop-api.md) · [Guide](integration.md) |
+| **T — Carrier setting without a company name** | Release 1 built: a vendor stores which delivery company it ships with (`shipping_carrier`) instead of `ups_enabled`; nothing changes on screen. Open: release 2 drops the old column, at least a day after release 1 is live | [Plan](plans/T-vendor-carrier.md) |
 
 Later still: analytics (queries drafted in `ops.sql`), online payments.
 
