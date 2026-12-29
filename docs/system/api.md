@@ -10,7 +10,7 @@ allowed Origin. Lists follow [lists.md](lists.md).
 | `GET /store/categories` | Category tree |
 | `GET /store/products` | Active products (category, vendor filters) |
 | `GET /store/products/:slug` | Product detail with sizes and stock |
-| `GET /store/vendors` · `GET /store/vendors/:slug` | Vendor directory and vendor page |
+| `GET /store/vendors` · `GET /store/vendors/:slug` | Vendor directory and vendor page (with `theme` and `photos` of its own site) |
 | `GET /store/cart` | Current cart (guest `Cart-Token` header or session) |
 | `POST /store/cart/items` `{variant_id, quantity, replace_cart?}` · `PATCH/DELETE /store/cart/items/:id` | Add, change quantity, remove. An item in another currency than the cart's: 409 `currency_mismatch` with the cart; with `replace_cart: true` the cart is emptied first (coupon and contact stay) |
 | `POST/DELETE /store/cart/coupon` | Apply / remove a coupon |
@@ -40,7 +40,7 @@ Products, cart items, `totals` and account orders carry `currency` (`USD` or `NP
 | `GET /admin/me` | Orgs and vendors (each with its `currency`) the caller can open |
 | `POST /admin/platform/vendors/:id/act` · `POST /admin/act/exit` | Start / end masquerade |
 | `GET /admin/categories` | Categories for the product form |
-| `GET /admin/vendors/:vendor` · `PUT …/profile` | Vendor store page (GET includes `currency`, `cod_fee_cents`, `outside_valley_fee_cents`, `ups_enabled`, `ship_from`) |
+| `GET /admin/vendors/:vendor` · `PUT …/profile` | Vendor store page (GET includes `currency`, `cod_fee_cents`, `outside_valley_fee_cents`, `ups_enabled`, `ship_from`). PUT: `theme` (`classic`, `gallery`; otherwise 422) and `photos` (at most 6) keep their value when left out |
 | `PUT …/shipping` `{cod_fee_cents, outside_valley_fee_cents?, ups_enabled, ship_from, currency?}` | Vendor shipping settings; UPS needs a ship-from address and a USD vendor (422 on `ups_enabled`). `outside_valley_fee_cents`: rupee vendors only (else 422); null or left out means one fee everywhere. `currency` is the one the fee was typed in: 409 `currency_changed` after a switch |
 | `PUT …/currency` `{currency}` | Switch what the vendor sells in (owners only). In one transaction: currency, delivery fee 0, no outside fee, UPS off, active products → draft. Answers the vendor plus `hidden_products`; the same currency changes nothing; unknown: 422 |
 | `GET …/orders` · `GET/PATCH …/orders/:id` | Vendor orders, status changes; `currency` is the order's, `delivery_area` the area picked (or null) |
