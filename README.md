@@ -48,4 +48,4 @@ Docker images (built and pushed to GHCR by CI) + Caddy for HTTPS, managed Postgr
 ## Checks
 `make check` runs what CI runs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 - Backend: `sqlc diff`, `gofmt`, `go vet`, `go test ./... -race` against Postgres (`TEST_DATABASE_URL`)
-- Web: `npm run lint`, `tsc --noEmit`, `npm run build`
+- Web: `npm run lint`, `npm test`, `tsc --noEmit`, `npm run build`

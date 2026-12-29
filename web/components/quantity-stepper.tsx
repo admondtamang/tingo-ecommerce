@@ -1,6 +1,7 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
+import { IconButton } from "@/components/ds/button";
+import { Add, Minus } from "@/components/ds/icons";
 
 export function QuantityStepper({
   value,
@@ -8,31 +9,20 @@ export function QuantityStepper({
   max,
   onChange,
   disabled,
-  size = "md",
-  label = "Quantity",
 }: {
   value: number;
   min?: number;
   max: number;
   onChange: (next: number) => void;
   disabled?: boolean;
-  size?: "sm" | "md";
-  label?: string;
 }) {
-  const h = size === "sm" ? "h-9" : "h-12";
-  const btn =
-    "grid place-items-center w-9 h-full text-on-surface hover:bg-surface-container-low disabled:opacity-40 disabled:hover:bg-transparent transition-colors duration-[120ms]";
   return (
-    <div role="group" aria-label={label} className={`inline-flex items-center rounded-lg border border-outline-variant bg-surface-container-lowest overflow-hidden ${h}`}>
-      <button type="button" className={btn} aria-label="Decrease quantity" disabled={disabled || value <= min} onClick={() => onChange(value - 1)}>
-        <Minus className="size-4" aria-hidden="true" />
-      </button>
-      <span className="w-8 text-center font-body text-label-lg tabular-nums" aria-live="polite">
+    <div role="group" aria-label="Quantity" className="inline-flex shrink-0 items-center rounded-full border border-control bg-surface-raised p-px font-sans">
+      <IconButton label="Decrease quantity" icon={Minus} tooltip={false} disabled={disabled || value <= min} onClick={() => onChange(value - 1)} />
+      <span className="w-8 text-center text-body-1 font-semibold text-heading tabular-nums" aria-live="polite">
         {value}
       </span>
-      <button type="button" className={btn} aria-label="Increase quantity" disabled={disabled || value >= max} onClick={() => onChange(value + 1)}>
-        <Plus className="size-4" aria-hidden="true" />
-      </button>
+      <IconButton label="Increase quantity" icon={Add} tooltip={false} disabled={disabled || value >= max} onClick={() => onChange(value + 1)} />
     </div>
   );
 }

@@ -10,7 +10,7 @@
 `docs/PLAN.md` is the checklist of what is done and what is next.
 
 ## Architecture
-- `web/` Next.js 16 storefront. Pages/components only call `web/lib/api.ts`.
+- `web/` Next.js 16 storefront. Pages/components only call `web/lib/api.ts`. Two root layouts: `app/(tingo)` and `app/(vendor)`.
   `web/lib/types.ts` is the **API contract**: the Go API must return exactly these shapes (snake_case JSON).
   Next 16 differs from older versions — check `web/node_modules/next/dist/docs/` before using an API.
 - `backend/` Go + Echo + sqlc + Postgres. Schema in `backend/db/migrations`, SQL in `backend/db/queries`,
@@ -49,9 +49,17 @@
   `{items,total,page,per_page,sort}`; SQL sorts with a CASE per direction and ends with an `id` tie-breaker. The audit log
   is a keyset feed (`next_cursor`). The pool plans each query with its real values (`plan_cache_mode`), which these
   optional-filter queries need.
+- Design: everything TINGO owns is built from the OA design system, `docs/system/design.md` (rules, themes, components).
+  - Before any task that touches `web/`, compare the artifact with `docs/design/manifest.json` as that page says. A new or
+    changed component is pulled into `web/components/ds/` first.
+  - Screens use `components/ds` only: no native controls or tables, no `confirm()`, no one-off colours. ESLint refuses them; an
+    exception needs a reason on its line. Not in `ds` yet? Take it from the artifact, add it there and to `/design`.
+  - The repo is public, the artifact is not: never commit its files, its text or its share link.
+  - Vendor shops (`app/(vendor)`, `components/vendor-themes`, `styles/vendor-themes.css`) keep their own look. TINGO and they share
+    only `ds`, cart, checkout and the order page; no other imports between them.
 - Admin web: reads go through TanStack Query (`adminKeys`), tables through `DataTable` (TanStack Table), list state lives
   in the URL (`useListParams`). After a write, invalidate the affected keys.
 
 ## Commands
-- Web: `cd web && npm run lint && npx tsc --noEmit && npm run build`
+- Web: `cd web && npm run lint && npm test && npx tsc --noEmit && npm run build`
 - Backend: `cd backend && sqlc generate && go vet ./... && go test ./...`

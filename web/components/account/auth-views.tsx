@@ -2,25 +2,28 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { authApi } from "@/lib/api";
+import { apiFailure, type FieldErrors } from "@/lib/form";
 import { hardNavigate, safeNext } from "../account-provider";
-import { PasswordField, TextField, apiFailure, type FieldErrors } from "../form";
-import { Notice, cls } from "../ui";
+import { Button, ButtonLink } from "../ds/button";
+import { Card } from "../ds/card";
+import { PasswordField, TextField } from "../ds/field";
+import { InlineAlert } from "../ds/inline-alert";
 
-function AuthCard({ title, intro, children }: { title: string; intro?: React.ReactNode; children: React.ReactNode }) {
+function AuthCard({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`${cls.card} mx-auto w-full max-w-[440px] p-6 md:p-8 flex flex-col gap-5`}>
+    <Card className="mx-auto flex w-full max-w-[440px] flex-col gap-5 font-sans text-body-1 text-body">
       <div className="flex flex-col gap-1">
-        <h1 className="text-headline-lg font-bold">{title}</h1>
-        {intro && <p className="font-body text-body-md text-on-surface-variant">{intro}</p>}
+        <h1 className="font-heading text-h4 text-heading">{title}</h1>
+        {intro && <p className="text-muted">{intro}</p>}
       </div>
       {children}
-    </div>
+    </Card>
   );
 }
 
-const linkCls = "font-semibold text-primary hover:underline";
+const linkCls = "rounded-xs text-link underline-offset-5 hover:underline focus-ring";
 
 export function LoginView() {
   const next = safeNext(useSearchParams().get("next"));
@@ -51,15 +54,15 @@ export function LoginView() {
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <TextField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} error={errors.email} required />
         <PasswordField id="password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} error={errors.password} required />
-        <Link href="/forgot-password" className={`${linkCls} font-body text-body-sm self-start`}>
+        <Link href="/forgot-password" className={`${linkCls} self-start`}>
           Forgot password?
         </Link>
-        {failure && <Notice>{failure}</Notice>}
-        <button type="submit" className={cls.btnPrimary} disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
+        {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
+        <Button type="submit" size="lg" pending={busy}>
+          Sign in
+        </Button>
       </form>
-      <p className="font-body text-body-md text-on-surface-variant">
+      <p>
         New to TINGO?{" "}
         <Link href={`/account/register${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className={linkCls}>
           Create an account
@@ -108,12 +111,12 @@ export function RegisterView() {
           error={errors.password}
           hint="At least 10 characters."
         />
-        {failure && <Notice>{failure}</Notice>}
-        <button type="submit" className={cls.btnPrimary} disabled={busy}>
-          {busy ? "Creating account…" : "Create account"}
-        </button>
+        {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
+        <Button type="submit" size="lg" pending={busy}>
+          Create account
+        </Button>
       </form>
-      <p className="font-body text-body-md text-on-surface-variant">
+      <p>
         Already have an account?{" "}
         <Link href={`/account/login${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className={linkCls}>
           Sign in
@@ -150,12 +153,12 @@ export function ForgotPasswordView() {
   if (sent) {
     return (
       <AuthCard title="Check your email">
-        <Notice tone="info">
+        <InlineAlert live>
           If an account exists for <strong>{email.trim()}</strong>, we sent a link to choose a new password. It works once and expires in 1 hour.
-        </Notice>
-        <Link href="/account/login" className={cls.btnSecondary}>
+        </InlineAlert>
+        <ButtonLink href="/account/login" variant="secondary">
           Back to sign in
-        </Link>
+        </ButtonLink>
       </AuthCard>
     );
   }
@@ -163,12 +166,12 @@ export function ForgotPasswordView() {
     <AuthCard title="Forgot your password?" intro="Enter your email and we'll send you a link to choose a new one.">
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <TextField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} error={errors.email} />
-        {failure && <Notice>{failure}</Notice>}
-        <button type="submit" className={cls.btnPrimary} disabled={busy}>
-          {busy ? "Sending…" : "Send link"}
-        </button>
+        {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
+        <Button type="submit" size="lg" pending={busy}>
+          Send link
+        </Button>
       </form>
-      <Link href="/account/login" className={`${linkCls} font-body text-body-md`}>
+      <Link href="/account/login" className={`${linkCls} self-start`}>
         Back to sign in
       </Link>
     </AuthCard>
@@ -201,10 +204,10 @@ export function ResetPasswordView() {
   if (!token) {
     return (
       <AuthCard title="Choose a password">
-        <Notice>This link is incomplete. Open the link from your email again, or ask for a new one.</Notice>
-        <Link href="/forgot-password" className={cls.btnSecondary}>
+        <InlineAlert tone="error">This link is incomplete. Open the link from your email again, or ask for a new one.</InlineAlert>
+        <ButtonLink href="/forgot-password" variant="secondary">
           Get a new link
-        </Link>
+        </ButtonLink>
       </AuthCard>
     );
   }
@@ -221,18 +224,18 @@ export function ResetPasswordView() {
           hint="At least 10 characters."
         />
         {failure && (
-          <Notice>
+          <InlineAlert tone="error" live>
             {failure}{" "}
             {failure.includes("expired") && (
-              <Link href="/forgot-password" className="underline font-semibold">
+              <Link href="/forgot-password" className="rounded-xs font-semibold text-heading underline underline-offset-4 focus-ring">
                 Get a new link
               </Link>
             )}
-          </Notice>
+          </InlineAlert>
         )}
-        <button type="submit" className={cls.btnPrimary} disabled={busy}>
-          {busy ? "Saving…" : "Save password"}
-        </button>
+        <Button type="submit" size="lg" pending={busy}>
+          Save password
+        </Button>
       </form>
     </AuthCard>
   );

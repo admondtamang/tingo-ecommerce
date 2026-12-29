@@ -3,14 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ChevronRight, LayoutDashboard, LogOut, Package } from "lucide-react";
 import { authApi, errorMessage } from "@/lib/api";
+import { apiFailure, type FieldErrors } from "@/lib/form";
 import { money, orderStatus } from "@/lib/format";
 import type { AccountOrder } from "@/lib/types";
 import { hardNavigate, useAccount } from "../account-provider";
-import { PasswordField, TextField, apiFailure, type FieldErrors } from "../form";
+import { Button, ButtonLink } from "../ds/button";
+import { Card } from "../ds/card";
+import { EmptyState } from "../ds/empty-state";
+import { PasswordField, TextField } from "../ds/field";
+import { ArrowRight2, Box, Element3, LogoutCurve } from "../ds/icons";
+import { InlineAlert } from "../ds/inline-alert";
+import { Skeleton } from "../ds/spinner";
+import { ThemeToggle } from "../ds/theme-toggle";
 import { AddressBook } from "./address-book";
-import { Notice, cls } from "../ui";
 
 const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -36,7 +42,7 @@ export function AccountView() {
     };
   }, [account]);
 
-  if (!account) return <div className="h-96 rounded-xl bg-surface-container animate-pulse" />;
+  if (!account) return <Skeleton className="h-96" />;
 
   async function signOut() {
     await authApi.logout().catch(() => undefined);
@@ -44,71 +50,76 @@ export function AccountView() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 font-sans text-body-1 text-body">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-headline-lg font-bold">Your account</h1>
-          <p className="font-body text-body-md text-on-surface-variant">{account.email}</p>
+          <h1 className="font-heading text-h4 text-heading">Your account</h1>
+          <p className="text-muted">{account.email}</p>
         </div>
         <div className="flex gap-2">
           {account.is_admin && (
-            <Link href="/admin" className={cls.btnSecondary}>
-              <LayoutDashboard className="size-[18px]" aria-hidden="true" />
+            <ButtonLink href="/admin" variant="secondary" icon={Element3}>
               Admin
-            </Link>
+            </ButtonLink>
           )}
-          <button type="button" onClick={signOut} className={cls.btnSecondary}>
-            <LogOut className="size-[18px]" aria-hidden="true" />
+          <Button variant="secondary" icon={LogoutCurve} onClick={signOut}>
             Sign out
-          </button>
+          </Button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px] items-start">
-        <div className="flex flex-col gap-6 min-w-0">
-        <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4 min-w-0`} aria-labelledby="orders-h">
-          <h2 id="orders-h" className="text-headline-md font-semibold">
-            Orders
-          </h2>
-          {ordersError && <Notice>{ordersError}</Notice>}
-          {orders === null && !ordersError && <div className="h-24 rounded-lg bg-surface-container animate-pulse" />}
-          {orders?.length === 0 && (
-            <div className="flex flex-col items-start gap-3 py-4">
-              <p className="font-body text-body-md text-on-surface-variant">No orders yet.</p>
-              <Link href="/" className={cls.btnSecondary}>
-                <Package className="size-[18px]" aria-hidden="true" />
-                Start shopping
-              </Link>
-            </div>
-          )}
-          {orders && orders.length > 0 && (
-            <ul className="flex flex-col divide-y divide-outline-variant">
-              {orders.map((o) => (
-                <li key={o.number}>
-                  <Link
-                    href={`/orders/${o.number}`}
-                    className="flex items-center gap-4 py-3 -mx-2 px-2 rounded-lg hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    <span className="flex-1 min-w-0">
-                      <span className="block font-mono text-mono-md font-semibold">{o.number}</span>
-                      <span className="block font-body text-body-sm text-on-surface-variant">
-                        {dateFmt.format(new Date(o.created_at))} · {o.item_count} item{o.item_count === 1 ? "" : "s"} · {orderStatus(o.statuses)}
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_380px]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card as="section" className="flex min-w-0 flex-col gap-4" aria-labelledby="orders-h">
+            <h2 id="orders-h" className="font-heading text-h6 text-heading">
+              Orders
+            </h2>
+            {ordersError && <InlineAlert tone="error" live>{ordersError}</InlineAlert>}
+            {orders === null && !ordersError && <Skeleton className="h-24" />}
+            {orders?.length === 0 && (
+              <EmptyState
+                small
+                as="h3"
+                icon={Box}
+                title="No orders yet"
+                actions={
+                  <ButtonLink href="/" variant="secondary" size="sm">
+                    Start shopping
+                  </ButtonLink>
+                }
+              >
+                Your orders and where they are will show here.
+              </EmptyState>
+            )}
+            {orders && orders.length > 0 && (
+              <ul className="flex flex-col divide-y divide-divider">
+                {orders.map((o) => (
+                  <li key={o.number}>
+                    <Link href={`/orders/${o.number}`} className="-mx-2 flex items-center gap-4 rounded-lg px-2 py-3 hover:bg-surface-muted focus-ring">
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold text-heading tabular-nums">{o.number}</span>
+                        <span className="block text-muted">
+                          {dateFmt.format(new Date(o.created_at))} · {o.item_count} item{o.item_count === 1 ? "" : "s"} · {orderStatus(o.statuses)}
+                        </span>
                       </span>
-                    </span>
-                    <span className={cls.price}>{money(o.total, o.currency)}</span>
-                    <ChevronRight className="size-[18px] text-on-surface-variant" aria-hidden="true" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <AddressBook />
+                      <span className="text-heading tabular-nums">{money(o.total, o.currency)}</span>
+                      <ArrowRight2 className="size-4 text-icon-default" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <AddressBook />
         </div>
 
-        <div className="flex flex-col gap-6 min-w-0">
+        <div className="flex min-w-0 flex-col gap-6">
           <ProfileForm name={account.name} onSaved={refresh} />
           <PasswordForm />
+          <Card as="section" className="flex flex-col gap-4">
+            <h2 className="font-heading text-h6 text-heading">Appearance</h2>
+            <ThemeToggle />
+          </Card>
         </div>
       </div>
     </div>
@@ -118,7 +129,7 @@ export function AccountView() {
 function ProfileForm({ name: initial, onSaved }: { name: string; onSaved: () => Promise<void> }) {
   const [name, setName] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [note, setNote] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+  const [note, setNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -129,7 +140,7 @@ function ProfileForm({ name: initial, onSaved }: { name: string; onSaved: () => 
       await authApi.updateName(name.trim());
       setErrors({});
       await onSaved();
-      setNote({ tone: "info", text: "Saved." });
+      setNote({ tone: "success", text: "Saved." });
     } catch (err) {
       const f = apiFailure(err);
       setErrors(f.fields);
@@ -140,14 +151,16 @@ function ProfileForm({ name: initial, onSaved }: { name: string; onSaved: () => 
   }
 
   return (
-    <form onSubmit={submit} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-      <h2 className="text-headline-md font-semibold">Profile</h2>
-      <TextField id="name" label="Name" autoComplete="name" value={name} onChange={setName} error={errors.name} />
-      {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      <button type="submit" className={cls.btnSecondary} disabled={busy || name.trim() === initial}>
-        {busy ? "Saving…" : "Save name"}
-      </button>
-    </form>
+    <Card>
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <h2 className="font-heading text-h6 text-heading">Profile</h2>
+        <TextField id="name" label="Name" autoComplete="name" value={name} onChange={setName} error={errors.name} />
+        {note && <InlineAlert tone={note.tone} live>{note.text}</InlineAlert>}
+        <Button type="submit" variant="secondary" className="self-start" pending={busy} disabled={name.trim() === initial}>
+          Save name
+        </Button>
+      </form>
+    </Card>
   );
 }
 
@@ -155,7 +168,7 @@ function PasswordForm() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [note, setNote] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+  const [note, setNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -167,7 +180,7 @@ function PasswordForm() {
       setErrors({});
       setCurrent("");
       setNext("");
-      setNote({ tone: "info", text: "Password changed. Other devices were signed out." });
+      setNote({ tone: "success", text: "Password changed. Other devices were signed out." });
     } catch (err) {
       const f = apiFailure(err);
       setErrors(f.fields);
@@ -178,14 +191,16 @@ function PasswordForm() {
   }
 
   return (
-    <form onSubmit={submit} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-      <h2 className="text-headline-md font-semibold">Password</h2>
-      <PasswordField id="current-password" label="Current password" autoComplete="current-password" value={current} onChange={setCurrent} error={errors.current_password} />
-      <PasswordField id="new-password" label="New password" autoComplete="new-password" value={next} onChange={setNext} error={errors.new_password} hint="At least 10 characters." />
-      {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      <button type="submit" className={cls.btnSecondary} disabled={busy || !current || !next}>
-        {busy ? "Saving…" : "Change password"}
-      </button>
-    </form>
+    <Card>
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <h2 className="font-heading text-h6 text-heading">Password</h2>
+        <PasswordField id="current-password" label="Current password" autoComplete="current-password" value={current} onChange={setCurrent} error={errors.current_password} />
+        <PasswordField id="new-password" label="New password" autoComplete="new-password" value={next} onChange={setNext} error={errors.new_password} hint="At least 10 characters." />
+        {note && <InlineAlert tone={note.tone} live>{note.text}</InlineAlert>}
+        <Button type="submit" variant="secondary" className="self-start" pending={busy} disabled={!current || !next}>
+          Change password
+        </Button>
+      </form>
+    </Card>
   );
 }

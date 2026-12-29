@@ -1,31 +1,23 @@
 import Image from "next/image";
 import Link from "next/link";
-import { MapPin, Truck, Wallet } from "lucide-react";
-import { isRemote } from "@/lib/format";
+import { dispatchText, initials, isRemote } from "@/lib/format";
 import type { VendorProfile, VendorSummary } from "@/lib/types";
-import { cls } from "./ui";
-
-export const dispatch = { "24h": "Ships within 24 hours", "48h": "Ships within 48 hours", "3-5d": "Ships in 3–5 days" } as const;
+import { Card } from "./ds/card";
+import { Location, Truck, Wallet, type Icon } from "./ds/icons";
 
 /** The vendor's logo, or its initials when it has none. */
-export function VendorLogo({ vendor, size }: { vendor: Pick<VendorSummary, "name" | "logo_url">; size: "sm" | "md" | "lg" }) {
-  const box = { sm: "size-8 text-label-lg", md: "size-14 text-title-lg", lg: "size-20 md:size-24 text-headline-md" }[size];
+function VendorLogo({ vendor, size }: { vendor: Pick<VendorSummary, "name" | "logo_url">; size: "md" | "lg" }) {
+  const box = { md: "size-14 text-h5", lg: "size-20 text-h4 md:size-24" }[size];
   if (vendor.logo_url) {
     return (
-      <span className={`${box} relative block shrink-0 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest`}>
+      <span className={`${box} relative block shrink-0 overflow-hidden rounded-xl border border-divider bg-surface-raised`}>
         <Image src={vendor.logo_url} unoptimized={isRemote(vendor.logo_url)} alt="" fill sizes="96px" className="object-contain" />
       </span>
     );
   }
-  const initials = vendor.name
-    .split(/\s+/)
-    .filter((w) => /^[A-Za-z0-9]/.test(w))
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join("");
   return (
-    <span aria-hidden="true" className={`${box} shrink-0 grid place-items-center rounded-xl bg-primary text-on-primary font-headline font-semibold`}>
-      {initials}
+    <span aria-hidden="true" className={`${box} grid shrink-0 place-items-center rounded-xl bg-primary-deep font-heading text-on-primary-deep`}>
+      {initials(vendor.name)}
     </span>
   );
 }
@@ -33,8 +25,8 @@ export function VendorLogo({ vendor, size }: { vendor: Pick<VendorSummary, "name
 /** Banner, logo, name and facts at the top of a vendor page. */
 export function VendorHero({ vendor }: { vendor: VendorProfile }) {
   return (
-    <section className={`${cls.card} overflow-hidden`}>
-      <div className="relative h-36 md:h-56 bg-gradient-to-br from-primary to-secondary">
+    <Card as="section" flush className="overflow-hidden font-sans text-body-1 text-body">
+      <div className="relative h-36 bg-primary-subtle md:h-56">
         {vendor.banner_url && (
           <Image
             src={vendor.banner_url}
@@ -47,34 +39,28 @@ export function VendorHero({ vendor }: { vendor: VendorProfile }) {
           />
         )}
       </div>
-      <div className="px-4 md:px-8 pb-5 md:pb-6 flex flex-col gap-3">
-        <div className="relative -mt-10 md:-mt-12 flex items-end gap-4">
-          <span className="inline-flex rounded-2xl bg-surface-container-lowest p-1">
-            <VendorLogo vendor={vendor} size="lg" />
-          </span>
-        </div>
-        <h1 className="text-headline-lg md:text-display-md/[42px] font-bold">{vendor.name}</h1>
-        <ul className="flex flex-wrap gap-x-5 gap-y-1 font-body text-body-sm text-on-surface-variant">
-          {vendor.location && (
-            <li className="inline-flex items-center gap-1.5">
-              <MapPin className="size-4" aria-hidden="true" />
-              {vendor.location}
-            </li>
-          )}
-          <li className="inline-flex items-center gap-1.5">
-            <Truck className="size-4" aria-hidden="true" />
-            {dispatch[vendor.dispatch_sla]}
-          </li>
-          {vendor.cod_enabled && (
-            <li className="inline-flex items-center gap-1.5">
-              <Wallet className="size-4" aria-hidden="true" />
-              Cash on Delivery
-            </li>
-          )}
+      <div className="flex flex-col gap-3 px-4 pb-6 md:px-6">
+        <span className="relative -mt-10 inline-flex self-start rounded-2xl bg-surface-raised p-1 md:-mt-12">
+          <VendorLogo vendor={vendor} size="lg" />
+        </span>
+        <h1 className="font-heading text-h3 text-heading">{vendor.name}</h1>
+        <ul className="flex flex-wrap gap-x-5 gap-y-1 text-muted">
+          {vendor.location && <Fact icon={Location}>{vendor.location}</Fact>}
+          <Fact icon={Truck}>{dispatchText[vendor.dispatch_sla]}</Fact>
+          {vendor.cod_enabled && <Fact icon={Wallet}>Cash on Delivery</Fact>}
         </ul>
-        {vendor.description && <p className="max-w-3xl font-body text-body-lg text-on-surface-variant">{vendor.description}</p>}
+        {vendor.description && <p className="max-w-3xl">{vendor.description}</p>}
       </div>
-    </section>
+    </Card>
+  );
+}
+
+function Fact({ icon: I, children }: { icon: Icon; children: string }) {
+  return (
+    <li className="inline-flex items-center gap-1.5">
+      <I className="size-4" aria-hidden="true" />
+      {children}
+    </li>
   );
 }
 
@@ -83,16 +69,16 @@ export function VendorCard({ vendor }: { vendor: VendorSummary }) {
   return (
     <Link
       href={`/vendors/${vendor.slug}`}
-      className={`${cls.card} h-full p-4 md:p-5 flex gap-4 hover:border-primary transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
+      className="flex h-full gap-4 rounded-2xl border border-divider bg-surface-raised p-4 font-sans text-body-1 text-muted transition-colors duration-150 hover:border-control-hover focus-ring"
     >
       <VendorLogo vendor={vendor} size="md" />
-      <span className="min-w-0 flex flex-col gap-1">
-        <span className="font-headline text-title-md font-semibold text-on-surface">{vendor.name}</span>
-        <span className="font-body text-body-sm text-on-surface-variant">
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className="font-semibold text-heading">{vendor.name}</span>
+        <span>
           {vendor.location ? `${vendor.location} · ` : ""}
           {vendor.product_count} product{vendor.product_count === 1 ? "" : "s"}
         </span>
-        {vendor.description && <span className="font-body text-body-sm text-on-surface-variant line-clamp-2">{vendor.description}</span>}
+        {vendor.description && <span className="line-clamp-2">{vendor.description}</span>}
       </span>
     </Link>
   );

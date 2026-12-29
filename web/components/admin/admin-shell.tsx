@@ -3,10 +3,22 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Building2, CodeXml, ExternalLink, LogOut, Package, ReceiptText, ScrollText, ShieldCheck, Store, Tags, TicketPercent, Truck, UserCog, Users } from "lucide-react";
 import { ApiRequestError, adminApi, errorMessage } from "@/lib/api";
 import type { AdminCurrentVendor, AdminMe } from "@/lib/types";
-import { Notice } from "../ui";
+import { vendorSiteUrl } from "@/lib/vendor-sites";
+import { Badge } from "../ds/badge";
+import { Button, ButtonLink } from "../ds/button";
+import { Card } from "../ds/card";
+import { cx } from "../ds/cx";
+import { EmptyState } from "../ds/empty-state";
+import { Box, Building, Category, Code, DocumentText, Lock1, People, ReceiptText, ShieldTick, Shop, TicketDiscount, Truck, UserTag } from "../ds/icons";
+import { InlineAlert } from "../ds/inline-alert";
+import { LayoutHeader, type Crumb } from "../ds/layout-header";
+import { Logo } from "../ds/logo";
+import { OrgSwitcher } from "../ds/org-switcher";
+import { SidebarNav, SidebarPanel, useRail, type NavSection } from "../ds/sidebar-nav";
+import { Skeleton } from "../ds/spinner";
+import { UserMenu } from "../ds/user-menu";
 
 const VENDOR_KEY = "tingo.adminVendor";
 
@@ -93,14 +105,14 @@ export function PlatformVendorScope({ vendorId, children }: { vendorId: string; 
       alive = false;
     };
   }, [vendorId, onUnauthorized]);
-  if (failure) return <div className="p-4 md:p-8"><Notice>{failure}</Notice></div>;
-  if (!vendor) return <div className="m-8 h-80 rounded-xl bg-surface-container animate-pulse" />;
+  if (failure) return <InlineAlert tone="error" live title="Couldn't open this vendor" className="m-4 md:m-8">{failure}</InlineAlert>;
+  if (!vendor) return <PageSkeleton />;
   return (
     <ScopeContext.Provider value={vendor}>
-      <p className="flex items-center gap-2 px-4 md:px-8 py-2 border-b border-outline-variant bg-primary/5 font-body text-body-sm text-on-surface-variant">
-        <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
+      <p className="flex items-center gap-2 border-b border-info/60 bg-info-subtle px-4 py-2 font-sans text-body-1 text-body md:px-5">
+        <ShieldTick className="size-5 shrink-0 text-info-strong" aria-hidden="true" />
         <span>
-          <strong className="font-semibold text-on-surface">{vendor.name}</strong> ({vendor.org_name}) · you&apos;re editing as TINGO admin · changes are logged
+          <strong className="font-semibold text-heading">{vendor.name}</strong> ({vendor.org_name}) · you&apos;re editing as TINGO admin · changes are logged
         </span>
       </p>
       {children}
@@ -136,22 +148,22 @@ export function useOnUnauthorized() {
 
 const vendorNav = [
   { href: "/admin/orders", label: "Orders", icon: ReceiptText },
-  { href: "/admin/products", label: "Products", icon: Package },
-  { href: "/admin/store-page", label: "Store page", icon: Store },
-  { href: "/admin/members", label: "Members", icon: Users },
+  { href: "/admin/products", label: "Products", icon: Box },
+  { href: "/admin/store-page", label: "Store page", icon: Shop },
+  { href: "/admin/members", label: "Members", icon: People },
 ];
 
 const platformNav = [
   { href: "/admin/platform/orders", label: "All orders", icon: ReceiptText },
-  { href: "/admin/platform/products", label: "All products", icon: Package },
-  { href: "/admin/platform/orgs", label: "Organizations", icon: Building2 },
-  { href: "/admin/platform/vendors", label: "Vendors", icon: Store },
-  { href: "/admin/platform/users", label: "Members", icon: UserCog },
-  { href: "/admin/platform/coupons", label: "Coupons", icon: TicketPercent },
-  { href: "/admin/platform/categories", label: "Categories", icon: Tags },
+  { href: "/admin/platform/products", label: "All products", icon: Box },
+  { href: "/admin/platform/orgs", label: "Organizations", icon: Building },
+  { href: "/admin/platform/vendors", label: "Vendors", icon: Shop },
+  { href: "/admin/platform/users", label: "Members", icon: UserTag },
+  { href: "/admin/platform/coupons", label: "Coupons", icon: TicketDiscount },
+  { href: "/admin/platform/categories", label: "Categories", icon: Category },
   { href: "/admin/platform/shipping", label: "Shipping", icon: Truck },
-  { href: "/admin/platform/developers", label: "Developer settings", icon: CodeXml },
-  { href: "/admin/platform/audit", label: "Audit log", icon: ScrollText },
+  { href: "/admin/platform/developers", label: "Developer settings", icon: Code },
+  { href: "/admin/platform/audit", label: "Audit log", icon: DocumentText },
 ];
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -171,35 +183,52 @@ function ActingBanner({ vendor, org, expiresAt }: { vendor: string; org: string;
     }
   }
   return (
-    <div role="status" className="sticky top-0 z-20 bg-acting text-on-acting">
-      <div className="flex flex-wrap md:flex-nowrap items-center gap-x-4 gap-y-2 px-4 md:px-6 py-2 md:py-0 md:h-12 font-body text-body-md">
-        <p className="min-w-0 flex-1 md:truncate">
-          Acting as <strong className="font-semibold">{vendor}</strong> <span className="opacity-80">({org})</span>
-          <span className="opacity-80"> · changes are logged · ends {timeFmt.format(new Date(expiresAt))}</span>
-        </p>
-        {failure && <p className="font-semibold">{failure}</p>}
-        <button
-          type="button"
-          onClick={exit}
-          disabled={busy}
-          className="inline-flex items-center h-9 px-4 rounded-lg bg-on-acting text-acting font-body text-label-lg font-semibold disabled:opacity-60"
-        >
-          {busy ? "Exiting…" : "Exit vendor view"}
-        </button>
-      </div>
+    <div role="status" className="flex min-h-12 items-center gap-4 bg-warning px-4 py-2 text-on-warning md:h-12 md:px-5 md:py-0">
+      <p className="min-w-0 flex-1 md:truncate">
+        Acting as <strong className="font-semibold">{vendor}</strong> ({org}) · changes are logged · ends {timeFmt.format(new Date(expiresAt))}
+      </p>
+      {failure && <p className="font-semibold">{failure}</p>}
+      <Button variant="neutral" size="sm" onClick={exit} pending={busy}>Exit vendor view</Button>
     </div>
   );
 }
 
-function AdminLogo() {
+/** The whole page while there is no shell to show: loading, no access, no vendor. */
+const page = "flex min-h-screen flex-1 bg-surface-muted font-sans text-body-1 text-body";
+
+function Message({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-2 text-on-surface">
-      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="2" y="2" width="20" height="20" rx="4" fill="#0037B0" />
-        <circle cx="12" cy="12" r="4.5" fill="#FFFFFF" />
-      </svg>
-      <span className="font-headline text-title-lg font-semibold tracking-tight">TINGO Admin</span>
-    </span>
+    <main className={cx(page, "items-center justify-center p-4")}>
+      <div className="w-full max-w-120">{children}</div>
+    </main>
+  );
+}
+
+function PageSkeleton() {
+  return (
+    <div className="flex flex-col gap-4 p-4 md:p-8">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-80" />
+    </div>
+  );
+}
+
+/** The shell's outline, also while the session is read. */
+export function AdminLoading() {
+  const rail = useRail();
+  return (
+    <main className={page}>
+      <span role="status" className="sr-only">Loading…</span>
+      <div className={cx("hidden shrink-0 flex-col gap-4 border-r border-divider bg-surface-raised p-3 md:flex", rail ? "w-16" : "w-55")}>
+        <Skeleton className="h-8" />
+        <Skeleton className="h-10.5" />
+        <Skeleton className="h-48" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="h-15 border-b border-divider bg-surface-raised" />
+        <PageSkeleton />
+      </div>
+    </main>
   );
 }
 
@@ -211,6 +240,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [vendorId, setVendorId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [noAccess, setNoAccess] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -244,6 +274,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   function chooseVendor(id: string) {
     localStorage.setItem(VENDOR_KEY, id);
     setVendorId(id);
+    setMenuOpen(false);
     // A detail page belongs to the previous vendor: go back to its list.
     const list = vendorNav.find((n) => pathname.startsWith(n.href + "/"));
     if (list) router.push(list.href);
@@ -251,32 +282,29 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   if (noAccess) {
     return (
-      <main className="flex-1 grid place-items-center p-8">
-        <div className="flex flex-col items-center gap-4 text-center max-w-sm">
-          <Notice tone="info">You&apos;re signed in with an account that has no admin access.</Notice>
-          <div className="flex gap-2">
-            <Link href="/" className="inline-flex items-center h-10 px-4 rounded-lg border border-outline-variant font-body text-label-lg font-semibold">
-              Go to the store
-            </Link>
-            <button type="button" onClick={signOut} className="inline-flex items-center h-10 px-4 rounded-lg bg-primary text-on-primary font-body text-label-lg font-semibold">
-              Sign in as someone else
-            </button>
-          </div>
-        </div>
-      </main>
+      <Message>
+        <Card>
+          <EmptyState
+            as="h1"
+            icon={Lock1}
+            tone="neutral"
+            title="No admin access"
+            actions={
+              <>
+                <ButtonLink href="/" variant="secondary">Go to the store</ButtonLink>
+                <Button onClick={signOut}>Sign in as someone else</Button>
+              </>
+            }
+          >
+            You&apos;re signed in with an account that has no admin access.
+          </EmptyState>
+        </Card>
+      </Message>
     );
   }
 
-  if (failure) {
-    return (
-      <main className="flex-1 grid place-items-center p-8">
-        <Notice>{failure}</Notice>
-      </main>
-    );
-  }
-  if (!me) {
-    return <main className="flex-1 grid place-items-center p-8 text-on-surface-variant font-body">Loading…</main>;
-  }
+  if (failure) return <Message><InlineAlert tone="error" live title="Couldn't open the admin">{failure}</InlineAlert></Message>;
+  if (!me) return <AdminLoading />;
   const vendors = vendorsOf(me);
   const vendor = vendors.find((v) => v.id === vendorId) ?? null;
   const acting = me.acting;
@@ -295,105 +323,72 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
   if (!vendor && !me.is_super_admin) {
     return (
-      <main className="flex-1 grid place-items-center p-8">
-        <Notice tone="info">
-          {me.orgs.length ? "Your organization has no vendors yet. Ask TINGO to add one." : "Your account is not part of any organization yet."}
-        </Notice>
-      </main>
+      <Message>
+        <Card>
+          <EmptyState as="h1" icon={Shop} tone="neutral" title={me.orgs.length ? "No vendors yet" : "No organization yet"}>
+            {me.orgs.length ? "Your organization has no vendors yet. Ask TINGO to add one." : "Your account is not part of any organization yet."}
+          </EmptyState>
+        </Card>
+      </Message>
     );
   }
-  const navLink = ({ href, label, icon: Icon }: (typeof vendorNav)[number]) => {
-    const active = pathname.startsWith(href);
-    return (
-      <Link
-        key={href}
-        href={href}
-        aria-current={active ? "page" : undefined}
-        className={`flex items-center gap-3 rounded-lg px-3 h-10 font-body text-label-lg font-semibold whitespace-nowrap ${
-          active ? "bg-primary/10 text-primary" : "text-on-surface-variant hover:bg-surface-container-low"
-        }`}
-      >
-        <Icon className="size-[18px]" aria-hidden="true" />
-        {label}
-      </Link>
-    );
+
+  const sections: NavSection[] = [];
+  if (vendor) sections.push({ items: vendorNav });
+  if (me.is_super_admin && !acting) sections.push({ label: "Platform", items: platformNav });
+  const logo = (rail: boolean) => (
+    <Link href={sections[0].items[0].href} className={cx("mx-auto flex h-8 items-center rounded-md focus-ring", !rail && "ml-0 px-1")}>
+      <Logo word="TINGO Admin" mark={rail} />
+    </Link>
+  );
+  const nav = {
+    label: "Admin",
+    sections,
+    // One vendor's order or product, opened from the platform's list, belongs to that list.
+    path: pathname.replace(/^\/admin\/platform\/v\/[^/]+/, "/admin/platform"),
+    top: (rail: boolean) => (
+      <>
+        {logo(rail)}
+        {vendor && (
+          <OrgSwitcher
+            label="Switch vendor"
+            value={vendor.id}
+            onChange={chooseVendor}
+            rail={rail}
+            groups={me.orgs
+              .filter((o) => o.vendors.length > 0)
+              .map((o) => ({ label: o.name, orgs: o.vendors.map((v) => ({ id: v.id, name: v.active ? v.name : `${v.name} (inactive)`, note: new URL(vendorSiteUrl(v.slug)).host })) }))}
+          />
+        )}
+      </>
+    ),
+    bottom: (rail: boolean) => (
+      <UserMenu
+        name={me.name}
+        email={me.email}
+        role={me.is_super_admin ? "Super admin" : undefined}
+        links={[{ href: "/", label: "View store", icon: Shop }]}
+        onSignOut={signOut}
+        rail={rail}
+      />
+    ),
   };
 
   return (
     <AdminContext.Provider value={{ me, vendor, selectVendor: chooseVendor, refresh }}>
-      {acting && <ActingBanner vendor={acting.vendor_name} org={acting.org_name} expiresAt={acting.expires_at} />}
-      <div className="flex-1 flex flex-col md:flex-row min-h-screen">
-        <aside className={`md:w-60 md:shrink-0 md:sticky ${acting ? "md:top-12 md:h-[calc(100vh-3rem)]" : "md:top-0 md:h-screen"} border-b md:border-b-0 md:border-r border-outline-variant bg-surface-container-lowest flex flex-col`}>
-          <div className="px-6 py-5">
-            <AdminLogo />
+      {/* --shell-top: the height of the banner, below which the sidebar and the page's header stay. */}
+      <div className={cx("flex min-h-screen flex-1 flex-col bg-surface-muted font-sans text-body-1 text-body", acting && "md:[--shell-top:3rem]")}>
+        <div className="sticky top-0 z-30">
+          {acting && <ActingBanner vendor={acting.vendor_name} org={acting.org_name} expiresAt={acting.expires_at} />}
+          <div className="flex h-14 items-center gap-1 border-b border-divider bg-surface-raised px-2 md:hidden">
+            <SidebarPanel {...nav} open={menuOpen} onOpenChange={setMenuOpen} />
+            {logo(false)}
           </div>
-          {vendor && vendors.length > 1 ? (
-            <div className="px-4 pb-3">
-              <label htmlFor="vendor" className="block mb-1 px-2 font-body text-label-sm text-on-surface-variant">
-                Vendor
-              </label>
-              <select
-                id="vendor"
-                value={vendor.id}
-                onChange={(e) => chooseVendor(e.target.value)}
-                className="w-full h-10 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 font-body text-body-md"
-              >
-                {me.orgs
-                  .filter((o) => o.vendors.length > 0)
-                  .map((o) => (
-                    <optgroup key={o.id} label={o.name}>
-                      {o.vendors.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name}
-                          {v.active ? "" : " (inactive)"}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-              </select>
-            </div>
-          ) : (
-            vendor && (
-              <p className="px-6 pb-3 font-body text-body-sm text-on-surface-variant">
-                <span className="block font-semibold text-on-surface">{vendor.name}</span>
-                {vendor.org_name}
-              </p>
-            )
-          )}
-          <nav className="px-4 flex md:flex-col gap-1 overflow-x-auto no-scrollbar" aria-label="Admin">
-            {vendor && vendorNav.map(navLink)}
-            {me.is_super_admin && !acting && (
-              <>
-                <p className="hidden md:block px-3 pt-4 pb-1 font-body text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">
-                  Platform
-                </p>
-                <span className="md:hidden w-px shrink-0 bg-outline-variant my-2" aria-hidden="true" />
-                {platformNav.map(navLink)}
-              </>
-            )}
-          </nav>
-          <div className="hidden md:flex mt-auto mx-4 py-4 border-t border-outline-variant flex-col gap-1">
-            <p className="px-3 pb-2 font-body text-body-sm text-on-surface-variant truncate" title={me.email}>
-              {me.email}
-              {me.is_super_admin && <span className="block text-label-sm text-primary">Super admin</span>}
-            </p>
-            <Link href="/" className="flex items-center gap-3 rounded-lg px-3 h-10 font-body text-label-lg text-on-surface-variant hover:bg-surface-container-low">
-              <ExternalLink className="size-[18px]" aria-hidden="true" />
-              View store
-            </Link>
-            <button
-              type="button"
-              onClick={signOut}
-              className="flex items-center gap-3 rounded-lg px-3 h-10 font-body text-label-lg text-on-surface-variant hover:bg-surface-container-low"
-            >
-              <LogOut className="size-[18px]" aria-hidden="true" />
-              Sign out
-            </button>
-          </div>
-        </aside>
-        <main className="flex-1 min-w-0 bg-surface">
-          {children}
-        </main>
+        </div>
+        <div className="flex flex-1">
+          <SidebarNav {...nav} className="sticky top-[var(--shell-top,0px)] z-20 hidden h-[calc(100dvh-var(--shell-top,0px))] md:flex" />
+          <main className="min-w-0 flex-1">{children}</main>
+        </div>
       </div>
     </AdminContext.Provider>
   );
@@ -402,24 +397,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 function Redirect({ to }: { to: string }) {
   const router = useRouter();
   useEffect(() => router.replace(to), [router, to]);
-  return <main className="flex-1 grid place-items-center p-8 text-on-surface-variant font-body">Loading…</main>;
+  return <AdminLoading />;
 }
 
-export function AdminHeader({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {
+/** The bar on top of every screen, then its title. `crumbs`: the pages above this one, from the section down. */
+export function AdminHeader({ title, crumbs, children }: { title: React.ReactNode; crumbs?: Crumb[]; children?: React.ReactNode }) {
   return (
-    <header className="flex items-center justify-between gap-4 px-4 md:px-8 h-16 border-b border-outline-variant">
-      <h1 className="text-headline-md font-semibold truncate">{title}</h1>
-      {children}
-    </header>
+    <>
+      <LayoutHeader crumbs={crumbs} current={title}>{children}</LayoutHeader>
+      <h1 className="px-4 pt-4 text-h4 wrap-anywhere md:px-6 md:pt-6 md:text-h3 lg:px-8">{title}</h1>
+    </>
   );
 }
 
-const statusStyle = {
-  pending: "bg-surface-container-high text-on-surface",
-  out_for_delivery: "bg-primary/10 text-primary",
-  collected: "bg-success-container text-on-success-container",
-  cancelled: "bg-error-container text-on-error-container",
-} as const;
+const statusVariant = { pending: "warning", out_for_delivery: "info", collected: "success", cancelled: "secondary" } as const;
 
 export const statusLabel = {
   pending: "Pending",
@@ -428,10 +419,6 @@ export const statusLabel = {
   cancelled: "Cancelled",
 } as const;
 
-export function StatusBadge({ status }: { status: keyof typeof statusStyle }) {
-  return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-body text-label-sm font-semibold whitespace-nowrap ${statusStyle[status]}`}>
-      {statusLabel[status]}
-    </span>
-  );
+export function StatusBadge({ status }: { status: keyof typeof statusVariant }) {
+  return <Badge variant={statusVariant[status]}>{statusLabel[status]}</Badge>;
 }

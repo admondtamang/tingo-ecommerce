@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { vendorForHost } from "@/lib/vendor-sites";
 
 /**
- * Vendor sites: on a vendor's own hostname, /x is served by app/site/[vendor]/x.
+ * Vendor sites: on a vendor's own hostname, /x is served by app/(vendor)/site/[vendor]/x.
  * Paths without a page there (/admin, /account, /vendors) are a 404.
  */
 export function proxy(request: NextRequest) {

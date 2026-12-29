@@ -68,7 +68,7 @@ const htmlLayout = `
 <body style="margin:0;padding:0;background:#F4F6FB;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F6FB;padding:24px 0;"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#FFFFFF;border-radius:8px;overflow:hidden;border:1px solid #E5E7EB;">
-<tr><td style="background:#0037B0;padding:20px 28px;color:#FFFFFF;font-size:20px;font-weight:700;letter-spacing:2px;">TINGO</td></tr>
+<tr><td style="background:#29ABE2;padding:20px 28px;color:#FFFFFF;font-size:20px;font-weight:700;letter-spacing:2px;">TINGO</td></tr>
 <tr><td style="padding:28px;">{{end}}
 
 {{define "end"}}</td></tr>
@@ -86,20 +86,20 @@ const htmlLayout = `
 
 {{define "address"}}<div style="font-size:14px;line-height:1.5;">{{.Name}}{{range .Lines}}<br>{{.}}{{end}}</div>{{end}}
 
-{{define "h2"}}<h2 style="margin:24px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:#0037B0;">{{.}}</h2>{{end}}
+{{define "h2"}}<h2 style="margin:24px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:#259ACB;">{{.}}</h2>{{end}}
 `
 
 var customerHTML = newHTML("customer", `{{template "start"}}
 <h1 style="margin:0 0 8px;font-size:22px;">Thanks, {{.Name}}! Your order is confirmed.</h1>
-<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Order <strong style="color:#0037B0;">{{.Number}}</strong></p>
-<div style="background:#EEF2FF;border-left:4px solid #0037B0;padding:14px 16px;font-size:16px;margin-bottom:8px;">Pay <strong>{{.Total}}</strong> in cash on delivery.</div>
+<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Order <strong style="color:#259ACB;">{{.Number}}</strong></p>
+<div style="background:#EAF7FC;border-left:4px solid #29ABE2;padding:14px 16px;font-size:16px;margin-bottom:8px;">Pay <strong>{{.Total}}</strong> in cash on delivery.</div>
 {{template "h2" "Items"}}
 {{template "items" .Items}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;margin-top:12px;">
 {{template "row" (pair "Subtotal" .Subtotal)}}
 {{if .Discount}}{{template "row" (pair (print "Discount (" .CouponCode ")") (print "−" .Discount))}}{{end}}
 {{template "row" (pair (print "Shipping (" .Method ")") .Shipping)}}
-<tr><td style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;">Total due on delivery</td><td align="right" style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;color:#0037B0;">{{.Total}}</td></tr>
+<tr><td style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;">Total due on delivery</td><td align="right" style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;color:#259ACB;">{{.Total}}</td></tr>
 </table>
 {{template "h2" "Shipping to"}}
 {{template "address" .Address}}
@@ -110,20 +110,20 @@ var customerHTML = newHTML("customer", `{{template "start"}}
 <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;">
 {{range .Packages}}<li>{{.Vendor}}: {{.Items}} item{{if ne .Items 1}}s{{end}}, shipping {{.Shipping}}, pay {{.Total}}</li>{{end}}
 </ul>
-{{if .OrderURL}}<p style="margin:28px 0 0;"><a href="{{.OrderURL}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">View your order</a></p>{{end}}
+{{if .OrderURL}}<p style="margin:28px 0 0;"><a href="{{.OrderURL}}" style="display:inline-block;background:#29ABE2;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">View your order</a></p>{{end}}
 {{template "end"}}`)
 
 var vendorHTML = newHTML("vendor", `{{template "start"}}
 <h1 style="margin:0 0 8px;font-size:22px;">New Cash on Delivery order</h1>
-<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Order <strong style="color:#0037B0;">{{.Number}}</strong> for {{.Vendor}}</p>
-<div style="background:#EEF2FF;border-left:4px solid #0037B0;padding:14px 16px;font-size:16px;">Collect <strong>{{.Total}}</strong> in cash on delivery.</div>
+<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Order <strong style="color:#259ACB;">{{.Number}}</strong> for {{.Vendor}}</p>
+<div style="background:#EAF7FC;border-left:4px solid #29ABE2;padding:14px 16px;font-size:16px;">Collect <strong>{{.Total}}</strong> in cash on delivery.</div>
 {{template "h2" "Items to ship"}}
 {{template "items" .Items}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;margin-top:12px;">
 {{template "row" (pair "Subtotal" .Subtotal)}}
 {{if .Discount}}{{template "row" (pair "Coupon share" (print "−" .Discount))}}{{end}}
 {{template "row" (pair (print "Shipping (" .Method ")") .Shipping)}}
-<tr><td style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;">Your total to collect</td><td align="right" style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;color:#0037B0;">{{.Total}}</td></tr>
+<tr><td style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;">Your total to collect</td><td align="right" style="padding:8px 0;font-weight:700;border-top:1px solid #E5E7EB;color:#259ACB;">{{.Total}}</td></tr>
 </table>
 {{template "h2" "Customer"}}
 <div style="font-size:14px;line-height:1.5;">{{.Customer}}{{if .Email}}<br>{{.Email}}{{end}}{{if .Phone}}<br>{{.Phone}}{{end}}</div>
@@ -200,16 +200,16 @@ type packageEmail struct {
 
 var packageHTML = newHTML("package", `{{template "start"}}
 <h1 style="margin:0 0 8px;font-size:22px;">Your package from {{.Vendor}} {{if .Cancelled}}was cancelled{{else}}is on its way{{end}}</h1>
-<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Hi {{.Name}}, this is about order <strong style="color:#0037B0;">{{.Number}}</strong>.</p>
-<div style="background:#EEF2FF;border-left:4px solid #0037B0;padding:14px 16px;font-size:16px;margin-bottom:8px;">{{if .Cancelled}}It won't be delivered and there is nothing to pay for it.{{else}}Please have <strong>{{.Total}}</strong> ready in cash for the courier.{{end}}</div>
+<p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Hi {{.Name}}, this is about order <strong style="color:#259ACB;">{{.Number}}</strong>.</p>
+<div style="background:#EAF7FC;border-left:4px solid #29ABE2;padding:14px 16px;font-size:16px;margin-bottom:8px;">{{if .Cancelled}}It won't be delivered and there is nothing to pay for it.{{else}}Please have <strong>{{.Total}}</strong> ready in cash for the courier.{{end}}</div>
 {{if .OthersComing}}<p style="margin:12px 0 0;color:#4B5563;font-size:14px;">{{if .Cancelled}}The other packages in your order are not affected.{{else}}The other packages in your order come separately; pay each courier on arrival.{{end}}</p>{{end}}
 {{if and .TrackingNumber (not .Cancelled)}}{{template "h2" "Tracking"}}
-<p style="margin:0;font-size:14px;"><a href="{{.TrackingURL}}" style="color:#0037B0;">{{.TrackingNumber}}</a></p>{{end}}
+<p style="margin:0;font-size:14px;"><a href="{{.TrackingURL}}" style="color:#259ACB;">{{.TrackingNumber}}</a></p>{{end}}
 {{template "h2" "Items"}}
 {{template "items" .Items}}
 {{if not .Cancelled}}{{template "h2" "Delivery to"}}
 {{template "address" .Address}}{{end}}
-{{if .OrderURL}}<p style="margin:28px 0 0;"><a href="{{.OrderURL}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">View your order</a></p>{{end}}
+{{if .OrderURL}}<p style="margin:28px 0 0;"><a href="{{.OrderURL}}" style="display:inline-block;background:#29ABE2;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">View your order</a></p>{{end}}
 {{template "end"}}`)
 
 var packageText = texttemplate.Must(texttemplate.New("package").Parse(`Your package from {{.Vendor}} {{if .Cancelled}}was cancelled{{else}}is on its way{{end}}.
@@ -269,9 +269,9 @@ var passwordHTML = newHTML("password", `{{template "start"}}
 <p style="margin:0 0 20px;color:#4B5563;font-size:15px;">{{if .Name}}Hi {{.Name}}, you{{else}}You{{end}} can now manage {{.OrgName}}'s orders and products in TINGO Admin.</p>
 {{else}}<h1 style="margin:0 0 8px;font-size:22px;">Reset your password</h1>
 <p style="margin:0 0 20px;color:#4B5563;font-size:15px;">Someone (hopefully you) asked to reset the password of your TINGO account.</p>{{end}}
-{{if .Link}}<p style="margin:0 0 12px;"><a href="{{.Link}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">{{if .Invite}}Set your password{{else}}Choose a new password{{end}}</a></p>
+{{if .Link}}<p style="margin:0 0 12px;"><a href="{{.Link}}" style="display:inline-block;background:#29ABE2;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">{{if .Invite}}Set your password{{else}}Choose a new password{{end}}</a></p>
 <p style="margin:0;color:#6B7280;font-size:13px;">The link works once and expires in {{.Expires}}.{{if not .Invite}} If you didn't ask for this, ignore this email; your password stays the same.{{end}}</p>
-{{else}}<p style="margin:0;"><a href="{{.SignIn}}" style="display:inline-block;background:#0037B0;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">Sign in</a></p>{{end}}
+{{else}}<p style="margin:0;"><a href="{{.SignIn}}" style="display:inline-block;background:#29ABE2;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">Sign in</a></p>{{end}}
 {{template "end"}}`)
 
 var passwordText = texttemplate.Must(texttemplate.New("password").Parse(`{{if .Invite}}You've been added to {{.OrgName}} on TINGO.

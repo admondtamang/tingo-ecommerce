@@ -1,20 +1,27 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Banknote, Mail, Phone, Truck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiRequestError, cartApi, checkoutApi, errorMessage } from "@/lib/api";
-import { isRemote, money, needsDeliveryArea } from "@/lib/format";
+import { focusInvalid, type FieldErrors } from "@/lib/form";
+import { money, needsDeliveryArea } from "@/lib/format";
 import type { BillingAddress, Cart, CartCustomer, DeliveryArea, FullAddress, ShippingOption, ShippingReason } from "@/lib/types";
 import { useAccount } from "./account-provider";
 import { AddressFields, emptyAddress } from "./address-fields";
 import { useCart } from "./cart-provider";
-import type { FieldErrors } from "./form";
-import { FieldNote, TextField } from "./form";
+import { Button } from "./ds/button";
+import { Card } from "./ds/card";
+import { Checkbox, RadioGroup } from "./ds/choice";
+import { TextField } from "./ds/field";
+import { Money, Sms, Truck } from "./ds/icons";
+import { InlineAlert } from "./ds/inline-alert";
+import { PhoneNumberField } from "./ds/phone-number-input";
+import { Skeleton } from "./ds/spinner";
+import { ItemRow } from "./item-row";
 import { TotalsList } from "./order-summary";
-import { Notice, cls } from "./ui";
+
+const textLink = "rounded-xs font-semibold text-heading underline underline-offset-4 focus-ring";
 
 type Draft = {
   email: string;
@@ -123,12 +130,12 @@ export function CheckoutView() {
     if (timer.current) clearTimeout(timer.current);
   }, []);
 
-  if (!cart || !draft) return <div className="h-96 rounded-xl bg-surface-container animate-pulse" />;
+  if (!cart || !draft) return <Skeleton className="h-96" />;
   if (cart.items.length === 0) {
     return (
-      <Notice tone="info">
-        Your cart is empty. <Link href="/" className="underline font-semibold">Continue shopping</Link>
-      </Notice>
+      <InlineAlert>
+        Your cart is empty. <Link href="/" className={textLink}>Continue shopping</Link>
+      </InlineAlert>
     );
   }
 
@@ -150,7 +157,7 @@ export function CheckoutView() {
     if (saveFailed) {
       setFailure("Please fix the highlighted fields.");
       setSubmitting(false);
-      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      focusInvalid(formRef.current);
       return;
     }
     try {
@@ -167,57 +174,40 @@ export function CheckoutView() {
       setSubmitting(false);
       // Stock, coupon, delivery or total may have changed: show the server's current cart.
       await reload();
-      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      focusInvalid(formRef.current);
     }
   }
 
   const err = splitErrors(errors);
-  const missingContact = !!err.top.contact;
 
   return (
-    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6">
-      <h1 className="text-headline-lg font-bold">Checkout</h1>
-      <div className="grid gap-6 lg:grid-cols-[1fr_456px] items-start">
-        <div className="min-w-0 flex flex-col gap-6">
-          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-            <h2 className="text-headline-md font-semibold">Contact</h2>
-            <fieldset className="flex flex-col gap-2" aria-describedby="contact-hint">
-              <legend className="sr-only">Email or phone number, at least one</legend>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <ContactInput id="email" label="Email" icon={Mail} type="email" autoComplete="email" inputMode="email" placeholder="alex@example.com" value={draft.email} onChange={(e) => update({ email: e.target.value })} error={err.top.email} missing={missingContact} />
-                <ContactInput id="phone" label="Phone number" icon={Phone} type="tel" autoComplete="tel" inputMode="tel" placeholder="+1 555 234 5678" value={draft.phone} onChange={(e) => update({ phone: e.target.value })} error={err.top.phone} missing={missingContact} />
-              </div>
-              <p id="contact-hint" className={`font-body text-body-sm ${missingContact ? "text-error" : "text-on-surface-variant"}`}>
-                {err.top.contact ?? "Enter at least one. We use it for delivery confirmation and courier updates."}
-              </p>
-            </fieldset>
-          </section>
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6 font-sans text-body-1 text-body">
+      <h1 className="font-heading text-h4 text-heading">Checkout</h1>
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_456px]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Section title="Contact">
+            <div role="group" aria-label="Email or phone number, at least one" className="grid gap-4 sm:grid-cols-2">
+              <TextField id="email" label="Email" icon={Sms} type="email" autoComplete="email" inputMode="email" placeholder="alex@example.com" value={draft.email} onChange={(v) => update({ email: v })} error={err.top.email ?? err.top.contact} />
+              <PhoneNumberField id="phone" label="Phone number" defaultCountry={shownCurrency === "NPR" ? "NP" : "US"} value={draft.phone} onChange={(v) => update({ phone: v })} error={err.top.phone} />
+            </div>
+            <p className="-mt-2 text-muted">Enter at least one. We use it for delivery confirmation and courier updates.</p>
+          </Section>
 
-          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-            <h2 className="text-headline-md font-semibold">Shipping address</h2>
+          <Section title="Shipping address">
             <TextField id="name" label="Full name" autoComplete="shipping name" value={draft.name} onChange={(v) => update({ name: v })} error={err.top.name} />
             <AddressFields idPrefix="address" value={draft.address} onChange={(a) => update({ address: a })} errors={err.address} />
-            {account && (
-              <label htmlFor="save-address" className="flex items-center gap-3 font-body text-body-md cursor-pointer">
-                <input id="save-address" type="checkbox" checked={draft.saveAddress} onChange={(e) => update({ saveAddress: e.target.checked })} className="size-5 accent-primary" />
-                Save to my addresses
-              </label>
-            )}
-          </section>
+            {account && <Checkbox id="save-address" label="Save to my addresses" checked={draft.saveAddress} onChange={(c) => update({ saveAddress: c })} />}
+          </Section>
 
-          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-            <h2 className="text-headline-md font-semibold">Billing details</h2>
-            <label htmlFor="billing-same" className="flex items-center gap-3 font-body text-body-md cursor-pointer">
-              <input id="billing-same" type="checkbox" checked={draft.billingSame} onChange={(e) => update({ billingSame: e.target.checked })} className="size-5 accent-primary" />
-              Same as shipping address
-            </label>
+          <Section title="Billing details">
+            <Checkbox id="billing-same" label="Same as shipping address" checked={draft.billingSame} onChange={(c) => update({ billingSame: c })} />
             {!draft.billingSame && (
               <>
                 <TextField id="billing-name" label="Billing name" autoComplete="billing name" value={draft.billing.name} onChange={(v) => update({ billing: { ...draft.billing, name: v } })} error={err.billing.name} />
                 <AddressFields idPrefix="billing" value={draft.billing} onChange={(a) => update({ billing: { ...a, name: draft.billing.name } })} errors={err.billing} />
               </>
             )}
-          </section>
+          </Section>
 
           <DeliverySection
             cart={cart}
@@ -225,52 +215,49 @@ export function CheckoutView() {
             onChoose={async (o) => setFailure(await run(() => cartApi.setShipping(o.method, o.area)))}
           />
 
-          <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-3`}>
-            <h2 className="text-headline-md font-semibold">Payment</h2>
-            <div className="flex gap-3 rounded-lg border border-outline-variant bg-surface-container-low p-4">
-              <Banknote className="size-6 text-primary shrink-0" aria-hidden="true" />
-              <p className="font-body text-body-md text-on-surface-variant">
-                <span className="block font-headline text-title-md font-semibold text-on-surface">Cash on delivery</span>
+          <Section title="Payment">
+            <div className="flex gap-3 rounded-lg bg-surface-muted p-4">
+              <Money className="size-6 shrink-0 text-primary-hover" aria-hidden="true" />
+              <p className="text-muted">
+                <span className="block font-semibold text-heading">Cash on delivery</span>
                 Pay in cash when your package arrives, whichever way it is delivered.
               </p>
             </div>
-          </section>
+          </Section>
         </div>
 
-        <aside className={`${cls.card} min-w-0 p-6 flex flex-col gap-5 lg:sticky lg:top-24`}>
-          <h2 className="text-title-lg font-semibold">Order summary</h2>
+        <Card as="aside" className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-24">
+          <h2 className="font-heading text-h6 text-heading">Order summary</h2>
           <ul className="flex flex-col gap-4">
             {cart.items.map((i) => (
-              <li key={i.id} className="flex items-center gap-4">
-                <div className="relative size-16 shrink-0 rounded-lg overflow-hidden bg-surface-container-low">
-                  <Image src={i.image_url} unoptimized={isRemote(i.image_url)} alt="" fill sizes="64px" className="object-cover" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-headline text-title-md font-semibold truncate">{i.title}</p>
-                  <p className="font-body text-body-sm text-on-surface-variant">
-                    {i.color} · Size {i.size} · Qty {i.quantity}
-                  </p>
-                </div>
-                <span className={cls.price}>{money(i.line_total, i.currency)}</span>
-              </li>
+              <ItemRow key={i.id} image={i.image_url} title={i.title} note={`${i.color} · Size ${i.size} · Qty ${i.quantity}`} price={money(i.line_total, i.currency)} />
             ))}
           </ul>
-          <div className="border-t border-outline-variant pt-4">
+          <div className="border-t border-divider pt-4">
             <TotalsList totals={cart.totals} couponCode={cart.coupon?.code} totalLabel="Due on delivery" areaMissing={areaMissing} />
           </div>
           {mismatch ? (
-            <Notice>
-              {mismatch.message} <Link href="/cart" className="underline font-semibold">Go to cart</Link>
-            </Notice>
+            <InlineAlert tone="error" live>
+              {mismatch.message} <Link href="/cart" className={textLink}>Go to cart</Link>
+            </InlineAlert>
           ) : (
-            failure && <Notice>{failure}</Notice>
+            failure && <InlineAlert tone="error" live>{failure}</InlineAlert>
           )}
-          <button type="submit" className={cls.btnPrimary} disabled={submitting || !!mismatch}>
-            {submitting ? "Placing order…" : areaMissing ? "Place order" : `Place order · ${money(shownTotal, shownCurrency)}`}
-          </button>
-        </aside>
+          <Button type="submit" size="lg" pending={submitting} disabled={!!mismatch}>
+            {areaMissing ? "Place order" : `Place order · ${money(shownTotal, shownCurrency)}`}
+          </Button>
+        </Card>
       </div>
     </form>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card as="section" className="flex flex-col gap-4">
+      <h2 className="font-heading text-h6 text-heading">{title}</h2>
+      {children}
+    </Card>
   );
 }
 
@@ -281,105 +268,69 @@ function DeliverySection({ cart, error, onChoose }: { cart: Cart; error?: string
   const vendorName = (id: string) => cart.vendors.find((v) => v.vendor.id === id)?.vendor.name ?? "Seller";
   const label = (o: ShippingOption) => (o.area ? AREAS[o.area].title : o.method === "ups" ? (o.service ?? "UPS") : "Cash on delivery");
   const price = (o: ShippingOption) => (o.total === 0 ? "Free" : money(o.total, cart.totals.currency));
+  // "cod" is listed once per area.
+  const idOf = (o: ShippingOption) => o.area ?? o.method;
+  const chosen = cart.shipping.options.find((o) => o.available && o.method === cart.shipping.method && (!o.area || o.area === cart.shipping.area));
+  const pick = async (id: string) => {
+    const option = cart.shipping.options.find((o) => idOf(o) === id);
+    if (!option) return;
+    setPicking(id);
+    await onChoose(option);
+    setPicking((p) => (p === id ? null : p)); // a later pick stays
+  };
+  const info = (o: ShippingOption) => {
+    if (!o.available && o.reason) return REASONS[o.reason];
+    if (o.area) return AREAS[o.area].info;
+    return o.method === "cod" ? "Local courier, delivered in 2–4 business days." : "Tracked delivery with UPS.";
+  };
   return (
-    <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-      <h2 id="delivery-heading" className="text-headline-md font-semibold">Delivery</h2>
-      {changed && <Notice tone="info">{changed.message}</Notice>}
-      {/* Focusable, so a failed submit can move here like to any other invalid field. */}
-      <div
-        role="radiogroup"
-        tabIndex={-1}
-        aria-labelledby="delivery-heading"
-        aria-invalid={!!error}
-        aria-describedby={error ? "delivery-err" : undefined}
-        className="flex flex-col gap-3"
-      >
-        {cart.shipping.options.map((o) => {
-          const id = o.area ?? o.method; // "cod" is listed once per area
-          const checked = picking ? id === picking : o.method === cart.shipping.method && (!o.area || o.area === cart.shipping.area) && o.available;
-          const pick = async () => {
-            setPicking(id);
-            await onChoose(o);
-            setPicking((p) => (p === id ? null : p)); // a later pick stays
-          };
-          const Icon = o.method === "ups" ? Truck : Banknote;
-          return (
-            <label
-              key={id}
-              className={`flex gap-3 rounded-lg border-2 p-4 ${checked ? "border-primary bg-surface-container-low" : "border-outline-variant"} ${o.available ? "cursor-pointer" : "opacity-70"}`}
-            >
-              <input type="radio" name="delivery" value={id} checked={checked} disabled={!o.available} onChange={pick} className="mt-1 size-5 accent-primary shrink-0" aria-describedby={`delivery-${id}-info`} />
-              <Icon className="size-6 text-primary shrink-0" aria-hidden="true" />
-              <span className="flex-1 min-w-0">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-headline text-title-md font-semibold">{label(o)}</span>
-                  {o.available && <span className="font-mono tabular-nums">{price(o)}</span>}
-                </span>
-                <span id={`delivery-${id}-info`} className="block font-body text-body-sm text-on-surface-variant">
-                  {!o.available && o.reason
-                    ? REASONS[o.reason]
-                    : o.area
-                      ? AREAS[o.area].info
-                      : o.method === "cod"
-                        ? "Local courier, delivered in 2–4 business days."
-                        : "Tracked delivery with UPS."}
-                </span>
+    <Section title="Delivery">
+      {changed && <InlineAlert live>{changed.message}</InlineAlert>}
+      <RadioGroup
+        id="delivery"
+        label="Delivery"
+        hideLabel
+        cards
+        value={picking ?? (chosen ? idOf(chosen) : "")}
+        onChange={pick}
+        error={error}
+        options={cart.shipping.options.map((o) => {
+          const Icon = o.method === "ups" ? Truck : Money;
+          return {
+            value: idOf(o),
+            disabled: !o.available,
+            label: (
+              <span className="flex items-center gap-2">
+                <Icon className="size-5 shrink-0 text-primary-hover" aria-hidden="true" />
+                {label(o)}
+              </span>
+            ),
+            hint: (
+              <>
+                {info(o)}
                 {o.available && cart.vendors.length > 1 && (
-                  <span className="mt-2 block font-body text-body-sm">
+                  <span className="mt-2 block">
                     {o.vendors.map((v) => (
                       <span key={v.vendor_id} className="flex justify-between gap-3">
-                        <span className="text-on-surface-variant truncate">{vendorName(v.vendor_id)}</span>
-                        <span className="font-mono tabular-nums">{v.cents === 0 ? "Free" : money(v.cents, cart.totals.currency)}</span>
+                        <span className="truncate">{vendorName(v.vendor_id)}</span>
+                        <span className="tabular-nums">{v.cents === 0 ? "Free" : money(v.cents, cart.totals.currency)}</span>
                       </span>
                     ))}
                   </span>
                 )}
-              </span>
-            </label>
-          );
+              </>
+            ),
+            end: o.available && <span className="font-semibold text-heading tabular-nums">{price(o)}</span>,
+          };
         })}
-      </div>
-      <FieldNote id="delivery" error={error} />
+      />
       {cart.shipping.options
         .filter((o) => o.method === cart.shipping.method && o.warnings?.length)
         .map((o) => (
-          <Notice key={o.method} tone="info">
+          <InlineAlert key={o.method}>
             Some products have no size or weight, so standard rates were used: {o.warnings!.map((w) => w.title).join(", ")}.
-          </Notice>
+          </InlineAlert>
         ))}
-    </section>
-  );
-}
-
-/** Email or phone: neither is required alone, but one of them is. */
-function ContactInput({
-  id,
-  label,
-  icon: Icon,
-  error,
-  missing,
-  ...props
-}: { id: string; label: string; icon: typeof Mail; error?: string; missing: boolean } & React.InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <div>
-      <label htmlFor={id} className={cls.label}>
-        {label}
-      </label>
-      <div className="relative">
-        <Icon className="absolute left-4 top-1/2 -translate-y-1/2 size-[18px] text-on-surface-variant" aria-hidden="true" />
-        <input
-          id={id}
-          aria-invalid={!!error || missing}
-          aria-describedby={error ? `${id}-err` : "contact-hint"}
-          className={`${cls.input} pl-11`}
-          {...props}
-        />
-      </div>
-      {error && (
-        <p id={`${id}-err`} className="mt-1 font-body text-body-sm text-error">
-          {error}
-        </p>
-      )}
-    </div>
+    </Section>
   );
 }

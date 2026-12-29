@@ -1,14 +1,31 @@
 "use client";
 
-import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MailCheck, Trash2, UserPlus } from "lucide-react";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useCallback, useMemo, useState } from "react";
+import { Badge } from "@/components/ds/badge";
+import { Button, IconButton } from "@/components/ds/button";
+import { Card } from "@/components/ds/card";
+import { DataTable } from "@/components/ds/data-table";
+import { useConfirm } from "@/components/ds/dialog";
+import { TextField } from "@/components/ds/field";
+import { Trash, UserAdd } from "@/components/ds/icons";
+import { InlineAlert } from "@/components/ds/inline-alert";
+import { Select, SelectField } from "@/components/ds/select";
+import { SidePanel } from "@/components/ds/side-panel";
 import { adminApi, errorMessage } from "@/lib/api";
+import { focusInvalid } from "@/lib/form";
 import type { AdminMember, MemberRole } from "@/lib/types";
-import { SelectField, TextField, apiFailure, type FieldErrors } from "../form";
-import { Notice, cls } from "../ui";
 import { AdminHeader, useAdmin, useCanManageMembers, useVendor } from "./admin-shell";
+import { AdminPage, useSave } from "./common";
 import { adminKeys } from "./query-keys";
+
+const roles: { value: MemberRole; label: string }[] = [
+  { value: "owner", label: "Owner" },
+  { value: "staff", label: "Staff" },
+];
+const blank = { email: "", name: "", role: "staff" as MemberRole };
+const col = createColumnHelper<AdminMember>();
 
 export function MembersView() {
   const vendor = useVendor();
@@ -16,152 +33,139 @@ export function MembersView() {
   const canManage = useCanManageMembers();
   const qc = useQueryClient();
   const query = useQuery({ queryKey: adminKeys.vendorList(vendor.id, "members"), queryFn: () => adminApi.members(vendor.id) });
-  const rows = query.data;
-  const [actionFailure, setFailure] = useState<string | null>(null);
-  const failure = actionFailure ?? (query.error ? errorMessage(query.error) : null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState(blank); // stays while the panel slides out
+  const save = useSave();
+  const [ask, question] = useConfirm();
   // Members also show in the platform's member and organization lists.
-  const load = () => qc.invalidateQueries({ queryKey: adminKeys.all });
+  const load = useCallback(() => qc.invalidateQueries({ queryKey: adminKeys.all }), [qc]);
 
-  async function change(m: AdminMember, role: MemberRole | null) {
-    if (role === null && !window.confirm(`Remove ${m.email} from ${vendor.org_name}?`)) return;
-    setBusy(m.user_id);
+  /** Gives a member another role, or removes them when it is null. */
+  const change = useCallback(
+    async (m: AdminMember, role: MemberRole | null) => {
+      const text = <span className="wrap-anywhere">{m.email} can no longer open the shops of {vendor.org_name}. You can add them again later.</span>;
+      if (!role && !(await ask({ title: "Remove this member?", text, action: "Remove member", destructive: true }))) return;
+      setBusy(true);
+      setFailure(null);
+      setNotice(null);
+      try {
+        if (role) await adminApi.setMemberRole(vendor.id, m.user_id, role);
+        else await adminApi.removeMember(vendor.id, m.user_id);
+        await load();
+      } catch (err) {
+        setFailure(errorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [ask, load, vendor.id, vendor.org_name],
+  );
+
+  // Kept between renders: rebuilt cells would drop the button the focus goes back to when the question closes.
+  const columns = useMemo(
+    () => [
+      col.accessor("email", {
+        header: "Member",
+        cell: ({ row: { original: m } }) => (
+          <>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-semibold text-heading">{m.name || m.email}</span>
+              {m.user_id === me.id && <span className="text-muted">(you)</span>}
+              {!m.has_password && <Badge>Invitation pending</Badge>}
+            </span>
+            <span className="block text-muted">{m.email}</span>
+          </>
+        ),
+        meta: { className: "min-w-36 whitespace-normal wrap-anywhere" },
+      }),
+      col.accessor("role", {
+        header: "Role",
+        cell: ({ row: { original: m } }) =>
+          canManage ? (
+            <Select aria-label={`Role of ${m.email}`} value={m.role} onChange={(role) => change(m, role)} options={roles} disabled={busy} className="w-28" />
+          ) : (
+            <Badge variant="outline">{m.role === "owner" ? "Owner" : "Staff"}</Badge>
+          ),
+      }),
+      ...(canManage
+        ? [
+            col.display({
+              id: "actions",
+              header: () => <span className="sr-only">Actions</span>,
+              cell: ({ row: { original: m } }) => <IconButton label={`Remove ${m.email}`} icon={Trash} danger onClick={() => change(m, null)} disabled={busy} />,
+              meta: { pin: "right" },
+            }),
+          ]
+        : []),
+    ],
+    [busy, canManage, change, me.id],
+  );
+
+  function add() {
+    save.reset();
+    setDraft(blank);
+    setAdding(true);
+  }
+  const set = (patch: Partial<typeof blank>) => setDraft((d) => ({ ...d, ...patch }));
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const added = await save.run(async () => {
+      const m = await adminApi.addMember(vendor.id, { ...draft, email: draft.email.trim(), name: draft.name.trim() });
+      setNotice(`Invitation sent to ${m.email}.`);
+    });
+    if (!added) return focusInvalid(form);
+    setAdding(false);
     setFailure(null);
-    setNotice(null);
-    try {
-      if (role) await adminApi.setMemberRole(vendor.id, m.user_id, role);
-      else await adminApi.removeMember(vendor.id, m.user_id);
-      await load();
-    } catch (err) {
-      setFailure(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
+    await load();
   }
 
   return (
     <>
-      <AdminHeader title="Members" />
-      <div className="p-4 md:p-8 flex flex-col gap-6 max-w-[960px]">
-        {canManage && (
-          <AddMember
-            vendorId={vendor.id}
-            onAdded={async (m) => {
-              setNotice(`Invitation sent to ${m.email}.`);
-              await load();
-            }}
+      <AdminHeader title="Members">
+        {canManage && <Button icon={UserAdd} onClick={add}>Add member</Button>}
+      </AdminHeader>
+      <AdminPage>
+        {notice && <InlineAlert tone="success" live>{notice}</InlineAlert>}
+        {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
+        <Card compact>
+          <DataTable
+            columns={columns}
+            data={query.data}
+            loading={query.isFetching}
+            empty={`No members yet.${canManage ? " Add the first owner." : ""}`}
+            error={query.isError ? errorMessage(query.error) : undefined}
+            onRetry={() => query.refetch()}
+            getRowId={(m) => m.user_id}
+            minWidth={300}
+            caption="Members"
           />
-        )}
-        {notice && <Notice tone="info">{notice}</Notice>}
-        {failure && <Notice>{failure}</Notice>}
-        <div className={`${cls.card} overflow-hidden`}>
-          <ul className="divide-y divide-outline-variant">
-            {rows === undefined && !failure && <li className="h-20 bg-surface-container animate-pulse" />}
-            {rows?.length === 0 && <li className="px-6 py-8 text-center font-body text-body-md text-on-surface-variant">No members yet. Add the first owner above.</li>}
-            {rows?.map((m) => (
-              <li key={m.user_id} className="flex flex-wrap items-center gap-3 px-4 md:px-6 py-3">
-                <div className="flex-1 min-w-[200px]">
-                  <p className="font-body text-label-lg font-semibold">
-                    {m.name || m.email}
-                    {m.user_id === me.id && <span className="ml-2 font-normal text-on-surface-variant">(you)</span>}
-                  </p>
-                  <p className="font-body text-body-sm text-on-surface-variant">
-                    {m.email}
-                    {!m.has_password && (
-                      <span className="ml-2 inline-flex items-center gap-1 text-primary">
-                        <MailCheck className="size-3.5" aria-hidden="true" />
-                        Invitation pending
-                      </span>
-                    )}
-                  </p>
-                </div>
-                {canManage ? (
-                  <>
-                    <label className="sr-only" htmlFor={`role-${m.user_id}`}>
-                      Role of {m.email}
-                    </label>
-                    <select
-                      id={`role-${m.user_id}`}
-                      value={m.role}
-                      disabled={busy !== null}
-                      onChange={(e) => change(m, e.target.value as MemberRole)}
-                      className="h-10 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 font-body text-body-md"
-                    >
-                      <option value="owner">Owner</option>
-                      <option value="staff">Staff</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => change(m, null)}
-                      disabled={busy !== null}
-                      aria-label={`Remove ${m.email}`}
-                      className="size-10 grid place-items-center rounded-lg text-on-surface-variant hover:bg-error-container hover:text-on-error-container disabled:opacity-40"
-                    >
-                      <Trash2 className="size-[18px]" aria-hidden="true" />
-                    </button>
-                  </>
-                ) : (
-                  <span className="rounded-full border border-outline-variant px-2.5 py-0.5 font-body text-label-sm capitalize">{m.role}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          Owners manage members; staff handle orders and products. An organization always keeps at least one owner.
-        </p>
-      </div>
+        </Card>
+        <p className="text-muted">Owners manage members; staff handle orders and products. An organization always keeps at least one owner.</p>
+      </AdminPage>
+
+      <SidePanel
+        open={adding}
+        onClose={() => setAdding(false)}
+        title="Add member"
+        formId="member-form"
+        saveLabel="Send invitation"
+        pending={save.busy}
+        dirty={!!(draft.email || draft.name)}
+      >
+        <form id="member-form" onSubmit={submit} noValidate className="flex flex-col gap-4">
+          {save.failure && <InlineAlert tone="error" live>{save.failure}</InlineAlert>}
+          <TextField id="m-email" label="Email" type="email" value={draft.email} onChange={(email) => set({ email })} error={save.errors.email} />
+          <TextField id="m-name" label="Name" optional value={draft.name} onChange={(name) => set({ name })} error={save.errors.name} />
+          <SelectField id="m-role" label="Role" value={draft.role} onChange={(role) => set({ role })} options={roles} error={save.errors.role} />
+          <p className="text-muted">They get an email with a link to set their password.</p>
+        </form>
+      </SidePanel>
+      {question}
     </>
-  );
-}
-
-function AddMember({ vendorId, onAdded }: { vendorId: string; onAdded: (m: AdminMember) => Promise<void> }) {
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [role, setRole] = useState<MemberRole>("staff");
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [failure, setFailure] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setFailure(null);
-    setErrors({});
-    try {
-      const m = await adminApi.addMember(vendorId, { email: email.trim(), name: name.trim(), role });
-      setEmail("");
-      setName("");
-      await onAdded(m);
-    } catch (err) {
-      const f = apiFailure(err);
-      setErrors(f.fields);
-      setFailure(f.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-      <h2 className="text-title-lg font-semibold">Add a member</h2>
-      <div className="grid gap-4 md:grid-cols-[1.4fr_1fr_140px]">
-        <TextField id="m-email" label="Email" type="email" value={email} onChange={setEmail} error={errors.email} />
-        <TextField id="m-name" label="Name" optional value={name} onChange={setName} error={errors.name} />
-        <SelectField id="m-role" label="Role" value={role} onChange={(v) => setRole(v as MemberRole)} error={errors.role}>
-          <option value="staff">Staff</option>
-          <option value="owner">Owner</option>
-        </SelectField>
-      </div>
-      {failure && <Notice>{failure}</Notice>}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className={cls.btnPrimary.replace("h-12", "h-10")} disabled={busy}>
-          <UserPlus className="size-[18px]" aria-hidden="true" />
-          {busy ? "Adding…" : "Add and send invitation"}
-        </button>
-        <span className="font-body text-body-sm text-on-surface-variant">They get an email with a link to set their password.</span>
-      </div>
-    </form>
   );
 }

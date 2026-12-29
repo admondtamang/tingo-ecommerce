@@ -14,29 +14,29 @@ export function TotalsList({
   areaMissing?: boolean;
 }) {
   return (
-    <dl className="flex flex-col gap-2 font-body text-body-md">
+    <dl className="flex flex-col gap-2 font-sans text-body-1">
       <Row label="Subtotal" value={money(totals.subtotal, totals.currency)} />
       {totals.discount > 0 && (
-        <Row label={couponCode ? `Discount (${couponCode})` : "Discount"} value={`−${money(totals.discount, totals.currency)}`} valueClass="text-success" />
+        <Row label={couponCode ? `Discount (${couponCode})` : "Discount"} value={`−${money(totals.discount, totals.currency)}`} good />
       )}
       {areaMissing ? (
-        <Row label="Shipping" value="Depends on your area" valueClass="font-body" />
+        <Row label="Shipping" value="Depends on your area" />
       ) : (
-        <Row label="Shipping" value={totals.shipping === 0 ? "Free" : money(totals.shipping, totals.currency)} valueClass={totals.shipping === 0 ? "text-success font-body" : ""} />
+        <Row label="Shipping" value={totals.shipping === 0 ? "Free" : money(totals.shipping, totals.currency)} good={totals.shipping === 0} />
       )}
-      <div className="mt-1 pt-3 border-t border-outline-variant flex items-baseline justify-between">
-        <dt className="font-headline text-title-md font-semibold">{areaMissing ? "Total before delivery" : totalLabel}</dt>
-        <dd className="font-mono text-title-lg font-medium tabular-nums">{money(totals.total, totals.currency)}</dd>
+      <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-divider pt-3 text-heading">
+        <dt className="font-semibold">{areaMissing ? "Total before delivery" : totalLabel}</dt>
+        <dd className="text-subtitle-3 font-semibold tabular-nums">{money(totals.total, totals.currency)}</dd>
       </div>
     </dl>
   );
 }
 
-function Row({ label, value, valueClass = "" }: { label: string; value: string; valueClass?: string }) {
+export function Row({ label, value, good }: { label: string; value: string; good?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between">
-      <dt className="text-on-surface-variant">{label}</dt>
-      <dd className={`font-mono tabular-nums ${valueClass}`}>{value}</dd>
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="text-muted">{label}</dt>
+      <dd className={`tabular-nums ${good ? "text-success-strong" : "text-heading"}`}>{value}</dd>
     </div>
   );
 }

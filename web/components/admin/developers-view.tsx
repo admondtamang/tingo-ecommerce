@@ -2,17 +2,23 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
-import { useEffect, useState } from "react";
-import { Check as CheckIcon, Copy, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, IconButton } from "@/components/ds/button";
+import { Card } from "@/components/ds/card";
+import { Checkbox } from "@/components/ds/choice";
+import { DataTable, Pagination } from "@/components/ds/data-table";
+import { Dialog } from "@/components/ds/dialog";
+import { TextArea, TextField } from "@/components/ds/field";
+import { Add, Copy, Edit2, Key, TickCircle } from "@/components/ds/icons";
+import { InlineAlert } from "@/components/ds/inline-alert";
+import { SidePanel } from "@/components/ds/side-panel";
+import { SearchInput, TableToolbar } from "@/components/ds/table-toolbar";
 import { adminApi, errorMessage } from "@/lib/api";
+import { focusInvalid } from "@/lib/form";
 import type { AdminApiClient, AdminApiClientInput } from "@/lib/types";
-import { FieldNote, TextField } from "../form";
-import { Notice, cls } from "../ui";
 import { AdminHeader } from "./admin-shell";
-import { DataTable, Pagination } from "./list/data-table";
-import { SearchInput } from "./list/search-input";
+import { AdminPage, ListBox, OnOffBadge, SortSelect, shortDate, usePlatformList, useSave } from "./common";
 import { useListParams } from "./list/use-list-params";
-import { Check, EditButton, Panel, Pill, SortSelect, shortDate, smallPrimary, usePlatformList, useSave } from "./platform-views";
 import { adminKeys } from "./query-keys";
 
 const guideUrl = "https://github.com/admondtamang/tingo-ecommerce/blob/main/docs/integration.md";
@@ -22,13 +28,13 @@ const guideUrl = "https://github.com/admondtamang/tingo-ecommerce/blob/main/docs
 function WebsiteName({ w }: { w: AdminApiClient }) {
   return (
     <>
-      <span className="block font-semibold">{w.name}</span>
+      <span className="block font-semibold text-heading">{w.name}</span>
       {w.origins.map((o) => (
-        <span key={o} className="block text-body-sm text-on-surface-variant break-all">
+        <span key={o} className="block break-all text-muted">
           {o}
         </span>
       ))}
-      {w.origins.length === 0 && <span className="block text-body-sm text-on-surface-variant">No addresses, only a server calls</span>}
+      {w.origins.length === 0 && <span className="block text-muted">No addresses, only a server calls</span>}
     </>
   );
 }
@@ -51,18 +57,16 @@ function WebsiteKey({ w }: { w: AdminApiClient }) {
     }
   }
 
-  const Icon = state === "copied" ? CheckIcon : Copy;
   return (
     <>
       <span className="flex items-center gap-3">
-        <span className="font-mono text-mono-md break-all">{w.key}</span>
-        <button type="button" onClick={copy} className={`${cls.btnSecondary.replace("px-4 h-10", "px-3 h-9")} w-24 shrink-0`}>
-          <Icon className="size-4" aria-hidden="true" />
+        <span className="font-mono break-all">{w.key}</span>
+        <Button variant="secondary" size="sm" icon={state === "copied" ? TickCircle : Copy} onClick={copy} className="w-26">
           {state === "copied" ? "Copied" : "Copy"}
           <span className="sr-only"> the key of {w.name}</span>
-        </button>
+        </Button>
       </span>
-      <span role="status" className={state === "failed" ? "block mt-1 font-body text-body-sm text-error" : "sr-only"}>
+      <span role="status" className={state === "failed" ? "mt-1 block text-error" : "sr-only"}>
         {state === "copied" && "Copied"}
         {state === "failed" && "Your browser didn't allow copying. Select the key and copy it."}
       </span>
@@ -74,115 +78,35 @@ function emailsOn(w: AdminApiClient): string {
   return [w.email_customer && "Customer", w.email_vendor && "Vendors"].filter(Boolean).join(", ") || "None";
 }
 
-const websiteCol = createColumnHelper<AdminApiClient>();
-const websiteColumns = [
-  websiteCol.accessor("name", { id: "name", header: "Website", enableSorting: true, cell: (c) => <WebsiteName w={c.row.original} /> }),
-  websiteCol.accessor("key", { header: "Key", cell: (c) => <WebsiteKey w={c.row.original} /> }),
-  websiteCol.display({ id: "emails", header: "Order emails", cell: (c) => emailsOn(c.row.original) }),
-  websiteCol.accessor("active", { header: "Status", cell: (c) => <Pill on={c.getValue()} yes="On" no="Off" /> }),
-  websiteCol.accessor("created_at", {
+const col = createColumnHelper<AdminApiClient>();
+const dataColumns = [
+  col.accessor("name", { id: "name", header: "Website", enableSorting: true, cell: (c) => <WebsiteName w={c.row.original} /> }),
+  col.accessor("key", { header: "Key", cell: (c) => <WebsiteKey w={c.row.original} /> }),
+  col.display({ id: "emails", header: "Order emails", cell: (c) => emailsOn(c.row.original) }),
+  col.accessor("active", { header: "Status", cell: (c) => <OnOffBadge on={c.getValue()} yes="On" no="Off" /> }),
+  col.accessor("created_at", {
     id: "created_at",
     header: "Created",
     enableSorting: true,
     cell: (c) => shortDate.format(new Date(c.getValue())),
-    meta: { descFirst: true, className: "whitespace-nowrap tabular-nums" },
+    meta: { descFirst: true, className: "tabular-nums" },
   }),
 ];
 
 // ── Form ─────────────────────────────────────────────────────────────
 
-/** Adds a website, or changes `w`. */
-function WebsiteForm({ w, onSaved }: { w?: AdminApiClient; onSaved: (w: AdminApiClient) => void }) {
-  const [d, setD] = useState({
-    name: w?.name ?? "",
-    origins: w?.origins.join("\n") ?? "",
-    order_url: w?.order_url ?? "",
-    email_customer: w?.email_customer ?? true,
-    email_vendor: w?.email_vendor ?? true,
-    active: w?.active ?? true,
-  });
-  const save = useSave();
-  const set = <K extends keyof typeof d>(k: K) => (v: (typeof d)[K]) => setD((x) => ({ ...x, [k]: v }));
+/** What is in the panel. Without a `row` it adds a website. `origins` has one address per line. */
+type Draft = Omit<AdminApiClientInput, "origins"> & { row?: AdminApiClient; origins: string; dirty?: boolean };
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const input: AdminApiClientInput = {
-      ...d,
-      name: d.name.trim(),
-      origins: d.origins.split("\n").map((o) => o.trim()).filter(Boolean),
-      order_url: d.order_url.trim(),
-    };
-    await save.run(async () => onSaved(await (w ? adminApi.platform.updateApiClient(w.id, input) : adminApi.platform.createApiClient(input))));
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4 max-w-2xl">
-      <TextField id="web-name" label="Name" value={d.name} onChange={set("name")} error={save.errors.name} />
-      <div>
-        <label htmlFor="web-origins" className={cls.label}>
-          Allowed addresses <span className="font-normal text-on-surface-variant">(optional)</span>
-        </label>
-        <textarea
-          id="web-origins"
-          value={d.origins}
-          onChange={(e) => set("origins")(e.target.value)}
-          rows={3}
-          spellCheck={false}
-          autoCapitalize="none"
-          aria-invalid={!!save.errors.origins}
-          aria-describedby={save.errors.origins ? "web-origins-err" : "web-origins-hint"}
-          className={`${cls.input} h-auto py-3`}
-        />
-        <FieldNote
-          id="web-origins"
-          error={save.errors.origins}
-          hint="One per line, like https://shop.example. Browsers can only call from these. Leave empty if only a server calls."
-        />
-      </div>
-      <TextField
-        id="web-order-url"
-        label="Order page"
-        optional
-        type="url"
-        value={d.order_url}
-        onChange={set("order_url")}
-        error={save.errors.order_url}
-        hint="Where a customer sees an order on that website, with {number} in it, like https://shop.example/orders/{number}. The email's 'View your order' button opens it; without it the button is left out."
-      />
-      <fieldset className="flex flex-col gap-2">
-        <legend className={cls.label}>Order emails</legend>
-        <div>
-          <Check
-            id="web-email-customer"
-            label="Email the customer about their order"
-            checked={d.email_customer}
-            onChange={set("email_customer")}
-            describedBy="web-email-customer-hint"
-          />
-          <FieldNote id="web-email-customer" hint="The confirmation, and when a package is on its way or cancelled." />
-        </div>
-        <div>
-          <Check
-            id="web-email-vendor"
-            label="Email the vendors about a new order"
-            checked={d.email_vendor}
-            onChange={set("email_vendor")}
-            describedBy={d.email_vendor ? undefined : "web-email-vendor-hint"}
-          />
-          {!d.email_vendor && <FieldNote id="web-email-vendor" hint="Vendors will only see these orders in their admin." />}
-        </div>
-      </fieldset>
-      <div>
-        <Check id="web-active" label="Website is on" checked={d.active} onChange={set("active")} describedBy={d.active ? undefined : "web-active-hint"} />
-        {!d.active && <FieldNote id="web-active" hint="While it is off, its requests are refused." />}
-      </div>
-      {save.failure && <Notice>{save.failure}</Notice>}
-      <button type="submit" className={`${smallPrimary} self-start`} disabled={save.busy}>
-        {save.busy ? "Saving…" : w ? "Save website" : "Add website"}
-      </button>
-    </form>
-  );
-}
+const websiteDraft = (w?: AdminApiClient): Draft => ({
+  row: w,
+  name: w?.name ?? "",
+  origins: w?.origins.join("\n") ?? "",
+  order_url: w?.order_url ?? "",
+  email_customer: w?.email_customer ?? true,
+  email_vendor: w?.email_vendor ?? true,
+  active: w?.active ?? true,
+});
 
 // ── Page ─────────────────────────────────────────────────────────────
 
@@ -191,103 +115,185 @@ export function DevelopersView() {
   const qc = useQueryClient();
   const lp = useListParams({ defaultSort: "-created_at" });
   const query = usePlatformList("api-clients", lp.params, adminApi.platform.apiClients);
-  const [editing, setEditing] = useState<AdminApiClient | "new" | null>(null);
-  const [created, setCreated] = useState<AdminApiClient | null>(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(() => websiteDraft()); // stays while the panel slides out
+  const [created, setCreated] = useState<{ open: boolean; w?: AdminApiClient }>({ open: false });
+  const save = useSave();
+  const { reset } = save;
 
-  function open(w: AdminApiClient | "new") {
-    setCreated(null);
-    setEditing(w);
+  const show = useCallback(
+    (w?: AdminApiClient) => {
+      reset();
+      setDraft(websiteDraft(w));
+      setOpen(true);
+    },
+    [reset],
+  );
+
+  // Kept between renders: rebuilt cells would lose "Copied", and the button the focus goes back to when the panel closes.
+  const columns = useMemo(
+    () => [
+      ...dataColumns,
+      col.display({
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        cell: (c) => <IconButton label={`Edit ${c.row.original.name}`} icon={Edit2} onClick={() => show(c.row.original)} />,
+        meta: { pin: "right", className: "w-px" },
+      }),
+    ],
+    [show],
+  );
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const { row } = draft;
+    const input: AdminApiClientInput = {
+      name: draft.name.trim(),
+      origins: draft.origins.split("\n").map((o) => o.trim()).filter(Boolean),
+      order_url: draft.order_url.trim(),
+      email_customer: draft.email_customer,
+      email_vendor: draft.email_vendor,
+      active: draft.active,
+    };
+    const ok = await save.run(async () => {
+      if (row) await adminApi.platform.updateApiClient(row.id, input);
+      else setCreated({ open: true, w: await adminApi.platform.createApiClient(input) });
+    });
+    if (!ok) return focusInvalid(form);
+    setOpen(false);
+    await qc.invalidateQueries({ queryKey: adminKeys.platform("api-clients") });
   }
 
-  function saved(w: AdminApiClient) {
-    if (editing === "new") setCreated(w);
-    setEditing(null);
-    void qc.invalidateQueries({ queryKey: adminKeys.platform("api-clients") });
-  }
-
-  // Only the actions are rebuilt each render: a rebuilt key cell would lose its "Copied".
-  const columns = [
-    ...websiteColumns,
-    websiteCol.display({
-      id: "actions",
-      header: () => <span className="sr-only">Actions</span>,
-      cell: (c) => <EditButton label={`Edit ${c.row.original.name}`} onClick={() => open(c.row.original)} />,
-      meta: { align: "right" },
-    }),
-  ];
+  const set = <K extends keyof Draft>(k: K) => (v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v, dirty: true }));
   const data = query.data;
+  const { row } = draft;
 
   return (
     <>
       <AdminHeader title="Developer settings">
-        {!editing && (
-          <button type="button" className={`${smallPrimary} shrink-0`} onClick={() => open("new")}>
-            <Plus className="size-[18px] max-sm:hidden" aria-hidden="true" />
-            Add website
-          </button>
-        )}
+        <Button icon={Add} onClick={() => show()}>Add website</Button>
       </AdminHeader>
-      <div className="p-4 md:p-8 flex flex-col gap-4">
-        <p className="font-body text-body-md text-on-surface-variant max-w-2xl">
+      <AdminPage>
+        <p className="max-w-3xl text-muted">
           Other websites can sell TINGO&apos;s products through our API. Their developers start with the{" "}
-          <a href={guideUrl} target="_blank" rel="noreferrer" className="underline font-semibold text-on-surface">
+          <a href={guideUrl} target="_blank" rel="noreferrer" className="rounded-xs text-link underline underline-offset-5 focus-ring">
             developer guide
           </a>
           .
         </p>
-        {editing && (
-          <Panel title={editing === "new" ? "Add website" : `Edit ${editing.name}`} onClose={() => setEditing(null)}>
-            <WebsiteForm key={editing === "new" ? "new" : editing.id} w={editing === "new" ? undefined : editing} onSaved={saved} />
-          </Panel>
-        )}
-        {created && (
-          <Panel title={`The key for ${created.name}`} onClose={() => setCreated(null)}>
-            <WebsiteKey w={created} />
-            <Notice tone="info">Give this key to the website&apos;s developer. It is an ID that can be public, not a password.</Notice>
-          </Panel>
-        )}
-        <div className="flex flex-wrap items-center gap-3">
-          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search websites" placeholder="Name or address…" className="w-full sm:w-72" />
-          <SortSelect
-            id="website-sort"
-            lp={lp}
-            options={[
-              { value: "-created_at", label: "Newest first" },
-              { value: "name", label: "Name A–Z" },
-            ]}
+        <ListBox>
+          <TableToolbar
+            search={<SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search websites" placeholder="Name or address…" />}
+            end={
+              <SortSelect
+                id="website-sort"
+                lp={lp}
+                options={[
+                  { value: "-created_at", label: "Newest first" },
+                  { value: "name", label: "Name A–Z" },
+                ]}
+              />
+            }
           />
-        </div>
-        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
-        <DataTable
-          columns={columns}
-          data={data?.items}
-          sort={lp.sort}
-          onSort={(sort) => lp.set({ sort })}
-          loading={query.isFetching}
-          empty={lp.q ? `No websites matching “${lp.q}”.` : "No websites yet. Add one for each website that should sell TINGO's products with its own cart and checkout."}
-          getRowId={(w) => w.id}
-          minWidth={960}
-          caption="Websites"
-          card={(w) => (
-            <div className={`${cls.card} p-4 flex flex-col gap-3 font-body text-body-md`}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <WebsiteName w={w} />
+          <DataTable
+            columns={columns}
+            data={data?.items}
+            sort={lp.sort}
+            onSort={(sort) => lp.set({ sort })}
+            loading={query.isFetching}
+            empty={lp.q ? `No websites matching “${lp.q}”.` : "No websites yet. Add one for each website that should sell TINGO's products with its own cart and checkout."}
+            error={query.isError ? errorMessage(query.error) : undefined}
+            onRetry={() => query.refetch()}
+            getRowId={(w) => w.id}
+            minWidth={960}
+            caption="Websites"
+            card={(w) => (
+              <Card compact className="flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <WebsiteName w={w} />
+                  </div>
+                  <IconButton label={`Edit ${w.name}`} icon={Edit2} onClick={() => show(w)} />
                 </div>
-                <EditButton label={`Edit ${w.name}`} onClick={() => open(w)} />
-              </div>
-              <div>
-                <WebsiteKey w={w} />
-              </div>
-              <div className="flex items-center justify-between gap-2 text-body-sm">
-                <span>Order emails: {emailsOn(w)}</span>
-                <Pill on={w.active} yes="On" no="Off" />
-              </div>
-            </div>
-          )}
-        />
-        {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
-      </div>
+                <div>
+                  <WebsiteKey w={w} />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Order emails: {emailsOn(w)}</span>
+                  <OnOffBadge on={w.active} yes="On" no="Off" />
+                </div>
+              </Card>
+            )}
+          />
+          {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
+        </ListBox>
+      </AdminPage>
+
+      <SidePanel
+        open={open}
+        onClose={() => setOpen(false)}
+        title={row ? `Edit ${row.name}` : "Add website"}
+        formId="website-form"
+        saveLabel={row ? "Save website" : "Add website"}
+        pending={save.busy}
+        dirty={draft.dirty}
+      >
+        <form id="website-form" onSubmit={submit} noValidate className="flex flex-col gap-4">
+          {save.failure && <InlineAlert tone="error" live>{save.failure}</InlineAlert>}
+          <TextField id="web-name" label="Name" value={draft.name} onChange={set("name")} error={save.errors.name} />
+          <TextArea
+            id="web-origins"
+            label="Allowed addresses"
+            optional
+            value={draft.origins}
+            onChange={set("origins")}
+            spellCheck={false}
+            autoCapitalize="none"
+            error={save.errors.origins}
+            hint="One per line, like https://shop.example. Browsers can only call from these. Leave empty if only a server calls."
+          />
+          <TextField
+            id="web-order-url"
+            label="Order page"
+            optional
+            type="url"
+            value={draft.order_url}
+            onChange={set("order_url")}
+            error={save.errors.order_url}
+            hint="Where a customer sees an order on that website, with {number} in it, like https://shop.example/orders/{number}. The email's 'View your order' button opens it; without it the button is left out."
+          />
+          <fieldset className="flex flex-col items-start gap-3">
+            <legend className="mb-2 text-subtitle">Order emails</legend>
+            <Checkbox
+              id="web-email-customer"
+              label="Email the customer about their order"
+              hint="The confirmation, and when a package is on its way or cancelled."
+              checked={draft.email_customer}
+              onChange={set("email_customer")}
+            />
+            <Checkbox
+              id="web-email-vendor"
+              label="Email the vendors about a new order"
+              hint={!draft.email_vendor && "Vendors will only see these orders in their admin."}
+              checked={draft.email_vendor}
+              onChange={set("email_vendor")}
+            />
+          </fieldset>
+          <Checkbox id="web-active" label="Website is on" hint={!draft.active && "While it is off, its requests are refused."} checked={draft.active} onChange={set("active")} />
+        </form>
+      </SidePanel>
+
+      <Dialog
+        open={created.open}
+        onClose={() => setCreated((c) => ({ ...c, open: false }))}
+        icon={Key}
+        title={`The key for ${created.w?.name}`}
+        description="Give this key to the website's developer. It is an ID that can be public, not a password."
+        actions={<Button onClick={() => setCreated((c) => ({ ...c, open: false }))}>Done</Button>}
+      >
+        {created.w && <WebsiteKey w={created.w} />}
+      </Dialog>
     </>
   );
 }
