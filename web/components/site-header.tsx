@@ -6,7 +6,7 @@ import { AccountButton } from "./account-button";
 import { CartButton } from "./cart-button";
 import { VendorLogo } from "./vendor-page";
 
-type Variant = "store" | "cart" | "checkout" | "minimal";
+export type HeaderVariant = "store" | "cart" | "checkout" | "minimal";
 type Vendor = Pick<VendorSummary, "name" | "logo_url">;
 
 /**
@@ -14,7 +14,7 @@ type Vendor = Pick<VendorSummary, "name" | "logo_url">;
  * With `vendor` (that vendor's own site) it carries their name instead of TINGO's,
  * without the vendor directory and accounts, which exist only on TINGO.
  */
-export function SiteHeader({ variant = "store", vendor }: { variant?: Variant; vendor?: Vendor }) {
+export function SiteHeader({ variant = "store", vendor }: { variant?: HeaderVariant; vendor?: Vendor }) {
   const home = vendor ? <VendorHome vendor={vendor} /> : <Logo />;
   return (
     <header className="sticky top-0 z-20 bg-surface/95 backdrop-blur border-b border-outline-variant">

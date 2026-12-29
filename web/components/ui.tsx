@@ -5,11 +5,11 @@ import type { ComponentProps } from "react";
 export const cls = {
   card: "bg-surface-container-lowest border border-outline-variant rounded-xl",
   btnPrimary:
-    "inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 h-12 text-on-primary font-body text-label-lg font-semibold " +
+    "inline-flex items-center justify-center gap-2 rounded-button bg-primary px-5 h-12 text-on-primary font-body text-label-lg font-semibold " +
     "hover:bg-primary-container transition-colors duration-[120ms] ease-out disabled:opacity-50 disabled:cursor-not-allowed " +
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
   btnSecondary:
-    "inline-flex items-center justify-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 h-10 " +
+    "inline-flex items-center justify-center gap-2 rounded-button border border-outline-variant bg-surface-container-lowest px-4 h-10 " +
     "text-on-surface font-body text-label-lg font-semibold hover:bg-surface-container-low transition-colors duration-[120ms] ease-out " +
     "disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
   input:

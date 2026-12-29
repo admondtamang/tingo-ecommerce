@@ -3,6 +3,7 @@ package admin_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -204,4 +205,51 @@ func TestVendorProfile(t *testing.T) {
 	}
 	// Another org's vendor: 404.
 	testutil.Expect(t, owner.Do(http.MethodPut, vendorPath(baseLoom)+"/profile", map[string]string{"description": "x"}), http.StatusNotFound)
+}
+
+// The theme and photos of the vendor's own site: classic without photos until
+// set, kept when a request leaves them out, and checked.
+func TestVendorTheme(t *testing.T) {
+	d, e := setup(t, false)
+	owner := signIn(t, e, "owner@knitlab.co")
+	path := vendorPath(vendorID(t, d, "knitlab")) + "/profile"
+	type look struct {
+		Theme  string   `json:"theme"`
+		Photos []string `json:"photos"`
+	}
+	store := func() look {
+		return testutil.Decode[look](t, testutil.NewClient(t, e).Do(http.MethodGet, "/store/vendors/knitlab", nil))
+	}
+	want := func(when, theme string, photos ...string) {
+		t.Helper()
+		if got := store(); got.Theme != theme || got.Photos == nil || !slices.Equal(got.Photos, photos) {
+			t.Fatalf("%s = %+v", when, got)
+		}
+	}
+
+	want("before", "classic")
+	testutil.Expect(t, owner.Do(http.MethodPut, path, map[string]any{"theme": "gallery", "photos": []string{" /a.jpg ", "https://cdn.example/b.jpg"}}), http.StatusOK)
+	want("after picking", "gallery", "/a.jpg", "https://cdn.example/b.jpg")
+	testutil.Expect(t, owner.Do(http.MethodPut, path, map[string]string{"location": "Portland, OR"}), http.StatusOK)
+	want("after a save without them", "gallery", "/a.jpg", "https://cdn.example/b.jpg")
+
+	for _, bad := range []struct {
+		field string
+		body  map[string]any
+	}{
+		{"theme", map[string]any{"theme": "neon"}},
+		{"photos", map[string]any{"photos": []string{"/a.jpg", "javascript:alert(1)"}}},
+		{"photos", map[string]any{"photos": []string{""}}},
+		{"photos", map[string]any{"photos": []string{"/1", "/2", "/3", "/4", "/5", "/6", "/7"}}},
+	} {
+		r := owner.Do(http.MethodPut, path, bad.body)
+		testutil.Expect(t, r, http.StatusUnprocessableEntity)
+		if f := testutil.Fields(t, r); f[bad.field] == "" {
+			t.Fatalf("%v: fields = %v", bad.body, f)
+		}
+	}
+	want("after refused saves", "gallery", "/a.jpg", "https://cdn.example/b.jpg")
+
+	testutil.Expect(t, owner.Do(http.MethodPut, path, map[string]any{"photos": []string{}}), http.StatusOK)
+	want("after removing the photos", "gallery")
 }

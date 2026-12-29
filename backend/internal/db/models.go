@@ -260,6 +260,8 @@ type Vendor struct {
 	ShipFromAddressID uuid.NullUUID `json:"ship_from_address_id"`
 	CodFeeCents       int64         `json:"cod_fee_cents"`
 	UpsEnabled        bool          `json:"ups_enabled"`
+	Theme             string        `json:"theme"`
+	Photos            []string      `json:"photos"`
 }
 
 type VendorOrder struct {

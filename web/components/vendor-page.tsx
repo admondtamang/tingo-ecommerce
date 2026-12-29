@@ -5,7 +5,7 @@ import { isRemote } from "@/lib/format";
 import type { VendorProfile, VendorSummary } from "@/lib/types";
 import { cls } from "./ui";
 
-const dispatch = { "24h": "Ships within 24 hours", "48h": "Ships within 48 hours", "3-5d": "Ships in 3–5 days" } as const;
+export const dispatch = { "24h": "Ships within 24 hours", "48h": "Ships within 48 hours", "3-5d": "Ships in 3–5 days" } as const;
 
 /** The vendor's logo, or its initials when it has none. */
 export function VendorLogo({ vendor, size }: { vendor: Pick<VendorSummary, "name" | "logo_url">; size: "sm" | "md" | "lg" }) {
@@ -13,7 +13,7 @@ export function VendorLogo({ vendor, size }: { vendor: Pick<VendorSummary, "name
   if (vendor.logo_url) {
     return (
       <span className={`${box} relative block shrink-0 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest`}>
-        <Image src={vendor.logo_url} unoptimized={isRemote(vendor.logo_url)} alt="" fill sizes="96px" className="object-cover" />
+        <Image src={vendor.logo_url} unoptimized={isRemote(vendor.logo_url)} alt="" fill sizes="96px" className="object-contain" />
       </span>
     );
   }

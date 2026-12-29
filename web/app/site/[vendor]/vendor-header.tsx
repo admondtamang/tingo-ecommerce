@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
-import { Suspense, type ComponentProps } from "react";
-import { SiteHeader } from "@/components/site-header";
+import { Suspense } from "react";
+import { GalleryHeader } from "@/components/gallery/header";
+import { SiteHeader, type HeaderVariant } from "@/components/site-header";
 import { getVendor } from "@/lib/api";
 
-type Props = { params: Promise<{ vendor: string }>; variant?: ComponentProps<typeof SiteHeader>["variant"] };
+type Props = { params: Promise<{ vendor: string }>; variant?: HeaderVariant };
 
 /** Header of every vendor-site page, so an unknown or inactive vendor is not found on all of them. */
 export function VendorHeader(props: Props) {
@@ -17,5 +18,6 @@ export function VendorHeader(props: Props) {
 async function Header({ params, variant }: Props) {
   const vendor = await getVendor((await params).vendor);
   if (!vendor) notFound();
+  if (vendor.theme === "gallery") return <GalleryHeader variant={variant} vendor={vendor} />;
   return <SiteHeader variant={variant} vendor={vendor} />;
 }

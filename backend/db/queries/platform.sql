@@ -65,7 +65,7 @@ RETURNING *;
 -- name: UpdateVendorProfile :one
 -- What org members (owners and staff) edit: the vendor page. Platform
 -- settings (commission, COD, active, notification email) stay with super admins.
-UPDATE vendors SET location = $2, description = $3, logo_url = $4, banner_url = $5
+UPDATE vendors SET location = $2, description = $3, logo_url = $4, banner_url = $5, theme = $6, photos = $7
 WHERE id = $1
 RETURNING *;
 

@@ -399,7 +399,7 @@ func (q *Queries) GetStoreProductBySlug(ctx context.Context, slug string) (GetSt
 }
 
 const getStoreVendorBySlug = `-- name: GetStoreVendorBySlug :one
-SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url, v.banner_url, v.dispatch_sla, v.cod_enabled,
+SELECT v.id, v.name, v.slug, v.location, v.description, v.logo_url, v.banner_url, v.dispatch_sla, v.cod_enabled, v.theme, v.photos,
        (SELECT count(*) FROM products p WHERE p.vendor_id = v.id AND p.status = 'active')::int AS product_count
 FROM vendors v
 WHERE v.slug = $1 AND v.active
@@ -415,6 +415,8 @@ type GetStoreVendorBySlugRow struct {
 	BannerUrl    string    `json:"banner_url"`
 	DispatchSla  string    `json:"dispatch_sla"`
 	CodEnabled   bool      `json:"cod_enabled"`
+	Theme        string    `json:"theme"`
+	Photos       []string  `json:"photos"`
 	ProductCount int32     `json:"product_count"`
 }
 
@@ -431,6 +433,8 @@ func (q *Queries) GetStoreVendorBySlug(ctx context.Context, slug string) (GetSto
 		&i.BannerUrl,
 		&i.DispatchSla,
 		&i.CodEnabled,
+		&i.Theme,
+		&i.Photos,
 		&i.ProductCount,
 	)
 	return i, err

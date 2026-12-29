@@ -25,9 +25,11 @@ type VendorSummary struct {
 // /store/products?vendor=:slug.
 type VendorProfile struct {
 	VendorSummary
-	BannerURL   string `json:"banner_url"`
-	DispatchSLA string `json:"dispatch_sla"`
-	CODEnabled  bool   `json:"cod_enabled"`
+	BannerURL   string   `json:"banner_url"`
+	DispatchSLA string   `json:"dispatch_sla"`
+	CODEnabled  bool     `json:"cod_enabled"`
+	Theme       string   `json:"theme"`  // classic | gallery: the look of the vendor's own site
+	Photos      []string `json:"photos"` // shown by themes that use them
 }
 
 type Category struct {
