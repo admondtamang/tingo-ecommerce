@@ -74,7 +74,8 @@ sequenceDiagram
 | `email.package_status` | Customer (only if an email was given) | A package goes out for delivery (cash to have ready, tracking link if there is one) or is cancelled (nothing to pay). Again when the tracking number changes to another one while it is out. Nothing for `collected` |
 | `email.password_link` | User | Forgot password, admin reset, member invite. The link token is created by the worker at send time, never stored in the outbox |
 
-Templates: `backend/internal/notify/templates.go` (HTML + text). The confirmation shows items, totals, the
+Templates: `backend/internal/notify/templates.go` (HTML + text). Their colours are the design system's Light
+values, written out because mail programs know no CSS variables; a changed brand colour has to be changed here too. The confirmation shows items, totals, the
 shipping method and cost, the shipping address, billing when it differs, and each package's shipping. The vendor email
 shows that vendor's shipping share and method. When the shopper picked a delivery area, the method names it in both emails:
 "Cash on delivery, inside Kathmandu Valley" (`cart.MethodName`). Every amount is in the order's currency (`orders.currency`), also after the
@@ -124,4 +125,4 @@ other packages (404 / 403).
 | Outbox processor | 1 s | Sends emails as above |
 | Janitor | 1 h | Deletes guest carts idle 30 days, expired sessions, old password links |
 
-Verified against: branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `r-order-history` (plan R), same day
+Verified against: branch `u-design-system`, 2026-12-29 (email colours); branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `r-order-history` (plan R), same day

@@ -163,7 +163,7 @@ func TestProcessBatchSendsBothEmails(t *testing.T) {
 			t.Errorf("customer text missing %q", want)
 		}
 	}
-	if !strings.Contains(cust.HTML, "#0037B0") || !strings.Contains(cust.HTML, "Ada &lt;Lovelace&gt;") {
+	if !strings.Contains(cust.HTML, "#29ABE2") || !strings.Contains(cust.HTML, "Ada &lt;Lovelace&gt;") {
 		t.Error("customer html not styled/escaped")
 	}
 
