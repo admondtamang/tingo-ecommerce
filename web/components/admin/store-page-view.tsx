@@ -7,9 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { adminApi, errorMessage } from "@/lib/api";
 import { isRemote } from "@/lib/format";
-import type { AdminVendorDetail, AdminVendorProfileInput, Currency, FullAddress } from "@/lib/types";
+import type { AdminVendorDetail, AdminVendorProfileInput, Currency, FullAddress, VendorTheme } from "@/lib/types";
+import { vendorSiteUrl } from "@/lib/vendor-sites";
 import { AddressFields, emptyAddress } from "../address-fields";
-import { SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
+import { FieldNote, SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
 import { Notice, cls } from "../ui";
 import { AdminHeader, useAdmin, useOnUnauthorized, useVendor, useVendorLinks } from "./admin-shell";
 import { adminKeys } from "./query-keys";
@@ -17,7 +18,7 @@ import { adminKeys } from "./query-keys";
 /** A path or https link the browser can show as a preview. */
 const previewable = (s: string) => /^\/[^/]/.test(s) || /^https:\/\/[^/]/.test(s);
 
-/** The vendor's page on the store: description, logo and banner (owners and staff). */
+/** The vendor's page on the store and the theme of its own shop: description, logo and banner (owners and staff). */
 export function StorePageView() {
   const vendor = useVendor();
   const onUnauthorized = useOnUnauthorized();
@@ -87,6 +88,7 @@ export function StorePageView() {
           !failure && <div className="h-96 rounded-xl bg-surface-container animate-pulse" />
         ) : (
           <form onSubmit={submit} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-5`}>
+            <ThemePicker slug={vendor.slug} value={draft.theme} onChange={set("theme")} error={errors.theme} />
             <div className="relative h-32 md:h-44 rounded-lg overflow-hidden bg-gradient-to-br from-primary to-secondary" aria-label="Banner preview">
               {previewable(draft.banner_url) && (
                 <Image src={draft.banner_url} unoptimized={isRemote(draft.banner_url)} alt="" fill sizes="900px" className="object-cover" />
@@ -149,6 +151,103 @@ export function StorePageView() {
         {detail && <ShippingSettings key={`${detail.id}-${detail.currency}`} initial={detail} />}
       </div>
     </>
+  );
+}
+
+const themes: { id: VendorTheme; name: string; text: string }[] = [
+  { id: "classic", name: "Classic", text: "Your banner and logo on top, then a grid of products." },
+  { id: "gallery", name: "Gallery", text: "Large photos first. A short first sentence in your About text becomes the headline." },
+];
+
+/** Saved with the rest of the page. TINGO's own page for the vendor keeps TINGO's look, so the link goes to the vendor's shop. */
+function ThemePicker({ slug, value, onChange, error }: { slug: string; value: VendorTheme; onChange: (theme: VendorTheme) => void; error?: string }) {
+  const shop = vendorSiteUrl(slug);
+  return (
+    <fieldset aria-describedby={error ? "theme-hint theme-err" : "theme-hint"}>
+      <legend className="text-title-lg font-semibold">Theme</legend>
+      <p id="theme-hint" className="font-body text-body-sm text-on-surface-variant">
+        The look of your own shop,{" "}
+        <a href={shop} target="_blank" className="underline font-semibold break-words">
+          {new URL(shop).host}
+        </a>
+        . It changes when you save the page. Your page on TINGO stays the same.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {themes.map((t) => (
+          <label
+            key={t.id}
+            className={`flex flex-col gap-3 rounded-lg border-2 p-3 cursor-pointer ${value === t.id ? "border-primary bg-surface-container-low" : "border-outline-variant"}`}
+          >
+            <ThemePicture theme={t.id} />
+            <span className="flex gap-3">
+              <input
+                type="radio"
+                name="theme"
+                value={t.id}
+                checked={value === t.id}
+                onChange={() => onChange(t.id)}
+                aria-labelledby={`theme-${t.id}-name`}
+                aria-describedby={`theme-${t.id}-text`}
+                className="mt-0.5 size-5 accent-primary shrink-0"
+              />
+              <span>
+                <span id={`theme-${t.id}-name`} className="block font-headline text-title-md font-semibold">
+                  {t.name}
+                </span>
+                <span id={`theme-${t.id}-text`} className="block font-body text-body-sm text-on-surface-variant">
+                  {t.text}
+                </span>
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <FieldNote id="theme" error={error} />
+    </fieldset>
+  );
+}
+
+/** A small drawing of the shop's home page, in the theme's own colours and corners (data-theme, globals.css). */
+function ThemePicture({ theme }: { theme: VendorTheme }) {
+  const photo = "bg-surface-container-high rounded-lg";
+  return (
+    <span data-theme={theme} aria-hidden="true" className="flex flex-col gap-2 h-36 overflow-hidden border border-outline-variant bg-surface p-3">
+      {theme === "gallery" ? (
+        <>
+          <span className="grid grid-cols-3 h-16 shrink-0">
+            <span className="bg-surface-container-high" />
+            <span className="bg-outline-variant" />
+            <span className="bg-surface-container-high" />
+          </span>
+          <span className="flex items-end justify-between">
+            <span className="flex flex-col gap-1.5">
+              <span className="h-1.5 w-28 bg-on-surface" />
+              <span className="h-1.5 w-20 bg-on-surface" />
+            </span>
+            <span className="h-4 w-12 rounded-button bg-primary" />
+          </span>
+          <span className="grid grid-cols-2 gap-2 flex-1">
+            <span className={photo} />
+            <span className={photo} />
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="relative h-12 shrink-0 rounded-lg bg-gradient-to-br from-primary to-secondary">
+            <span className="absolute left-2 bottom-2 size-5 rounded bg-surface-container-lowest" />
+          </span>
+          <span className="grid grid-cols-3 gap-2 flex-1">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="flex flex-col gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest p-1.5">
+                <span className="flex-1 rounded bg-surface-container-high" />
+                <span className="h-1 w-3/4 bg-on-surface-variant" />
+                <span className="h-1 w-1/2 bg-primary" />
+              </span>
+            ))}
+          </span>
+        </>
+      )}
+    </span>
   );
 }
 

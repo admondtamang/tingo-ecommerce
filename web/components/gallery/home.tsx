@@ -32,6 +32,8 @@ export async function GalleryHome({ vendor }: { vendor: VendorProfile }) {
   const photos = own ? vendor.photos : [...new Set([vendor.banner_url, ...products.map((p) => p.image_url)])].filter(Boolean).slice(0, 3);
   const opening = photos.slice(0, 3);
   const more = photos.slice(3);
+  // On phones the first photo takes the full width, except in a pair: the second would stand next to a hole.
+  const wide = (i: number) => i === 0 && opening.length !== 2;
   const { headline, intro } = words(vendor);
   const facts = [vendor.location, dispatch[vendor.dispatch_sla], vendor.cod_enabled ? "Cash on Delivery" : ""].filter(Boolean);
 
@@ -44,8 +46,8 @@ export async function GalleryHome({ vendor }: { vendor: VendorProfile }) {
               key={src}
               src={src}
               priority
-              sizes={i === 0 ? "(min-width: 768px) 460px, 100vw" : "(min-width: 768px) 460px, 50vw"}
-              className={i === 0 ? "col-span-2 aspect-square md:col-span-1 md:aspect-[4/5]" : "aspect-[4/5]"}
+              sizes={`(min-width: 768px) ${Math.round(1380 / opening.length)}px, ${wide(i) ? 100 : 50}vw`}
+              className={wide(i) ? `col-span-2 aspect-square md:col-span-1 ${opening.length === 1 ? "md:aspect-[16/9]" : "md:aspect-[4/5]"}` : "aspect-[4/5]"}
             />
           ))}
         </div>

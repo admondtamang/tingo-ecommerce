@@ -48,6 +48,19 @@ Quirks:
 - Vendor scoping is what the site shows, not an API rule. The API accepts any active product in a guest cart.
 - A vendor named "Tingo" or "WWW" would get a subdomain that belongs to TINGO, so it would have no site of its own.
 
+### Themes
+A vendor's owners and staff pick the look of its own site on the Store page ([plan N](../plans/N-vendor-themes.md)). TINGO's pages,
+the vendor's page there included, never change.
+
+| Fact | Where |
+|---|---|
+| Two themes: `classic` (default) and `gallery`. A new one needs a migration (CHECK), the API's allow-list, its components and a picker entry | `vendors.theme`, `profile.go`, `components/gallery/*` |
+| `data-theme` on the site's wrapper swaps colour, font and corner tokens, so cart, checkout and order pages follow without their own code | `app/site/[vendor]/layout.tsx`, `app/globals.css` |
+| Header, home, product page and footer are chosen by theme | `app/site/[vendor]/*` |
+| Gallery's headline is the first sentence of the About text, up to 90 characters; otherwise the vendor's name | `components/gallery/home.tsx` |
+| Gallery opens with the vendor's `photos` (at most six); without any, with its banner and newest products. The photos have no admin screen: only the API and the seed set them | `components/gallery/home.tsx` |
+| The picker is saved with the rest of the page. Its pictures are drawn with the themes' own tokens, so they are no image files | `ThemePicker` in `components/admin/store-page-view.tsx` |
+
 Locally: open `http://<slug>.localhost:3000` and start the API with
 `CORS_ORIGIN=http://localhost:3000,http://<slug>.localhost:3000`, because the Next rewrite does not pass the hostname on.
 
@@ -73,7 +86,7 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 | `checkout-view.tsx` | Contact, shipping address (`AddressFields`, save to my addresses), billing (same by default), Delivery (cart's options, per-vendor prices, warnings), payment note. Every change is saved to the cart (600 ms debounce) so prices follow the address and reloads keep everything; places the order with `expected_total` and `expected_currency`; maps server field errors (`address.*`, `billing.*`) |
 | `cart-view.tsx`, `order-summary.tsx` | Cart lines and totals from the server cart |
 | `order-view.tsx` | Order page: full address lines, shipping method, vendor packages with their shipping, billing |
-| `admin/store-page-view.tsx` | Store page + Currency (owners only) + Shipping (COD fee in the vendor's currency; Ships with UPS and ship-from address, USD vendors only) |
+| `admin/store-page-view.tsx` | Store page with the theme picker + Currency (owners only) + Shipping (COD fee in the vendor's currency; Ships with UPS and ship-from address, USD vendors only) |
 | `admin/shipping-settings-view.tsx` | `/admin/platform/shipping`: standard package (oz, cm) |
 | `address-fields.tsx` | Structured address entry: autocomplete combobox + editable fields ([addresses.md](addresses.md)) |
 | `account/address-book.tsx` | `/account` Addresses section: add, edit, delete, make default |
@@ -85,4 +98,4 @@ Each vendor sells in USD or NPR ([plan O](../plans/O-vendor-currency.md)). The A
 
 Uploaded images have site paths (`/api/store/images/…`), so `next/image` resizes them like the files in `public/`. The admin uploads one photo per request, at most 4 MB (Vercel's request limit). `NEXT_PUBLIC_S3_URL` is only for a public bucket on another host.
 
-Verified against: branch `o-vendor-currency`, 2026-12-29 (lint, type check, build; plan O's screens in a browser, desktop and 390 px)
+Verified against: branch `n-theme-picker`, 2026-12-29 (lint, type check, build; the Store page and vendor sites in a browser, desktop and 390 px). Currency: branch `o-vendor-currency`, same day
