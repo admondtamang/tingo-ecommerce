@@ -294,7 +294,9 @@ func addr() *address.Address {
 func shipOpts(fee int64, ups bool, opts ...lineOpt) lineOpt {
 	return func(l *db.ListCartLinesRow) {
 		l.CodFeeCents = fee
-		l.VendorUpsEnabled = ups
+		if ups {
+			l.VendorShippingCarrier = shipping.CarrierUPS
+		}
 		l.ShipFromAddressID = uuid.NullUUID{UUID: uuid.New(), Valid: ups}
 		l.WeightG, l.LengthMm, l.WidthMm, l.HeightMm = ptr[int32](200), ptr[int32](300), ptr[int32](200), ptr[int32](30)
 		for _, o := range opts {

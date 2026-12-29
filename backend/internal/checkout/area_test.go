@@ -42,7 +42,7 @@ func TestCheckoutDeliveryArea(t *testing.T) {
 	// ── The vendor changes the fee after the shopper saw the total ─
 	pick(token, cart.AreaOutsideValley)
 	seen := cartView(t, d, c).Totals.Total
-	testutil.Expect(t, owner.Do(http.MethodPut, vendor+"/shipping", map[string]any{"cod_fee_cents": 10000, "outside_valley_fee_cents": 25000}), http.StatusOK)
+	testutil.Expect(t, owner.Do(http.MethodPut, vendor+"/shipping", map[string]any{"cod_fee_cents": 10000, "outside_valley_fee_cents": 25000, "shipping_carrier": ""}), http.StatusOK)
 	res = do(e, http.MethodPost, "/store/checkout", token, map[string]any{"expected_total": seen})
 	if err := res.apiError(t); seen != 140000 || res.status != http.StatusConflict || err.Code != checkout.ErrTotalChanged ||
 		err.Cart == nil || err.Cart.Totals.Total != 145000 {
@@ -83,7 +83,7 @@ func TestCheckoutDeliveryArea(t *testing.T) {
 	// ── One fee again: an area left on the cart is not stored ─────
 	token, _ = newCart(t, d, "", line{"white-tee", "M", 1})
 	pick(token, cart.AreaInsideValley)
-	testutil.Expect(t, owner.Do(http.MethodPut, vendor+"/shipping", map[string]any{"cod_fee_cents": 5000}), http.StatusOK)
+	testutil.Expect(t, owner.Do(http.MethodPut, vendor+"/shipping", map[string]any{"cod_fee_cents": 5000, "shipping_carrier": ""}), http.StatusOK)
 	res = checkoutReq(e, token, validBody())
 	if res.status != http.StatusCreated || !strings.Contains(string(res.body), `"delivery_area":null`) || res.order(t).Totals.Shipping != 5000 {
 		t.Fatalf("one fee: %d %s", res.status, res.body)

@@ -54,7 +54,7 @@ Only what is wrong is refused here (lengths, unknown country), not what is missi
 ## Shipping (plan I)
 
 The cart carries the delivery choice. Inputs: product weight/size/free shipping, vendor `cod_fee_cents`,
-`outside_valley_fee_cents`, `ups_enabled`, ship-from address, the standard package (`shipping_settings`),
+`outside_valley_fee_cents`, `shipping_carrier`, ship-from address, the standard package (`shipping_settings`),
 `carts.shipping_method`, `carts.delivery_area`, and a UPS quote.
 
 ### Inside and outside Kathmandu Valley ([plan P](../plans/P-delivery-areas.md))
@@ -97,7 +97,7 @@ flowchart TD
     COD -- no --> C2[COD unavailable: cod_unavailable]
     S --> K{UPS credentials saved?}
     K -- no --> U0[UPS option omitted]
-    K -- yes --> V{Every vendor ups_enabled?}
+    K -- yes --> V{Every vendor's<br/>shipping_carrier is ups?}
     V -- no --> U1[UPS: vendor_cod_only]
     V -- yes --> F{Every vendor has a ship-from?}
     F -- no --> U2[UPS: no_ship_from]
@@ -215,4 +215,4 @@ Other websites use the same cart and checkout ([plan S](../plans/S-shop-api.md))
 | `rate_limited` | 429 | `PATCH /store/cart/customer` and `PUT /store/cart/shipping`: 1 per second per IP, burst 30 (they can call UPS); on `/v1` per cart. Any `/v1` request: 10 per second per visitor of a website, burst 50. Both are counted in memory, per API instance |
 | `invalid_api_key` · `api_key_off` · `origin_not_allowed` · `order_limit` | 401 · 403 · 403 · 429 | `/v1` only, see [api.md](api.md#shop-api-for-other-websites-v1) |
 
-Verified against: branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `q-ups-tracking` (plan Q)
+Verified against: branch `r-vendor-carrier`, 2026-12-29 (plan T: carrier setting); `s-shop-api` (plan S: shop API); the rest `q-ups-tracking` (plan Q)

@@ -298,11 +298,11 @@ type Vendor struct {
 	BannerUrl             string        `json:"banner_url"`
 	ShipFromAddressID     uuid.NullUUID `json:"ship_from_address_id"`
 	CodFeeCents           int64         `json:"cod_fee_cents"`
-	UpsEnabled            bool          `json:"ups_enabled"`
 	Theme                 string        `json:"theme"`
 	Photos                []string      `json:"photos"`
 	Currency              string        `json:"currency"`
 	OutsideValleyFeeCents *int64        `json:"outside_valley_fee_cents"`
+	ShippingCarrier       *string       `json:"shipping_carrier"`
 }
 
 type VendorOrder struct {

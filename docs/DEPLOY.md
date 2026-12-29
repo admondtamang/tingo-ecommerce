@@ -56,6 +56,16 @@ docker compose pull && docker compose up -d
 Migrations run automatically before the new API starts. Migrations are additive by convention. To roll back, set the
 previous SHA and `up -d` again; a migration that removes something needs its own plan.
 
+### Dropping or renaming a column
+Migrations run before the new version starts, so the version that is live always meets the new schema, and meets it again after a
+rollback. sqlc names every column in its queries, also for `SELECT *`. A column therefore goes in two releases:
+
+1. **Stop naming it.** Add the new column if it is a rename, plus a trigger that keeps both in step. List the old one in
+   `backend/db/pending_drops.sql`: only sqlc reads that file, so the generated code no longer names a column that still exists.
+2. **Drop it**, after the first release has been live for a day. Delete its line from `pending_drops.sql`; the generated code must not change.
+
+Before each release, run the test suite of the version that is live with the new migration added. Example: [plan T](plans/T-vendor-carrier.md).
+
 ## Operating
 | Task | Command |
 |---|---|

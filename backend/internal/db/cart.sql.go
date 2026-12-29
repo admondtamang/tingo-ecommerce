@@ -258,7 +258,7 @@ SELECT ci.id AS item_id, ci.quantity, ci.created_at,
        p.id AS product_id, p.slug, p.title, p.color, p.image_url, p.price_cents, p.status AS product_status,
        p.cod_eligible, p.weight_g, p.length_mm, p.width_mm, p.height_mm, p.free_shipping,
        v.id AS vendor_id, v.name AS vendor_name, v.cod_enabled AS vendor_cod_enabled, v.active AS vendor_active,
-       v.commission_bps, v.cod_fee_cents, v.ups_enabled AS vendor_ups_enabled, v.ship_from_address_id,
+       v.commission_bps, v.cod_fee_cents, COALESCE(v.shipping_carrier, '')::text AS vendor_shipping_carrier, v.ship_from_address_id,
        v.currency, p.currency AS price_currency, v.outside_valley_fee_cents
 FROM cart_items ci
 JOIN product_variants pv ON pv.id = ci.variant_id
@@ -295,7 +295,7 @@ type ListCartLinesRow struct {
 	VendorActive          bool          `json:"vendor_active"`
 	CommissionBps         int32         `json:"commission_bps"`
 	CodFeeCents           int64         `json:"cod_fee_cents"`
-	VendorUpsEnabled      bool          `json:"vendor_ups_enabled"`
+	VendorShippingCarrier string        `json:"vendor_shipping_carrier"`
 	ShipFromAddressID     uuid.NullUUID `json:"ship_from_address_id"`
 	Currency              string        `json:"currency"`
 	PriceCurrency         string        `json:"price_currency"`
@@ -339,7 +339,7 @@ func (q *Queries) ListCartLines(ctx context.Context, cartID uuid.UUID) ([]ListCa
 			&i.VendorActive,
 			&i.CommissionBps,
 			&i.CodFeeCents,
-			&i.VendorUpsEnabled,
+			&i.VendorShippingCarrier,
 			&i.ShipFromAddressID,
 			&i.Currency,
 			&i.PriceCurrency,

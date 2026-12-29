@@ -52,7 +52,7 @@ erDiagram
 | `users` | Customers and admins | `is_super_admin`; argon2id `password_hash`; `failed_logins`/`locked_until` for lockout |
 | `organizations` | A business; owns vendors | Created by super admins only |
 | `org_memberships` | User ↔ org with `role` | `owner` or `staff`; the last owner can't be removed |
-| `vendors` | A shop (storefront page `/vendors/:slug`) | `commission_bps` 0–10000, `dispatch_sla`, `cod_enabled`, `active`, `notification_email`, `location` (free text), description/logo/banner, `ship_from_address_id`, `cod_fee_cents` (0–100000, per order), `outside_valley_fee_cents` (same range; NULL = one fee everywhere, set = `cod_fee_cents` is the fee inside Kathmandu Valley), `ups_enabled`; `theme`, `photos` (look of its own site); `currency` USD/NPR: what it sells in. CHECKs: UPS only with USD, an outside fee only with NPR |
+| `vendors` | A shop (storefront page `/vendors/:slug`) | `commission_bps` 0–10000, `dispatch_sla`, `cod_enabled`, `active`, `notification_email`, `location` (free text), description/logo/banner, `ship_from_address_id`, `cod_fee_cents` (0–100000, per order), `outside_valley_fee_cents` (same range; NULL = one fee everywhere, set = `cod_fee_cents` is the fee inside Kathmandu Valley), `shipping_carrier` (`ups`; NULL = the vendor delivers itself); `theme`, `photos` (look of its own site); `currency` USD/NPR: what it sells in. CHECKs: UPS only with USD, an outside fee only with NPR |
 | `products` | Belongs to one vendor | `status` draft/active/archived; `price_cents`, `compare_at_cents`; `currency` USD/NPR: what the price was typed in; `cod_eligible`; `updated_at` = optimistic lock; optional `weight_g`, `length_mm`/`width_mm`/`height_mm` (all three or none), display units `weight_unit` oz/kg and `dim_unit` mm/cm, `free_shipping` |
 | `product_images` | Product gallery images (S3/MinIO) | `url`, `s3_key` for deletion, `position` (0 = primary → `products.image_url`); CASCADE on product delete |
 | `product_variants` | Sizes | `stock >= 0`; SKU; optional `image_id` FK to `product_images` (SET NULL on delete) |
@@ -69,11 +69,13 @@ erDiagram
 | `outbox` | Emails, sent ones included (the order history reads them; nothing prunes it) | status, attempts, `run_at` backoff; index on `payload->>'order_id'` |
 | `addresses` | Structured addresses ([addresses.md](addresses.md)) | `user_id` or `vendor_id` (at most one); one default per user; ISO country; lat/lng both or neither |
 | `shipping_settings` | One row: the standard package for products without weight or size | Super admin edits it; seeded 454 g, 300×250×100 mm |
-| `shipping_carriers` | One row per delivery company that is set up; UPS is the only one the server can talk to | `carrier` (`ups`), `environment` test/production, `credentials` = JSON encrypted with `SETTINGS_KEY` (AES-256-GCM), its fields depend on the carrier. No row = off. Another company is a new row, never a new column |
+| `shipping_carriers` | One row per delivery company that is set up; UPS is the only one the server can talk to | `carrier` (`ups`), `environment` test/production, `credentials` = JSON encrypted with `SETTINGS_KEY` (AES-256-GCM), its fields depend on the carrier. No row = off. Another company is a new row, never a new column. It does need one small migration: the CHECKs on `carts.shipping_method` and `orders.shipping_method` allow only `cod` and `ups` |
 | `api_clients` | Other websites that sell through `/v1` | `key` is public and unique; `origins` = addresses browsers may call from; `order_url` with `{number}` or empty; `email_customer`, `email_vendor`, `active`. Never deleted: orders point at it |
 | `admin_audit` | Every non-GET by a super admin | actor, acting vendor, route, status |
 
 ## Invariants
+- `vendors.ups_enabled` still exists but nothing reads it: a trigger (`vendors_sync_carrier`) copies `shipping_carrier` to it, so the
+  version before plan T keeps working after a rollback. Migration 00020 drops both.
 - Snapshots: orders copy addresses, prices, titles and the currency; later edits never change a placed order.
 - Amounts (`*_cents`) are minor units: cents for USD, paisa for NPR. Whose currency: `products.currency` for a product's
   price, `vendors.currency` for the delivery fee, `orders.currency` for everything in an order.
@@ -83,4 +85,4 @@ erDiagram
 - Discount is split across vendors by largest remainder, so vendor shares sum exactly to the order discount.
 - Indexes for lists and `pg_trgm` search: migration 00006 (see [lists.md](lists.md)).
 
-Verified against: branch `s-shop-api`, 2026-12-29 (plan S: shop API); the rest `r-order-history` (plan R), same day
+Verified against: branch `r-vendor-carrier`, 2026-12-29 (plan T: carrier setting); `s-shop-api` (plan S: shop API); the rest `r-order-history` (plan R), same day
