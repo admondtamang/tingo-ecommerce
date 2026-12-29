@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { MapPin, Search } from "lucide-react";
 import { ApiRequestError, searchAddresses } from "@/lib/api";
 import { COUNTRIES } from "@/lib/countries";
+import type { FieldErrors } from "@/lib/form";
 import type { FullAddress } from "@/lib/types";
-import { FieldErrors, SelectField, TextField } from "./form";
-import { cls } from "./ui";
+import { ComboboxField } from "./ds/combobox";
+import { TextField } from "./ds/field";
+import { Location, SearchNormal1 } from "./ds/icons";
+
+const countries = COUNTRIES.map((c) => ({ value: c.code, label: c.name }));
 
 export const emptyAddress = (country = "US"): FullAddress => ({
   line1: "",
@@ -70,15 +73,8 @@ export function AddressFields({ idPrefix, value, onChange, errors = {} }: Props)
           onChange={(v) => set("state", v)} error={errors.state} />
         <TextField id={id("postal_code")} label="Postal code" autoComplete="postal-code" value={value.postal_code}
           onChange={(v) => set("postal_code", v)} error={errors.postal_code} />
-        <SelectField id={id("country_code")} label="Country" value={value.country_code}
-          onChange={(v) => set("country_code", v)} error={errors.country_code}>
-          <option value="">Choose a country</option>
-          {COUNTRIES.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.name}
-            </option>
-          ))}
-        </SelectField>
+        <ComboboxField id={id("country_code")} label="Country" options={countries} placeholder="Choose a country" search="Search countries"
+          value={value.country_code} onChange={(v) => set("country_code", v)} error={errors.country_code} />
       </div>
     </div>
   );
@@ -179,41 +175,37 @@ function AddressSearch({ idPrefix, country, onPick }: { idPrefix: string; countr
 
   return (
     <div ref={boxRef} className="relative">
-      <label htmlFor={inputId} className={cls.label}>
-        Find your address
-      </label>
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-[18px] text-on-surface-variant" aria-hidden="true" />
-        <input
-          id={inputId}
-          type="text"
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={showList}
-          aria-controls={listId}
-          aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
-          aria-describedby={`${inputId}-status`}
-          autoComplete="off"
-          placeholder="Start typing a street, place or postcode"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
-          onKeyDown={onKey}
-          className={`${cls.input} pl-10`}
-        />
-      </div>
-      <p id={`${inputId}-status`} aria-live="polite" className="mt-1 min-h-5 font-body text-body-sm text-on-surface-variant">
-        {status}
-      </p>
+      <TextField
+        id={inputId}
+        label="Find your address"
+        icon={SearchNormal1}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={showList}
+        aria-controls={listId}
+        aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
+        autoComplete="off"
+        placeholder="Start typing a street, place or postcode"
+        value={q}
+        onChange={(v) => {
+          setQ(v);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKey}
+        // Always there, so that screen readers notice when its text changes.
+        hint={
+          <span aria-live="polite" className="block min-h-5">
+            {status}
+          </span>
+        }
+      />
       {showList && (
         <ul
           id={listId}
           role="listbox"
           aria-label="Address suggestions"
-          className={`${cls.card} absolute z-20 left-0 right-0 top-[76px] max-h-72 overflow-auto py-1 shadow-lg`}
+          className="absolute inset-x-0 top-16 z-20 max-h-72 overflow-auto rounded-md border border-divider bg-surface-raised p-1 font-sans text-body-1 text-body shadow-menu"
         >
           {items.map((a, i) => (
             <li
@@ -224,15 +216,13 @@ function AddressSearch({ idPrefix, country, onPick }: { idPrefix: string; countr
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pick(a)}
               onMouseEnter={() => setActive(i)}
-              className={`flex gap-2 px-3 py-2.5 cursor-pointer font-body text-body-md ${
-                i === active ? "bg-surface-container-low" : ""
-              }`}
+              className={`flex cursor-pointer gap-2 rounded-sm p-2 ${i === active ? "bg-surface-pressed" : ""}`}
             >
-              <MapPin className="size-[18px] mt-0.5 shrink-0 text-on-surface-variant" aria-hidden="true" />
+              <Location className="mt-0.5 size-4 shrink-0 text-icon-default" aria-hidden="true" />
               <span className="min-w-0">{a.formatted}</span>
             </li>
           ))}
-          <li role="presentation" className="px-3 pt-1 pb-1.5 font-body text-body-sm text-on-surface-variant">
+          <li role="presentation" className="px-2 py-1.5 text-caption-1 text-muted">
             © OpenStreetMap contributors
           </li>
         </ul>

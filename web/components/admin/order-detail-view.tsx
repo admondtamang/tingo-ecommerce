@@ -1,25 +1,32 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, CircleCheck, Truck } from "lucide-react";
+import { Button } from "@/components/ds/button";
+import { Card } from "@/components/ds/card";
+import { useConfirm } from "@/components/ds/dialog";
+import { TextField } from "@/components/ds/field";
+import { Slash, TickCircle, Truck, type Icon } from "@/components/ds/icons";
+import { InlineAlert } from "@/components/ds/inline-alert";
+import { Skeleton } from "@/components/ds/spinner";
 import { adminApi, errorMessage } from "@/lib/api";
-import { carrierName, isRemote, money, shippingMethodLabel } from "@/lib/format";
+import { afterRender, apiFailure } from "@/lib/form";
+import { carrierName, money, shippingMethodLabel } from "@/lib/format";
 import type { AdminOrderDetail, Carrier, VendorOrderStatus } from "@/lib/types";
-import { TextField, apiFailure } from "../form";
+import { ItemRow } from "../item-row";
+import { Row } from "../order-summary";
 import { TrackingInfo } from "../tracking-info";
-import { Notice, cls } from "../ui";
 import { AdminHeader, StatusBadge, useVendor, useVendorLinks } from "./admin-shell";
+import { AdminPage } from "./common";
 import { OrderHistory } from "./order-history";
 import { CustomerCard, RelatedPackages } from "./primary-order-view";
 import { adminKeys } from "./query-keys";
 
-const actions: Record<VendorOrderStatus, { label: string; icon: typeof Truck; danger?: boolean }> = {
+const actions: Record<VendorOrderStatus, { label: string; icon: Icon; danger?: boolean }> = {
   out_for_delivery: { label: "Mark out for delivery", icon: Truck },
-  collected: { label: "Mark cash collected", icon: CircleCheck },
-  cancelled: { label: "Cancel and restock", icon: Ban, danger: true },
+  collected: { label: "Mark cash collected", icon: TickCircle },
+  cancelled: { label: "Cancel and restock", icon: Slash, danger: true },
   pending: { label: "Mark pending", icon: Truck },
 };
 
@@ -43,96 +50,92 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
     onSettled: () => qc.invalidateQueries({ queryKey: adminKeys.all }),
   });
   const failure = update.error ? errorMessage(update.error) : query.error ? errorMessage(query.error) : null;
-  const busy = update.isPending;
+  const [ask, question] = useConfirm();
 
-  function move(status: VendorOrderStatus) {
-    if (status === "cancelled" && !confirm("Cancel this order and put its items back in stock?")) return;
-    update.mutate(status);
+  async function move(status: VendorOrderStatus) {
+    const sure =
+      status !== "cancelled" ||
+      (await ask({
+        title: `Cancel order #${order?.number}?`,
+        text: "Its items go back in stock. You can't undo this.",
+        action: "Cancel order",
+        cancel: "Keep order",
+        destructive: true,
+        icon: Slash,
+      }));
+    if (sure) update.mutate(status);
   }
 
   return (
     <>
-      <AdminHeader title={order ? <span className="font-mono">#{order.number}</span> : "Order"}>
-        <Link href={links.orders} className={cls.btnSecondary}>
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          All orders
-        </Link>
-      </AdminHeader>
-      <div className="p-4 md:p-8 flex flex-col gap-5 max-w-[1100px]">
-        {failure && <Notice>{failure}</Notice>}
-        {!order && !failure && <div className="h-80 rounded-xl bg-surface-container animate-pulse" />}
+      <AdminHeader title={order ? `#${order.number}` : "Order"} crumbs={[{ href: links.orders, label: links.primaryOrder ? "All orders" : "Orders" }]} />
+      <AdminPage narrow>
+        {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
+        {!order && !failure && <Skeleton className="h-80" />}
         {order && (
-          <div className="grid gap-5 lg:grid-cols-[1fr_320px] lg:grid-rows-[auto_1fr] items-start">
-            <section className={`${cls.card} min-w-0 p-6 flex flex-col gap-4`}>
+          <div className="grid items-start gap-4 lg:grid-cols-[1fr_320px] lg:grid-rows-[auto_1fr]">
+            <Card as="section" className="flex min-w-0 flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-title-lg font-semibold">{order.vendor_name}</h2>
+                <h2 className="text-h6">{order.vendor_name}</h2>
                 <StatusBadge status={order.status} />
               </div>
-              <ul className="flex flex-col divide-y divide-outline-variant">
+              <ul className="flex flex-col gap-4">
                 {order.items.map((it) => (
-                  <li key={it.id} className="flex items-center gap-4 py-3">
-                    <Image src={it.image_url} unoptimized={isRemote(it.image_url)} alt="" width={56} height={56} className="size-14 rounded-lg object-cover bg-surface-container" />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-body text-label-lg font-semibold truncate">{it.title}</p>
-                      <p className="font-body text-body-sm text-on-surface-variant">
-                        {it.color} · Size {it.size} · <span className="font-mono">{it.sku}</span>
-                      </p>
-                    </div>
-                    <p className="text-right font-body text-body-sm text-on-surface-variant whitespace-nowrap">
-                      {it.quantity} × {money(it.unit_price_cents, order.currency)}
-                      <span className={`block text-on-surface ${cls.price}`}>{money(it.line_total_cents, order.currency)}</span>
-                    </p>
-                  </li>
+                  <ItemRow
+                    key={it.id}
+                    image={it.image_url}
+                    title={it.title}
+                    note={
+                      <>
+                        {it.color} · Size {it.size} · {it.sku}
+                        <span className="block tabular-nums">
+                          {it.quantity} × {money(it.unit_price_cents, order.currency)}
+                        </span>
+                      </>
+                    }
+                    price={money(it.line_total_cents, order.currency)}
+                  />
                 ))}
               </ul>
-              <dl className="flex flex-col gap-2 pt-3 border-t border-outline-variant font-body text-body-md">
-                <div className="flex justify-between">
-                  <dt className="text-on-surface-variant">Subtotal</dt>
-                  <dd className={cls.price}>{money(order.subtotal_cents, order.currency)}</dd>
-                </div>
+              <dl className="flex flex-col gap-2 border-t border-divider pt-4">
+                <Row label="Subtotal" value={money(order.subtotal_cents, order.currency)} />
                 {order.discount_cents > 0 && (
-                  <div className="flex justify-between">
-                    <dt className="text-on-surface-variant">Discount share{order.coupon_code && ` (${order.coupon_code})`}</dt>
-                    <dd className={`${cls.price} text-success`}>−{money(order.discount_cents, order.currency)}</dd>
-                  </div>
+                  <Row label={`Discount share${order.coupon_code ? ` (${order.coupon_code})` : ""}`} value={`−${money(order.discount_cents, order.currency)}`} good />
                 )}
-                <div className="flex justify-between gap-3">
-                  <dt className="text-on-surface-variant">Shipping ({shippingMethodLabel(order.shipping_method, order.delivery_area)})</dt>
-                  <dd className={cls.price}>{order.shipping_cents === 0 ? "Free" : money(order.shipping_cents, order.currency)}</dd>
-                </div>
-                <div className="flex justify-between font-semibold">
+                <Row
+                  label={`Shipping (${shippingMethodLabel(order.shipping_method, order.delivery_area)})`}
+                  value={order.shipping_cents === 0 ? "Free" : money(order.shipping_cents, order.currency)}
+                  good={order.shipping_cents === 0}
+                />
+                <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-divider pt-3 font-semibold text-heading">
                   <dt>Collect on delivery</dt>
-                  <dd className={cls.price}>{money(order.total_cents, order.currency)}</dd>
+                  <dd className="text-subtitle-3 tabular-nums">{money(order.total_cents, order.currency)}</dd>
                 </div>
-                <div className="flex justify-between text-body-sm text-on-surface-variant">
-                  <dt>Platform commission</dt>
-                  <dd className={cls.price}>{money(order.commission_cents, order.currency)}</dd>
-                </div>
+                <Row label="Platform commission" value={money(order.commission_cents, order.currency)} />
               </dl>
-            </section>
+            </Card>
 
-            <aside className="min-w-0 flex flex-col gap-5 lg:row-span-2">
-              <section className={`${cls.card} p-6 flex flex-col gap-3`}>
-                <h2 className={cls.label}>Update status</h2>
-                {order.next_statuses.length === 0 && (
-                  <p className="font-body text-body-sm text-on-surface-variant">This order is final; no further changes.</p>
-                )}
+            <aside className="flex min-w-0 flex-col gap-4 lg:row-span-2">
+              <Card as="section" className="flex flex-col gap-3">
+                <h2 className="text-h6">Update status</h2>
+                {order.next_statuses.length === 0 && <p className="text-muted">This order is final; no further changes.</p>}
                 {order.next_statuses.map((s) => {
-                  const { label, icon: Icon, danger } = actions[s];
+                  const { label, icon, danger } = actions[s];
                   return (
-                    <button
+                    <Button
                       key={s}
-                      type="button"
-                      disabled={busy}
+                      variant={danger ? "destructive-soft" : "primary"}
+                      className="sm:max-lg:self-start"
+                      icon={icon}
+                      disabled={update.isPending}
+                      pending={update.isPending && update.variables === s}
                       onClick={() => move(s)}
-                      className={danger ? `${cls.btnSecondary} text-error` : `${cls.btnPrimary} h-10`}
                     >
-                      <Icon className="size-4" aria-hidden="true" />
                       {label}
-                    </button>
+                    </Button>
                   );
                 })}
-              </section>
+              </Card>
               <TrackingCard order={order} queryKey={key} />
               <CustomerCard order={order}>
                 <CustomerOrders order={order} listHref={links.customerOrders(order.phone ?? order.email ?? "")} />
@@ -142,7 +145,8 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
             <OrderHistory order={order} queryKey={key} />
           </div>
         )}
-      </div>
+      </AdminPage>
+      {question}
     </>
   );
 }
@@ -150,7 +154,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
 /** How this customer's other orders ended: worth a look before sending a cash order. */
 function CustomerOrders({ order, listHref }: { order: AdminOrderDetail; listHref: string }) {
   const h = order.customer_history;
-  if (h.orders === 0) return <p className="mt-2 text-body-sm text-on-surface-variant">No other orders from this customer.</p>;
+  if (h.orders === 0) return <p className="mt-2 text-muted">No other orders from this customer.</p>;
   const cancelled = h.cancelled - h.came_back;
   const parts = [
     h.collected && `${h.collected} collected`,
@@ -159,15 +163,15 @@ function CustomerOrders({ order, listHref }: { order: AdminOrderDetail; listHref
     h.open && `${h.open} open`,
   ].filter(Boolean);
   return (
-    <div className="mt-2 rounded-lg bg-surface-container-low px-3 py-2 text-body-sm">
+    <div className="mt-2 rounded-lg bg-surface-muted px-3 py-2">
       <p>
-        <span className="font-semibold">
+        <span className="font-semibold text-heading">
           {h.orders} other {h.orders === 1 ? "order" : "orders"}:
         </span>{" "}
         {parts.join(", ")}
       </p>
-      <p className="text-on-surface-variant">Same account, email or phone.</p>
-      <Link href={listHref} className="font-semibold text-primary hover:underline">
+      <p className="text-muted">Same account, email or phone.</p>
+      <Link href={listHref} className="rounded-xs font-semibold text-link underline-offset-5 hover:underline focus-ring">
         See their orders
       </Link>
     </div>
@@ -183,11 +187,15 @@ function TrackingCard({ order, queryKey }: { order: AdminOrderDetail; queryKey: 
   const saved = order.tracking?.number ?? "";
   /** null: show the saved number. A refetch never touches what is being typed. */
   const [typed, setTyped] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
   const save = useMutation({
     mutationFn: (tracking_number: string) => adminApi.setTracking(order.vendor_id, order.id, { carrier, tracking_number }),
     onSuccess: (o) => {
       qc.setQueryData(queryKey, o);
       setTyped(null);
+    },
+    onError: (err) => {
+      if (apiFailure(err).fields.tracking_number) afterRender(() => field.current?.focus());
     },
     // On a refusal, someone may have moved the order to a final status first.
     onSettled: () => qc.invalidateQueries({ queryKey }),
@@ -198,8 +206,8 @@ function TrackingCard({ order, queryKey }: { order: AdminOrderDetail; queryKey: 
 
   const value = typed ?? saved;
   return (
-    <section className={`${cls.card} p-6 flex flex-col gap-3`}>
-      <h2 className={cls.label}>{carrierName[carrier]} tracking</h2>
+    <Card as="section" className="flex flex-col gap-3">
+      <h2 className="text-h6">{carrierName[carrier]} tracking</h2>
       {editable && (
         <form
           noValidate
@@ -210,6 +218,7 @@ function TrackingCard({ order, queryKey }: { order: AdminOrderDetail; queryKey: 
           className="flex flex-col gap-3"
         >
           <TextField
+            ref={field}
             id="tracking_number"
             label="Tracking number"
             autoComplete="off"
@@ -222,14 +231,14 @@ function TrackingCard({ order, queryKey }: { order: AdminOrderDetail; queryKey: 
               order.status === "pending" && order.email ? " Add it before you mark the order out for delivery, and the customer's email includes it." : ""
             }`}
           />
-          <button type="submit" className={cls.btnSecondary} disabled={save.isPending || value === saved}>
-            {save.isPending ? "Saving…" : "Save"}
-          </button>
+          <Button type="submit" variant="secondary" className="self-start" pending={save.isPending} disabled={value === saved}>
+            Save tracking number
+          </Button>
         </form>
       )}
-      {failure && !failure.fields.tracking_number && <Notice>{failure.message}</Notice>}
-      {save.isSuccess && typed === null && <Notice tone="info">{saved ? "Saved." : "Tracking number removed."}</Notice>}
+      {failure && !failure.fields.tracking_number && <InlineAlert tone="error" live>{failure.message}</InlineAlert>}
+      {save.isSuccess && typed === null && <InlineAlert tone="success" live>{saved ? "Saved." : "Tracking number removed."}</InlineAlert>}
       {order.tracking && <TrackingInfo tracking={order.tracking} />}
-    </section>
+    </Card>
   );
 }

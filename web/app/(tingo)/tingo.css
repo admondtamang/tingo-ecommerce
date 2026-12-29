@@ -1,0 +1,20 @@
+@import "tailwindcss";
+@import "../../styles/oa.css";
+@import "../../styles/oa-tokens.css";
+@import "../../styles/vendor-themes.css"; /* for the pictures in the theme picker */
+
+@layer base {
+  body {
+    background: var(--surface-page);
+    color: var(--text-body);
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+    color: var(--text-heading);
+  }
+}

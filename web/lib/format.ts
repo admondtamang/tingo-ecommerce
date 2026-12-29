@@ -1,5 +1,5 @@
 import { countryName } from "./countries";
-import type { BillingAddress, Carrier, Cart, Cents, Currency, DeliveryArea, FullAddress, ShippingMethod, VendorOrderStatus } from "./types";
+import type { BillingAddress, Carrier, Cart, Cents, Currency, DeliveryArea, FullAddress, ShippingMethod, VendorOrderStatus, VendorProfile } from "./types";
 
 const formats: Record<Currency, Intl.NumberFormat> = {
   USD: new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }),
@@ -61,4 +61,17 @@ export function orderStatus(statuses: VendorOrderStatus[]): string {
 /** True while the shopper still has to pick a delivery area: the totals have no delivery fee yet. */
 export function needsDeliveryArea(cart: Cart): boolean {
   return !cart.shipping.area && cart.shipping.options.some((o) => o.area && o.available);
+}
+
+/** How fast a vendor ships, in the shopper's words. */
+export const dispatchText: Record<VendorProfile["dispatch_sla"], string> = { "24h": "Ships within 24 hours", "48h": "Ships within 48 hours", "3-5d": "Ships in 3–5 days" };
+
+/** Up to two letters that stand in for a missing logo or photo. */
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter((w) => /^[\p{L}\p{N}]/u.test(w))
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
 }

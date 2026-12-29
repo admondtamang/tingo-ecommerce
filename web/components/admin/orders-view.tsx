@@ -4,14 +4,16 @@ import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo } from "react";
-import { X } from "lucide-react";
+import { Badge } from "@/components/ds/badge";
+import { DataTable, Pagination } from "@/components/ds/data-table";
+import { DateRangeFilter } from "@/components/ds/date-picker";
+import { TabPill } from "@/components/ds/tab-pill";
+import { SearchInput, TableToolbar } from "@/components/ds/table-toolbar";
 import { adminApi, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { AdminOrderRow, VendorOrderStatus } from "@/lib/types";
-import { Notice } from "../ui";
 import { AdminHeader, StatusBadge, statusLabel, useVendor } from "./admin-shell";
-import { DataTable, Pagination } from "./list/data-table";
-import { DateFilter, FilterSelect, SearchInput } from "./list/search-input";
+import { AdminPage, ListBox, SortSelect } from "./common";
 import { useListParams } from "./list/use-list-params";
 import { adminKeys } from "./query-keys";
 import { VendorFilter } from "./vendor-filter";
@@ -65,7 +67,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
         header: "Order",
         enableSorting: true,
         cell: (c) => (
-          <Link href={orderHref(c.row.original, platform)} className="font-mono text-mono-md text-primary hover:underline">
+          <Link href={orderHref(c.row.original, platform)} className="rounded-xs font-semibold text-link tabular-nums underline-offset-5 hover:underline focus-ring">
             #{c.getValue()}
           </Link>
         ),
@@ -78,7 +80,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
         cell: (c) => (
           <>
             {c.getValue()}
-            <span className="block text-body-sm text-on-surface-variant">{c.row.original.email ?? c.row.original.phone}</span>
+            <span className="block text-muted">{c.row.original.email ?? c.row.original.phone}</span>
           </>
         ),
       }),
@@ -87,7 +89,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
         cell: (c) => (
           <>
             {c.getValue()}
-            <span className="block text-body-sm text-on-surface-variant">
+            <span className="block text-muted">
               {c.row.original.item_count} {c.row.original.item_count === 1 ? "item" : "items"}
             </span>
           </>
@@ -97,7 +99,7 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
         id: "created_at",
         header: "Placed",
         enableSorting: true,
-        cell: (c) => <span className="text-body-sm whitespace-nowrap">{placed.format(new Date(c.getValue()))}</span>,
+        cell: (c) => placed.format(new Date(c.getValue())),
         meta: { descFirst: true },
       }),
       col.accessor("status", { header: "Status", cell: (c) => <StatusBadge status={c.getValue()} /> }),
@@ -105,100 +107,83 @@ function OrdersScreen({ vendorId }: { vendorId?: string }) {
         id: "total",
         header: "COD total",
         enableSorting: true,
-        cell: (c) => <span className="font-mono text-mono-md tabular-nums">{money(c.getValue(), c.row.original.currency)}</span>,
+        cell: (c) => <span className="text-heading tabular-nums">{money(c.getValue(), c.row.original.currency)}</span>,
         meta: { align: "right", descFirst: true },
       }),
     ],
     [platform],
   );
 
-  const filtered = !!(lp.q || lp.filters.from || lp.filters.to || lp.filters.vendor_id);
-  const empty = `No orders${status === "all" ? (filtered ? "" : " yet") : ` with status “${statusLabel[status]}”`}${lp.q ? ` matching “${lp.q}”` : ""}${lp.filters.from || lp.filters.to ? " in these dates" : ""}.`;
+  const { q } = lp;
+  const { vendor_id = "", from = "", to = "" } = lp.filters;
+  const filtered = !!(vendor_id || from || to);
+  const empty = `No orders${status === "all" ? (filtered || q ? "" : " yet") : ` with status “${statusLabel[status]}”`}${q ? ` matching “${q}”` : ""}${from || to ? " in these dates" : ""}.`;
 
   return (
     <>
       <AdminHeader title={platform ? "All orders" : "Orders"}>
-        <span className="hidden sm:inline-flex rounded-lg border border-outline-variant px-3 h-8 items-center font-body text-label-md">
-          Cash on Delivery only
+        <span className="max-sm:hidden">
+          <Badge variant="outline" size="md">Cash on Delivery only</Badge>
         </span>
       </AdminHeader>
-      <div className="p-4 md:p-8 flex flex-col gap-4">
-        <div className="flex gap-2 overflow-x-auto no-scrollbar" role="tablist" aria-label="Filter by status">
-          {tabs.map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={status === t}
-              onClick={() => lp.set({ status: t === "all" ? undefined : t })}
-              className={`shrink-0 rounded-full border px-4 h-9 font-body text-label-md font-semibold ${
-                status === t ? "border-primary text-primary bg-primary/10" : "border-outline-variant text-on-surface hover:bg-surface-container-low"
-              }`}
-            >
-              {t === "all" ? "All" : statusLabel[t]} ({data?.counts[t] ?? 0})
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <SearchInput value={lp.q} onChange={(q) => lp.set({ q })} label="Search orders" placeholder="Order #, customer, email or phone…" className="w-full sm:w-72" />
-          {platform && <VendorFilter value={lp.filters.vendor_id ?? ""} onChange={(v) => lp.set({ vendor_id: v })} />}
-          <DateFilter id="from" label="From" value={lp.filters.from ?? ""} onChange={(v) => lp.set({ from: v })} />
-          <DateFilter id="to" label="To" value={lp.filters.to ?? ""} onChange={(v) => lp.set({ to: v })} />
-          <FilterSelect id="order-sort" label="Sort" value={lp.sort} onChange={(v) => lp.set({ sort: v })} className="md:hidden">
-            {sorts.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </FilterSelect>
-          {filtered && (
-            <button
-              type="button"
-              onClick={() => lp.set({ q: undefined, vendor_id: undefined, from: undefined, to: undefined })}
-              className="inline-flex items-center gap-1 h-9 px-3 rounded-lg font-body text-label-md font-semibold text-primary hover:bg-primary/10"
-            >
-              <X className="size-4" aria-hidden="true" />
-              Clear filters
-            </button>
-          )}
-        </div>
-        {platform && <p className="font-body text-body-sm text-on-surface-variant">Open an order to update it. Your changes are logged.</p>}
-
-        {query.isError && <Notice>{errorMessage(query.error)}</Notice>}
-
-        <DataTable
-          columns={columns}
-          data={data?.items}
-          sort={lp.sort}
-          onSort={(sort) => lp.set({ sort })}
-          loading={query.isFetching}
-          empty={empty}
-          getRowId={(o) => o.id}
-          minWidth={860}
-          caption="Orders"
-          card={(o) => (
-            <Link
-              href={orderHref(o, platform)}
-              className="block w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-4 font-body text-body-md hover:border-primary"
-            >
-              <span className="flex items-center justify-between gap-2">
-                <span className="font-mono text-mono-md text-primary">#{o.number}</span>
-                <StatusBadge status={o.status} />
-              </span>
-              <span className="mt-2 flex items-end justify-between gap-2">
-                <span className="min-w-0">
-                  <span className="block truncate">{o.customer_name}</span>
-                  <span className="block text-body-sm text-on-surface-variant truncate">
-                    {o.vendor_name} · {o.item_count} {o.item_count === 1 ? "item" : "items"}
-                  </span>
-                </span>
-                <span className="font-mono text-mono-md tabular-nums">{money(o.total_cents, o.currency)}</span>
-              </span>
-            </Link>
-          )}
-        />
-        {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
-      </div>
+      <AdminPage>
+        {platform && <p className="text-muted">Open an order to update it. Your changes are logged.</p>}
+        <ListBox>
+          <TabPill
+            label="Filter by status"
+            value={status}
+            onChange={(t) => lp.set({ status: t === "all" ? undefined : t })}
+            tabs={tabs.map((t) => ({ value: t, label: `${t === "all" ? "All" : statusLabel[t]} (${data?.counts[t] ?? 0})` }))}
+          >
+            <div className="flex flex-col gap-3">
+              <TableToolbar
+                search={<SearchInput value={q} onChange={(q) => lp.set({ q })} label="Search orders" placeholder="Order #, name, email, phone" />}
+                onClear={filtered ? () => lp.set({ q: undefined, vendor_id: undefined, from: undefined, to: undefined }) : undefined}
+              >
+                {platform && <VendorFilter value={vendor_id} onChange={(v) => lp.set({ vendor_id: v })} />}
+                <DateRangeFilter label="Placed" from={from} to={to} onChange={(days) => lp.set(days)} />
+                <SortSelect id="order-sort" lp={lp} options={sorts} />
+              </TableToolbar>
+              <DataTable
+                columns={columns}
+                data={data?.items}
+                sort={lp.sort}
+                onSort={(sort) => lp.set({ sort })}
+                loading={query.isFetching}
+                empty={empty}
+                error={query.isError ? errorMessage(query.error) : undefined}
+                onRetry={() => query.refetch()}
+                getRowId={(o) => o.id}
+                minWidth={860}
+                caption="Orders"
+                card={(o) => <OrderCard order={o} href={orderHref(o, platform)} />}
+              />
+              {data && <Pagination page={data.page} perPage={data.per_page} total={data.total} onPage={(page) => lp.set({ page })} onPerPage={(per_page) => lp.set({ per_page })} />}
+            </div>
+          </TabPill>
+        </ListBox>
+      </AdminPage>
     </>
+  );
+}
+
+/** One order of the list, on phones. */
+function OrderCard({ order: o, href }: { order: AdminOrderRow; href: string }) {
+  return (
+    <Link href={href} className="block rounded-xl border border-divider bg-surface-raised p-4 hover:border-control-hover focus-ring">
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-link tabular-nums">#{o.number}</span>
+        <StatusBadge status={o.status} />
+      </span>
+      <span className="mt-2 flex items-end justify-between gap-2">
+        <span className="min-w-0">
+          <span className="block truncate text-heading">{o.customer_name}</span>
+          <span className="block truncate text-muted">
+            {o.vendor_name} · {o.item_count} {o.item_count === 1 ? "item" : "items"}
+          </span>
+        </span>
+        <span className="text-heading tabular-nums">{money(o.total_cents, o.currency)}</span>
+      </span>
+    </Link>
   );
 }

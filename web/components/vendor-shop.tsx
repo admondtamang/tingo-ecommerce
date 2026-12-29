@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getVendor, listCategories, listProducts } from "@/lib/api";
+import { Skeleton } from "./ds/spinner";
 import { Storefront } from "./storefront";
 import { VendorHero } from "./vendor-page";
 
-/** A vendor's banner, facts and products: /vendors/[slug] on TINGO, / on the vendor's own site. */
+/** A vendor's banner, facts and products on TINGO (/vendors/[slug]). */
 export function VendorShop({ slug }: { slug: Promise<string> }) {
   return (
     <Suspense fallback={<VendorSkeleton />}>
@@ -28,11 +29,11 @@ async function VendorContent({ slug: slugPromise }: { slug: Promise<string> }) {
 
 function VendorSkeleton() {
   return (
-    <div className="flex flex-col gap-6 animate-pulse" aria-busy="true">
-      <div className="h-80 rounded-xl bg-surface-container" />
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-6">
+    <div className="flex flex-col gap-6" aria-busy="true">
+      <Skeleton className="h-80" />
+      <div className="grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-3">
         {Array.from({ length: 3 }, (_, i) => (
-          <div key={i} className="aspect-[4/5] rounded-xl bg-surface-container" />
+          <Skeleton key={i} className="aspect-[4/5]" />
         ))}
       </div>
     </div>

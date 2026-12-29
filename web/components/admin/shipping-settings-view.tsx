@@ -1,13 +1,20 @@
 "use client";
 
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ds/button";
+import { RadioGroup } from "@/components/ds/choice";
+import { useConfirm } from "@/components/ds/dialog";
+import { TextField } from "@/components/ds/field";
+import { FormSection, FormSections } from "@/components/ds/form-section";
+import { InlineAlert } from "@/components/ds/inline-alert";
+import { Skeleton } from "@/components/ds/spinner";
 import { adminApi, errorMessage } from "@/lib/api";
+import { apiFailure, focusInvalid, type FieldErrors } from "@/lib/form";
 import type { CarrierSettings, CarrierSettingsInput, StandardPackage } from "@/lib/types";
 import { dimToInput, parseDim, parseWeight, weightToInput } from "@/lib/units";
-import { FieldNote, TextField, apiFailure, type FieldErrors } from "../form";
-import { Notice, cls } from "../ui";
 import { AdminHeader } from "./admin-shell";
+import { AdminPage } from "./common";
 import { adminKeys } from "./query-keys";
 
 const upsKey = adminKeys.platform("carrier", { carrier: "ups" });
@@ -19,22 +26,22 @@ export function ShippingSettingsView() {
   return (
     <>
       <AdminHeader title="Shipping" />
-      <div className="p-4 md:p-8 flex flex-col gap-6 max-w-[720px]">
-        {ups.error && <Notice>{errorMessage(ups.error)}</Notice>}
-        {ups.data ? <UPSForm settings={ups.data} /> : !ups.error && <div className="h-96 rounded-xl bg-surface-container animate-pulse" />}
-        {query.error && <Notice>{errorMessage(query.error)}</Notice>}
-        {query.data ? <StandardPackageForm key={JSON.stringify(query.data)} initial={query.data} /> : !query.error && (
-          <div className="h-64 rounded-xl bg-surface-container animate-pulse" />
-        )}
-      </div>
+      <AdminPage narrow>
+        <FormSections>
+          {ups.error && <InlineAlert tone="error" live>{errorMessage(ups.error)}</InlineAlert>}
+          {ups.data ? <UPSForm settings={ups.data} /> : !ups.error && <Skeleton className="h-96" />}
+          {query.error && <InlineAlert tone="error" live>{errorMessage(query.error)}</InlineAlert>}
+          {query.data ? <StandardPackageForm initial={query.data} /> : !query.error && <Skeleton className="h-64" />}
+        </FormSections>
+      </AdminPage>
     </>
   );
 }
 
-const environments = [
-  { id: "production", name: "Live" },
-  { id: "test", name: "Test" },
-] as const;
+const environments: { value: CarrierSettings["environment"]; label: string }[] = [
+  { value: "production", label: "Live" },
+  { value: "test", label: "Test" },
+];
 
 /** What the form starts with: the saved credentials without the secret, or empty fields for the live environment. */
 const upsDraft = (s: CarrierSettings): CarrierSettingsInput => ({
@@ -58,108 +65,86 @@ function UPSForm({ settings }: { settings: CarrierSettings }) {
     onSettled: () => qc.invalidateQueries({ queryKey: upsKey }),
   });
   const errors = change.error ? apiFailure(change.error).fields : {};
+  const pending = change.isPending ? change.variables : null;
+  const [ask, question] = useConfirm();
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (change.error && form.current) focusInvalid(form.current);
+  }, [change.error]);
 
-  function turnOff() {
-    if (!confirm("Turn off UPS and delete the saved credentials? To turn it on again, you have to type them in again.")) return;
-    change.mutate("turn off");
+  async function turnOff() {
+    const text = "The saved credentials are deleted. To turn it on again, you have to type them in again.";
+    if (await ask({ title: "Turn off UPS?", text, action: "Turn off UPS", destructive: true })) change.mutate("turn off");
   }
 
   return (
     <form
+      ref={form}
       onSubmit={(e) => {
         e.preventDefault();
         change.mutate("save");
       }}
       noValidate
-      className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}
-      aria-labelledby="ups-h"
     >
-      <div>
-        <h2 id="ups-h" className="text-title-lg font-semibold">
-          UPS
-        </h2>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          <strong className="font-semibold text-on-surface">{settings.secret_saved ? "UPS is on." : "UPS is off."}</strong> With it on, vendors that ship with UPS get live UPS
-          Ground prices at checkout.
-        </p>
-      </div>
-      {!settings.can_save && <Notice tone="info">The server has no SETTINGS_KEY, so credentials can&apos;t be saved yet.</Notice>}
-      <TextField id="ups_client_id" label="Client ID" autoComplete="off" spellCheck={false} value={d.client_id} onChange={set("client_id")} error={errors.client_id} />
-      <TextField
-        id="ups_client_secret"
-        label="Client secret"
-        type="password"
-        autoComplete="new-password"
-        value={d.client_secret}
-        onChange={set("client_secret")}
-        error={errors.client_secret}
-        hint={settings.secret_saved ? "Leave empty to keep the saved one." : undefined}
-      />
-      <TextField
-        id="ups_account_number"
-        label="Account number"
-        autoComplete="off"
-        spellCheck={false}
-        value={d.account_number}
-        onChange={set("account_number")}
-        error={errors.account_number}
-        className="max-w-xs"
-      />
-      <fieldset aria-describedby={errors.environment ? "ups_environment-err" : undefined}>
-        <legend className={cls.label}>Environment</legend>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          {environments.map((e) => (
-            <label key={e.id} className="flex items-center gap-2 font-body text-body-md">
-              <input
-                type="radio"
-                name="ups_environment"
-                value={e.id}
-                checked={d.environment === e.id}
-                onChange={() => set("environment")(e.id)}
-                className="size-5 accent-primary"
-              />
-              {e.name}
-            </label>
-          ))}
-        </div>
-        <FieldNote id="ups_environment" error={errors.environment} />
-      </fieldset>
-      {/* The server's own message, not apiFailure's: it carries what UPS said. */}
-      {change.error && <Notice>{errorMessage(change.error)}</Notice>}
-      {change.isSuccess && (
-        <Notice tone="info">
-          {change.variables === "save" ? "UPS accepted the credentials. They are in use now." : "UPS is off. The saved credentials were deleted."}
-        </Notice>
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className={`${cls.btnPrimary} px-6`} disabled={change.isPending || !settings.can_save}>
-          {change.isPending && change.variables === "save" ? "Checking with UPS…" : "Check and save"}
-        </button>
-        {settings.secret_saved && (
-          <button type="button" className={cls.btnSecondary} onClick={turnOff} disabled={change.isPending}>
-            Turn off UPS
-          </button>
+      <FormSection
+        title="UPS"
+        description={
+          <>
+            <strong className="font-semibold text-heading">{settings.secret_saved ? "UPS is on." : "UPS is off."}</strong> With it on, vendors that ship with UPS get live UPS
+            Ground prices at checkout.
+          </>
+        }
+      >
+        {!settings.can_save && <InlineAlert>The server has no SETTINGS_KEY, so credentials can&apos;t be saved yet.</InlineAlert>}
+        <TextField id="ups_client_id" label="Client ID" autoComplete="off" spellCheck={false} value={d.client_id} onChange={set("client_id")} error={errors.client_id} />
+        <TextField
+          id="ups_client_secret"
+          label="Client secret"
+          type="password"
+          autoComplete="new-password"
+          value={d.client_secret}
+          onChange={set("client_secret")}
+          error={errors.client_secret}
+          hint={settings.secret_saved ? "Leave empty to keep the saved one." : undefined}
+        />
+        <TextField id="ups_account_number" label="Account number" autoComplete="off" spellCheck={false} value={d.account_number} onChange={set("account_number")} error={errors.account_number} />
+        <RadioGroup id="ups_environment" label="Environment" inline value={d.environment} onChange={set("environment")} options={environments} error={errors.environment} />
+        {/* The server's own message, not apiFailure's: it carries what UPS said. */}
+        {change.error && <InlineAlert tone="error" live>{errorMessage(change.error)}</InlineAlert>}
+        {change.isSuccess && (
+          <InlineAlert tone="success" live>
+            {change.variables === "save" ? "UPS accepted the credentials. They are in use now." : "UPS is off. The saved credentials were deleted."}
+          </InlineAlert>
         )}
-      </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {pending === "save" && <span role="status" className="text-muted">Checking with UPS…</span>}
+          {settings.secret_saved && <Button variant="secondary" onClick={turnOff} pending={pending === "turn off"} disabled={change.isPending}>Turn off UPS</Button>}
+          <Button type="submit" pending={pending === "save"} disabled={change.isPending || !settings.can_save}>Check and save</Button>
+        </div>
+      </FormSection>
+      {question}
     </form>
   );
 }
 
+const packageDraft = (p: StandardPackage) => ({
+  weight: weightToInput(p.standard_weight_g, "oz"),
+  length: dimToInput(p.standard_length_mm, "cm"),
+  width: dimToInput(p.standard_width_mm, "cm"),
+  height: dimToInput(p.standard_height_mm, "cm"),
+});
+
 function StandardPackageForm({ initial }: { initial: StandardPackage }) {
   const qc = useQueryClient();
-  const [d, setD] = useState({
-    weight: weightToInput(initial.standard_weight_g, "oz"),
-    length: dimToInput(initial.standard_length_mm, "cm"),
-    width: dimToInput(initial.standard_width_mm, "cm"),
-    height: dimToInput(initial.standard_height_mm, "cm"),
-  });
+  const [d, setD] = useState(() => packageDraft(initial));
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [note, setNote] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+  const [note, setNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof d) => (v: string) => setD((x) => ({ ...x, [k]: v }));
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
     const p = {
       standard_weight_g: parseWeight(d.weight, "oz"),
       standard_length_mm: parseDim(d.length, "cm"),
@@ -169,41 +154,35 @@ function StandardPackageForm({ initial }: { initial: StandardPackage }) {
     const local: FieldErrors = {};
     for (const [k, v] of Object.entries(p)) if (v === null || Number.isNaN(v)) local[k] = "Enter a number above 0.";
     setErrors(local);
-    if (Object.keys(local).length) return;
+    if (Object.keys(local).length) return focusInvalid(form);
     setBusy(true);
     setNote(null);
     try {
-      await adminApi.platform.updateStandardPackage(p as StandardPackage);
-      setNote({ tone: "info", text: "Saved. New UPS quotes use this package." });
+      setD(packageDraft(await adminApi.platform.updateStandardPackage(p as StandardPackage)));
+      setNote({ tone: "success", text: "Saved. New UPS quotes use this package." });
       void qc.invalidateQueries({ queryKey: adminKeys.platform("shipping") });
     } catch (err) {
       const f = apiFailure(err);
       setErrors(f.fields);
       setNote({ tone: "error", text: f.message });
+      focusInvalid(form);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form onSubmit={submit} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-4`}>
-      <div>
-        <h2 className="text-title-lg font-semibold">Standard package</h2>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          UPS rates use this for products without weight or size; checkout tells the customer standard rates were used.
-        </p>
-      </div>
-      <TextField id="std_weight" label="Weight (oz)" inputMode="decimal" value={d.weight} onChange={set("weight")} error={errors.standard_weight_g} className="max-w-xs" />
-      <fieldset className="grid grid-cols-3 gap-3">
-        <legend className="sr-only">Size in cm</legend>
-        <TextField id="std_length" label="Length (cm)" inputMode="decimal" value={d.length} onChange={set("length")} error={errors.standard_length_mm} />
-        <TextField id="std_width" label="Width (cm)" inputMode="decimal" value={d.width} onChange={set("width")} error={errors.standard_width_mm} />
-        <TextField id="std_height" label="Height (cm)" inputMode="decimal" value={d.height} onChange={set("height")} error={errors.standard_height_mm} />
-      </fieldset>
-      {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      <button type="submit" className={`${cls.btnPrimary} self-start px-6`} disabled={busy}>
-        {busy ? "Saving…" : "Save"}
-      </button>
+    <form onSubmit={submit} noValidate>
+      <FormSection title="Standard package" description="UPS rates use this for products without weight or size; checkout tells the customer standard rates were used.">
+        <TextField id="std_weight" label="Weight (oz)" inputMode="decimal" value={d.weight} onChange={set("weight")} error={errors.standard_weight_g} />
+        <div role="group" aria-label="Size in cm" className="grid grid-cols-3 gap-3">
+          <TextField id="std_length" label="Length (cm)" inputMode="decimal" value={d.length} onChange={set("length")} error={errors.standard_length_mm} />
+          <TextField id="std_width" label="Width (cm)" inputMode="decimal" value={d.width} onChange={set("width")} error={errors.standard_width_mm} />
+          <TextField id="std_height" label="Height (cm)" inputMode="decimal" value={d.height} onChange={set("height")} error={errors.standard_height_mm} />
+        </div>
+        {note && <InlineAlert tone={note.tone} live>{note.text}</InlineAlert>}
+        <Button type="submit" className="self-end" pending={busy}>Save package</Button>
+      </FormSection>
     </form>
   );
 }

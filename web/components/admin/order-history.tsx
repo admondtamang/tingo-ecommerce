@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Mail, MailWarning, RotateCw, ShoppingBag, StickyNote, Truck } from "lucide-react";
+import { Button } from "@/components/ds/button";
+import { Card } from "@/components/ds/card";
+import { TextArea } from "@/components/ds/field";
+import { ArrowRight, Danger, Note, Refresh2, ShoppingBag, Sms, Truck } from "@/components/ds/icons";
+import { InlineAlert } from "@/components/ds/inline-alert";
 import { adminApi } from "@/lib/api";
+import { afterRender, apiFailure } from "@/lib/form";
 import type { AdminOrderDetail, TimelineEmail, TimelineEntry, VendorOrderStatus } from "@/lib/types";
-import { FieldNote, apiFailure } from "../form";
-import { Notice, cls } from "../ui";
 
 const NOTE_MAX = 1000; // same as maxNoteLen in Go
 
@@ -50,14 +53,15 @@ function line(e: TimelineEntry): string {
 }
 
 function icon(e: TimelineEntry) {
-  if (e.kind === "email") return e.state === "not_sent" ? MailWarning : Mail;
-  return { placed: ShoppingBag, status: ArrowRight, tracking: Truck, note: StickyNote }[e.kind];
+  if (e.kind === "email") return e.state === "not_sent" ? Danger : Sms;
+  return { placed: ShoppingBag, status: ArrowRight, tracking: Truck, note: Note }[e.kind];
 }
 
 /** What happened to the package, newest first, with the team's private notes. */
 export function OrderHistory({ order, queryKey }: { order: AdminOrderDetail; queryKey: readonly string[] }) {
   const qc = useQueryClient();
   const [text, setText] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
   const onSuccess = (o: AdminOrderDetail) => qc.setQueryData(queryKey, o);
   const addNote = useMutation({
     mutationFn: () => adminApi.addOrderNote(order.vendor_id, order.id, text),
@@ -65,6 +69,7 @@ export function OrderHistory({ order, queryKey }: { order: AdminOrderDetail; que
       onSuccess(o);
       setText("");
     },
+    onError: () => afterRender(() => field.current?.focus()),
   });
   const retry = useMutation({
     mutationFn: (email: number) => adminApi.retryOrderEmail(order.vendor_id, order.id, email),
@@ -76,64 +81,58 @@ export function OrderHistory({ order, queryKey }: { order: AdminOrderDetail; que
   const noteError = noteFailure && (noteFailure.fields.text ?? noteFailure.message);
 
   return (
-    <section className={`${cls.card} min-w-0 p-6 flex flex-col gap-5 lg:col-start-1`}>
-      <h2 className="text-title-lg font-semibold">History</h2>
+    <Card as="section" className="flex min-w-0 flex-col gap-4 lg:col-start-1">
+      <h2 className="text-h6">History</h2>
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
           addNote.mutate();
         }}
-        className="flex flex-col items-start gap-3"
+        className="flex flex-col gap-3"
       >
-        <div className="w-full">
-          <label htmlFor="note" className={cls.label}>
-            Private note
-          </label>
-          <textarea
-            id="note"
-            rows={2}
-            maxLength={NOTE_MAX}
-            value={text}
-            readOnly={addNote.isPending}
-            onChange={(e) => setText(e.target.value)}
-            aria-invalid={!!noteError}
-            aria-describedby={noteError ? "note-err" : "note-hint"}
-            className={`${cls.input} h-auto py-3`}
-          />
-          <FieldNote id="note" error={noteError ?? undefined} hint="Only your team and TINGO admins see it. A note can't be changed or removed." />
-        </div>
-        <button type="submit" className={cls.btnSecondary} disabled={addNote.isPending || !text.trim()}>
-          {addNote.isPending ? "Adding…" : "Add note"}
-        </button>
+        <TextArea
+          ref={field}
+          id="note"
+          label="Private note"
+          rows={2}
+          maxLength={NOTE_MAX}
+          value={text}
+          readOnly={addNote.isPending}
+          onChange={setText}
+          error={noteError ?? undefined}
+          hint="Only your team and TINGO admins see it. A note can't be changed or removed."
+        />
+        <Button type="submit" variant="secondary" className="self-start" pending={addNote.isPending} disabled={!text.trim()}>
+          Add note
+        </Button>
       </form>
-      {retry.error && <Notice>{apiFailure(retry.error).message}</Notice>}
-      <ol className="flex flex-col">
+      {retry.error && <InlineAlert tone="error" live>{apiFailure(retry.error).message}</InlineAlert>}
+      <ol className="flex flex-col divide-y divide-divider border-t border-divider">
         {order.timeline.map((e, i) => {
           const Icon = icon(e);
           const failed = e.kind === "email" && e.state === "not_sent";
           return (
-            <li key={i} className="flex gap-3 py-3 border-t border-outline-variant font-body text-body-md">
-              <Icon className={`mt-0.5 size-[18px] shrink-0 ${failed ? "text-error" : "text-on-surface-variant"}`} aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p className={`wrap-anywhere ${e.kind === "note" ? "whitespace-pre-wrap" : ""}`}>{line(e)}</p>
-                <p className="text-body-sm text-on-surface-variant">
-                  {e.kind === "email" && <span className={failed ? "font-semibold text-error" : ""}>{emailState[e.state]} · </span>}
+            <li key={i} className="flex gap-3 py-3 last:pb-0">
+              <Icon className={`size-5 shrink-0 ${failed ? "text-error" : "text-icon-default"}`} aria-hidden="true" />
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                <p className={`text-heading ${e.kind === "note" ? "whitespace-pre-wrap" : ""}`}>{line(e)}</p>
+                <p className="text-muted">
+                  {e.kind === "email" && <span className={failed ? "font-semibold text-error" : undefined}>{emailState[e.state]} · </span>}
                   {"by" in e && `${e.by} · `}
                   <time dateTime={e.at}>{timeFmt.format(new Date(e.at))}</time>
                 </p>
-                {e.kind === "email" && e.error && <p className="mt-1 font-mono text-body-sm text-on-surface-variant wrap-anywhere">{e.error}</p>}
+                {e.kind === "email" && e.error && <p className="mt-1 text-body-2 text-muted">{e.error}</p>}
               </div>
               {failed && (
-                <button type="button" className={`${cls.btnSecondary} shrink-0`} disabled={retry.isPending} onClick={() => retry.mutate(e.id)}>
-                  <RotateCw className="size-4" aria-hidden="true" />
+                <Button variant="secondary" size="sm" icon={Refresh2} disabled={retry.isPending} pending={retry.isPending && retry.variables === e.id} onClick={() => retry.mutate(e.id)}>
                   Send again
-                </button>
+                </Button>
               )}
             </li>
           );
         })}
       </ol>
-    </section>
+    </Card>
   );
 }

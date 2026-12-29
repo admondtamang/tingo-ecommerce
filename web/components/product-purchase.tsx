@@ -1,145 +1,101 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { ShoppingBag, Truck } from "lucide-react";
-import type { ProductDetail } from "@/lib/types";
-import { ApiRequestError, cartApi } from "@/lib/api";
 import { money } from "@/lib/format";
-import { useCart } from "./cart-provider";
+import type { ProductDetail } from "@/lib/types";
+import { usePurchase } from "@/lib/use-purchase";
+import { Button, ButtonLink } from "./ds/button";
+import { Card } from "./ds/card";
+import { ShoppingBag, Truck } from "./ds/icons";
+import { InlineAlert } from "./ds/inline-alert";
 import { QuantityStepper } from "./quantity-stepper";
-import { Notice, cls } from "./ui";
 
-/** On the vendor's own site (vendorSite) "Sold by" is left out: /vendors does not exist there. */
-export function ProductPurchase({
-  product,
-  vendorSite = false,
-  className = `${cls.card} p-5 md:p-8`,
-}: {
-  product: ProductDetail;
-  vendorSite?: boolean;
-  className?: string;
-}) {
-  const router = useRouter();
-  const { run, pending } = useCart();
-  const [error, setError] = useState<string | null>(null);
-  const [otherCurrency, setOtherCurrency] = useState(false);
-  const firstAvailable = product.variants.find((v) => v.in_stock);
-  const [variantId, setVariantId] = useState(product.variants.length === 1 ? firstAvailable?.id : undefined);
-  const [qty, setQty] = useState(1);
-  const [touched, setTouched] = useState(false);
-
-  const variant = product.variants.find((v) => v.id === variantId);
-  const soldOut = !firstAvailable;
-
-  async function add(replaceCart?: boolean) {
-    setTouched(true);
-    if (!variant) return;
-    const err = await run(async () => {
-      try {
-        return await cartApi.addItem(variant.id, qty, replaceCart);
-      } catch (err) {
-        setOtherCurrency(err instanceof ApiRequestError && err.code === "currency_mismatch");
-        throw err;
-      }
-    });
-    setError(err);
-    if (!err) router.push("/cart");
-  }
+export function ProductPurchase({ product }: { product: ProductDetail }) {
+  const { variant, choose, qty, setQty, add, soldOut, pending, error, otherCurrency, missingSize } = usePurchase(product);
 
   return (
-    <div className={`${className} flex flex-col gap-5`}>
+    <Card className="flex flex-col gap-5 font-sans text-body-1 text-body">
       <div className="flex flex-col gap-2">
-        <h1 className="text-headline-lg md:text-display-md/[42px] font-bold">{product.title}</h1>
-        <p className="font-body text-body-lg text-on-surface-variant">{product.description}</p>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          Category: <span className="text-on-surface">{product.categories.map((c) => c.name).join(", ")}</span>
-          {!vendorSite && (
-            <>
-              <span className="mx-1.5">·</span>
-              Sold by{" "}
-              <Link href={`/vendors/${product.vendor.slug}`} className="text-on-surface font-semibold underline underline-offset-2 hover:text-primary">
-                {product.vendor.name}
-              </Link>
-            </>
-          )}
+        <h1 className="font-heading text-h3 text-heading">{product.title}</h1>
+        <p>{product.description}</p>
+        <p className="text-muted">
+          Category: <span className="text-heading">{product.categories.map((c) => c.name).join(", ")}</span>
+          <span className="mx-1.5">·</span>
+          Sold by{" "}
+          <Link href={`/vendors/${product.vendor.slug}`} className="rounded-xs text-link underline-offset-5 hover:underline focus-ring">
+            {product.vendor.name}
+          </Link>
         </p>
-        <p className="font-mono text-headline-md font-medium tabular-nums">
+        <p className="font-heading text-h4 text-heading tabular-nums">
           {money(product.price, product.currency)}
-          {product.compare_at_price && (
-            <s className="ml-2 text-title-md text-on-surface-variant font-normal">{money(product.compare_at_price, product.currency)}</s>
-          )}
+          {product.compare_at_price && <s className="ml-2 text-h6 font-normal text-muted">{money(product.compare_at_price, product.currency)}</s>}
         </p>
       </div>
 
-      <p className="font-body text-label-md font-semibold">
-        Color: <span className="font-normal text-on-surface-variant">{product.color}</span>
+      <p className="font-semibold text-heading">
+        Color: <span className="font-normal text-body">{product.color}</span>
       </p>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 font-body text-label-md font-semibold">Size</legend>
+        <legend className="mb-2 font-semibold text-heading">Size</legend>
         <div className="grid grid-cols-4 gap-2">
-          {product.variants.map((v) => {
-            const on = v.id === variantId;
-            return (
-              <button
-                key={v.id}
-                type="button"
-                aria-pressed={on}
-                disabled={!v.in_stock}
-                onClick={() => {
-                  setVariantId(v.id);
-                  setQty(1);
-                }}
-                className={
-                  "h-11 rounded-button border font-body text-label-lg font-semibold transition-colors duration-[120ms] " +
-                  (v.size.length > 3 ? "col-span-2 " : "") +
-                  (on
-                    ? "border-primary bg-surface-container-low text-primary"
-                    : "border-outline-variant bg-surface-container-lowest hover:border-primary") +
-                  " disabled:line-through disabled:text-on-surface-variant/50 disabled:hover:border-outline-variant disabled:cursor-not-allowed"
-                }
-              >
-                {v.size}
-              </button>
-            );
-          })}
+          {product.variants.map((v) => (
+            <Button
+              variant="bare"
+              key={v.id}
+              aria-pressed={v.id === variant?.id}
+              disabled={!v.in_stock}
+              onClick={() => choose(v.id)}
+              className={
+                "h-10.5 cursor-pointer rounded-full border border-control font-semibold text-heading transition-colors duration-150 focus-ring not-data-disabled:hover:border-control-hover " +
+                "aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-hover data-disabled:cursor-not-allowed data-disabled:bg-surface-disabled data-disabled:text-disabled data-disabled:line-through " +
+                (v.size.length > 3 ? "col-span-2" : "")
+              }
+            >
+              {v.size}
+            </Button>
+          ))}
         </div>
-        {touched && !variant && <p className="font-body text-body-sm text-error">Choose a size first.</p>}
+        {missingSize && <p className="text-error">Choose a size first.</p>}
         {variant && variant.stock <= 3 && (
-          <p className="font-body text-body-sm text-accent">Only {variant.stock} left in {variant.size}.</p>
+          <p className="text-warning-strong">
+            Only {variant.stock} left in {variant.size}.
+          </p>
         )}
       </fieldset>
 
       {error && (
-        <Notice>
+        <InlineAlert
+          tone="error"
+          live
+          actions={
+            otherCurrency && (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => add(true)} disabled={!variant || pending}>
+                  Start a new cart
+                </Button>
+                <ButtonLink href="/cart" variant="secondary" size="sm">
+                  Go to cart
+                </ButtonLink>
+              </>
+            )
+          }
+        >
           {error}
-          {otherCurrency && (
-            <span className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className={cls.btnSecondary} onClick={() => add(true)} disabled={!variant || pending}>
-                Start a new cart
-              </button>
-              <Link href="/cart" className={cls.btnSecondary}>
-                Go to cart
-              </Link>
-            </span>
-          )}
-        </Notice>
+        </InlineAlert>
       )}
 
-      <div className="flex gap-3">
+      <div className="flex items-center gap-3">
         <QuantityStepper value={qty} max={variant?.stock ?? 1} onChange={setQty} disabled={!variant || pending} />
-        <button type="button" className={`${cls.btnPrimary} flex-1`} onClick={() => add()} disabled={pending || soldOut}>
-          <ShoppingBag className="size-[18px]" aria-hidden="true" />
-          {soldOut ? "Sold out" : pending ? "Adding…" : "Add to cart"}
-        </button>
+        <Button size="lg" icon={ShoppingBag} className="flex-1" onClick={() => add()} pending={pending} disabled={soldOut}>
+          {soldOut ? "Sold out" : "Add to cart"}
+        </Button>
       </div>
 
-      <div className="flex items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-low px-4 py-3">
-        <Truck className="size-5 text-primary shrink-0" aria-hidden="true" />
-        <p className="font-body text-body-sm text-on-surface-variant">Cash on delivery. Any delivery fee is shown at checkout.</p>
+      <div className="flex items-center gap-3 rounded-lg bg-surface-muted px-4 py-3">
+        <Truck className="size-5 shrink-0 text-primary-hover" aria-hidden="true" />
+        <p className="text-muted">Cash on delivery. Any delivery fee is shown at checkout.</p>
       </div>
-    </div>
+    </Card>
   );
 }

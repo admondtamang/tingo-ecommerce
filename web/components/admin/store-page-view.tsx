@@ -2,18 +2,27 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button, ButtonLink } from "@/components/ds/button";
+import { Checkbox, RadioGroup } from "@/components/ds/choice";
+import { TextArea, TextField } from "@/components/ds/field";
+import { FormSection, FormSections } from "@/components/ds/form-section";
+import { ExportSquare } from "@/components/ds/icons";
+import { InlineAlert } from "@/components/ds/inline-alert";
+import { SelectField } from "@/components/ds/select";
+import { Skeleton } from "@/components/ds/spinner";
 import { adminApi, errorMessage } from "@/lib/api";
+import { apiFailure, centsToInput, focusInvalid, parseMoney, type FieldErrors } from "@/lib/form";
 import { isRemote } from "@/lib/format";
 import type { AdminVendorDetail, AdminVendorProfileInput, Currency, FullAddress, VendorTheme } from "@/lib/types";
 import { vendorSiteUrl } from "@/lib/vendor-sites";
 import { AddressFields, emptyAddress } from "../address-fields";
-import { FieldNote, SelectField, TextField, apiFailure, centsToInput, parseMoney, type FieldErrors } from "../form";
-import { Notice, cls } from "../ui";
 import { AdminHeader, useAdmin, useOnUnauthorized, useVendor, useVendorLinks } from "./admin-shell";
+import { AdminPage } from "./common";
 import { adminKeys } from "./query-keys";
+
+const textLink = "rounded-xs font-semibold text-heading underline underline-offset-4 focus-ring";
 
 /** A path or https link the browser can show as a preview. */
 const previewable = (s: string) => /^\/[^/]/.test(s) || /^https:\/\/[^/]/.test(s);
@@ -50,11 +59,13 @@ export function StorePageView() {
     setSaved(false);
   };
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
     if (!draft) return;
     setBusy(true);
     setFailure(null);
+    setSaved(false);
     try {
       const v = await adminApi.updateProfile(vendor.id, draft);
       setDraft({ location: v.location, description: v.description, logo_url: v.logo_url, banner_url: v.banner_url, theme: v.theme, photos: v.photos });
@@ -67,6 +78,7 @@ export function StorePageView() {
       const { fields, message } = apiFailure(err);
       setErrors(fields);
       setFailure(message);
+      focusInvalid(form);
     } finally {
       setBusy(false);
     }
@@ -75,81 +87,56 @@ export function StorePageView() {
   return (
     <>
       <AdminHeader title="Store page">
-        <Link href={`/vendors/${vendor.slug}`} target="_blank" className={cls.btnSecondary}>
-          <ExternalLink className="size-[18px]" aria-hidden="true" />
-          View page
-        </Link>
+        <ButtonLink href={`/vendors/${vendor.slug}`} target="_blank" variant="secondary" icon={ExportSquare}>View page</ButtonLink>
       </AdminHeader>
-      <div className="p-4 md:p-8 flex flex-col gap-6 max-w-[960px]">
-        {!vendor.active && <Notice tone="info">This vendor is inactive, so its page is hidden from the store.</Notice>}
-        {failure && <Notice>{failure}</Notice>}
-        {saved && <Notice tone="info">Saved. The store shows the new page now.</Notice>}
-        {!draft ? (
-          !failure && <div className="h-96 rounded-xl bg-surface-container animate-pulse" />
-        ) : (
-          <form onSubmit={submit} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-5`}>
-            <ThemePicker slug={vendor.slug} value={draft.theme} onChange={set("theme")} error={errors.theme} />
-            <div className="relative h-32 md:h-44 rounded-lg overflow-hidden bg-gradient-to-br from-primary to-secondary" aria-label="Banner preview">
-              {previewable(draft.banner_url) && (
-                <Image src={draft.banner_url} unoptimized={isRemote(draft.banner_url)} alt="" fill sizes="900px" className="object-cover" />
-              )}
-              {previewable(draft.logo_url) && (
-                <span className="absolute left-4 bottom-4 size-16 rounded-xl overflow-hidden border-2 border-surface-container-lowest bg-surface-container-lowest">
-                  <Image src={draft.logo_url} unoptimized={isRemote(draft.logo_url)} alt="" fill sizes="64px" className="object-cover" />
-                </span>
-              )}
-            </div>
-            <div>
-              <label htmlFor="description" className={cls.label}>
-                About <span className="font-normal text-on-surface-variant">(optional)</span>
-              </label>
-              <textarea
-                id="description"
-                value={draft.description}
-                onChange={(e) => set("description")(e.target.value)}
-                rows={4}
-                maxLength={1000}
-                aria-invalid={!!errors.description}
-                className={`${cls.input} h-auto py-3`}
-              />
-              {errors.description ? (
-                <p className="mt-1 font-body text-body-sm text-error">{errors.description}</p>
-              ) : (
-                <p className="mt-1 font-body text-body-sm text-on-surface-variant">A few sentences shown under your name on the store.</p>
-              )}
-            </div>
-            <TextField id="location" label="Location" optional value={draft.location} onChange={set("location")} error={errors.location} maxLength={100} />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextField
-                id="logo"
-                label="Logo"
-                optional
-                value={draft.logo_url}
-                onChange={set("logo_url")}
-                error={errors.logo_url}
-                hint="Square image: /path.png or https:// link."
-                maxLength={500}
-              />
-              <TextField
-                id="banner"
-                label="Banner"
-                optional
-                value={draft.banner_url}
-                onChange={set("banner_url")}
-                error={errors.banner_url}
-                hint="Wide image: /path.jpg or https:// link."
-                maxLength={500}
-              />
-            </div>
-            <button type="submit" className={`${cls.btnPrimary} self-start px-6`} disabled={busy}>
-              {busy ? "Saving…" : "Save page"}
-            </button>
-          </form>
-        )}
-        {detail && detail.role === "owner" && <CurrencySettings key={detail.id} detail={detail} onSwitched={setDetail} />}
-        {/* A new vendor or currency starts the form over with its own fee, UPS setting and address. */}
-        {detail && <ShippingSettings key={`${detail.id}-${detail.currency}`} initial={detail} />}
-      </div>
+      <AdminPage narrow>
+        {!vendor.active && <InlineAlert tone="warning">This vendor is inactive, so its page is hidden from the store.</InlineAlert>}
+        <FormSections>
+          {!draft ? (
+            failure ? <InlineAlert tone="error" live title="Couldn't load the store page">{failure}</InlineAlert> : <Skeleton className="h-96" />
+          ) : (
+            <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+              <ThemePicker slug={vendor.slug} value={draft.theme} onChange={set("theme")} error={errors.theme} />
+              <FormSection title="About your shop">
+                <TextArea
+                  id="description"
+                  label="About"
+                  optional
+                  value={draft.description}
+                  onChange={set("description")}
+                  error={errors.description}
+                  hint="A few sentences shown under your name on the store."
+                  rows={4}
+                  maxLength={1000}
+                />
+                <TextField id="location" label="Location" optional value={draft.location} onChange={set("location")} error={errors.location} maxLength={100} />
+              </FormSection>
+              <FormSection title="Logo and banner">
+                <div role="img" aria-label="Preview of the banner and logo" className="relative h-32 overflow-hidden rounded-lg bg-primary-subtle md:h-44">
+                  {previewable(draft.banner_url) && (
+                    <Image src={draft.banner_url} unoptimized={isRemote(draft.banner_url)} alt="" fill sizes="900px" className="object-cover" />
+                  )}
+                  {previewable(draft.logo_url) && (
+                    <span className="absolute bottom-4 left-4 size-16 overflow-hidden rounded-xl border border-divider bg-surface-raised">
+                      <Image src={draft.logo_url} unoptimized={isRemote(draft.logo_url)} alt="" fill sizes="64px" className="object-contain" />
+                    </span>
+                  )}
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField id="logo" label="Logo" optional value={draft.logo_url} onChange={set("logo_url")} error={errors.logo_url} hint="Square image: /path.png or https:// link." maxLength={500} />
+                  <TextField id="banner" label="Banner" optional value={draft.banner_url} onChange={set("banner_url")} error={errors.banner_url} hint="Wide image: /path.jpg or https:// link." maxLength={500} />
+                </div>
+              </FormSection>
+              {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
+              {saved && <InlineAlert tone="success" live>Saved. The store shows the new page now.</InlineAlert>}
+              <Button type="submit" className="self-end" pending={busy}>Save page</Button>
+            </form>
+          )}
+          {detail && detail.role === "owner" && <CurrencySettings key={detail.id} detail={detail} onSwitched={setDetail} />}
+          {/* A new vendor or currency starts the form over with its own fee, UPS setting and address. */}
+          {detail && <ShippingSettings key={`${detail.id}-${detail.currency}`} initial={detail} />}
+        </FormSections>
+      </AdminPage>
     </>
   );
 }
@@ -163,68 +150,51 @@ const themes: { id: VendorTheme; name: string; text: string }[] = [
 function ThemePicker({ slug, value, onChange, error }: { slug: string; value: VendorTheme; onChange: (theme: VendorTheme) => void; error?: string }) {
   const shop = vendorSiteUrl(slug);
   return (
-    <fieldset aria-describedby={error ? "theme-hint theme-err" : "theme-hint"}>
-      <legend className="text-title-lg font-semibold">Theme</legend>
-      <p id="theme-hint" className="font-body text-body-sm text-on-surface-variant">
-        The look of your own shop,{" "}
-        <a href={shop} target="_blank" className="underline font-semibold break-words">
-          {new URL(shop).host}
-        </a>
-        . It changes when you save the page. Your page on TINGO stays the same.
-      </p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {themes.map((t) => (
-          <label
-            key={t.id}
-            className={`flex flex-col gap-3 rounded-lg border-2 p-3 cursor-pointer ${value === t.id ? "border-primary bg-surface-container-low" : "border-outline-variant"}`}
-          >
-            <ThemePicture theme={t.id} />
-            <span className="flex gap-3">
-              <input
-                type="radio"
-                name="theme"
-                value={t.id}
-                checked={value === t.id}
-                onChange={() => onChange(t.id)}
-                aria-labelledby={`theme-${t.id}-name`}
-                aria-describedby={`theme-${t.id}-text`}
-                className="mt-0.5 size-5 accent-primary shrink-0"
-              />
-              <span>
-                <span id={`theme-${t.id}-name`} className="block font-headline text-title-md font-semibold">
-                  {t.name}
-                </span>
-                <span id={`theme-${t.id}-text`} className="block font-body text-body-sm text-on-surface-variant">
-                  {t.text}
-                </span>
-              </span>
-            </span>
-          </label>
-        ))}
-      </div>
-      <FieldNote id="theme" error={error} />
-    </fieldset>
+    <FormSection
+      title="Theme"
+      description={
+        <>
+          The look of your own shop,{" "}
+          <a href={shop} target="_blank" className={`${textLink} wrap-anywhere`}>
+            {new URL(shop).host}
+          </a>
+          . It changes when you save the page. Your page on TINGO stays the same.
+        </>
+      }
+    >
+      <RadioGroup
+        id="theme"
+        label="Theme"
+        hideLabel
+        cards
+        columns
+        value={value}
+        onChange={onChange}
+        error={error}
+        options={themes.map((t) => ({ value: t.id, label: t.name, hint: t.text, media: <ThemePicture theme={t.id} /> }))}
+      />
+    </FormSection>
   );
 }
 
-/** A small drawing of the shop's home page, in the theme's own colours and corners (data-theme, globals.css). */
+/** A small drawing of the shop's home page, in the theme's own colours and corners (data-vendor-theme, styles/). */
 function ThemePicture({ theme }: { theme: VendorTheme }) {
-  const photo = "bg-surface-container-high rounded-lg";
+  const photo = "bg-surface-neutral rounded-lg";
   return (
-    <span data-theme={theme} aria-hidden="true" className="flex flex-col gap-2 h-36 overflow-hidden border border-outline-variant bg-surface p-3">
+    <span data-vendor-theme={theme} aria-hidden="true" className="flex flex-col gap-2 h-36 overflow-hidden border border-control bg-surface-page p-3">
       {theme === "gallery" ? (
         <>
           <span className="grid grid-cols-3 h-16 shrink-0">
-            <span className="bg-surface-container-high" />
-            <span className="bg-outline-variant" />
-            <span className="bg-surface-container-high" />
+            <span className="bg-surface-neutral" />
+            <span className="bg-control" />
+            <span className="bg-surface-neutral" />
           </span>
           <span className="flex items-end justify-between">
             <span className="flex flex-col gap-1.5">
-              <span className="h-1.5 w-28 bg-on-surface" />
-              <span className="h-1.5 w-20 bg-on-surface" />
+              <span className="h-1.5 w-28 bg-heading" />
+              <span className="h-1.5 w-20 bg-heading" />
             </span>
-            <span className="h-4 w-12 rounded-button bg-primary" />
+            <span className="h-4 w-12 rounded-full bg-primary" />
           </span>
           <span className="grid grid-cols-2 gap-2 flex-1">
             <span className={photo} />
@@ -233,14 +203,14 @@ function ThemePicture({ theme }: { theme: VendorTheme }) {
         </>
       ) : (
         <>
-          <span className="relative h-12 shrink-0 rounded-lg bg-gradient-to-br from-primary to-secondary">
-            <span className="absolute left-2 bottom-2 size-5 rounded bg-surface-container-lowest" />
+          <span className="relative h-12 shrink-0 rounded-lg bg-gradient-to-br from-primary to-primary-deep">
+            <span className="absolute left-2 bottom-2 size-5 rounded bg-surface-raised" />
           </span>
           <span className="grid grid-cols-3 gap-2 flex-1">
             {[0, 1, 2].map((i) => (
-              <span key={i} className="flex flex-col gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest p-1.5">
-                <span className="flex-1 rounded bg-surface-container-high" />
-                <span className="h-1 w-3/4 bg-on-surface-variant" />
+              <span key={i} className="flex flex-col gap-1.5 rounded-lg border border-control bg-surface-raised p-1.5">
+                <span className="flex-1 rounded bg-surface-neutral" />
+                <span className="h-1 w-3/4 bg-muted" />
                 <span className="h-1 w-1/2 bg-primary" />
               </span>
             ))}
@@ -252,6 +222,7 @@ function ThemePicture({ theme }: { theme: VendorTheme }) {
 }
 
 const currencyNames: Record<Currency, string> = { USD: "US dollar ($)", NPR: "Nepalese rupee (Rs)" };
+const currencies = Object.entries(currencyNames).map(([code, label]) => ({ value: code as Currency, label }));
 
 /** What the vendor sells in. Picking another one first shows what the switch does; nothing changes until it is confirmed. */
 function CurrencySettings({ detail, onSwitched }: { detail: AdminVendorDetail; onSwitched: (v: AdminVendorDetail) => void }) {
@@ -282,60 +253,46 @@ function CurrencySettings({ detail, onSwitched }: { detail: AdminVendorDetail; o
   }
 
   return (
-    <section className={`${cls.card} p-5 md:p-6 flex flex-col gap-5`} aria-labelledby="currency-h">
-      <div>
-        <h2 id="currency-h" className="text-title-lg font-semibold">
-          Currency
-        </h2>
-        <p className="font-body text-body-sm text-on-surface-variant">Your prices, delivery fee and new orders are in this currency. Past orders keep theirs.</p>
-      </div>
+    <FormSection title="Currency" description="Your prices, delivery fee and new orders are in this currency. Past orders keep theirs.">
       <SelectField
         id="currency"
         label="You sell in"
         value={picked}
         onChange={(v) => {
-          setPicked(v as Currency);
+          setPicked(v);
           setHidden(null);
           setFailure(null);
         }}
-        className="max-w-xs"
-      >
-        {Object.entries(currencyNames).map(([code, name]) => (
-          <option key={code} value={code}>
-            {name}
-          </option>
-        ))}
-      </SelectField>
+        options={currencies}
+      />
       {picked !== detail.currency && (
-        <Notice tone="info">
-          {detail.currency === "USD"
-            ? "Switching hides your active products until you enter new prices, sets your delivery fee to 0 and turns off UPS, which needs prices in dollars."
-            : "Switching hides your active products until you enter new prices, and sets your delivery fee to 0."}
-          <span className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={cls.btnPrimary.replace("h-12", "h-10")} onClick={switchCurrency} disabled={busy}>
-              {busy ? "Switching…" : `Switch to ${currencyNames[picked]}`}
-            </button>
-            <button type="button" className={cls.btnSecondary} onClick={() => setPicked(detail.currency)} disabled={busy}>
-              Cancel
-            </button>
-          </span>
-        </Notice>
+        <>
+          <InlineAlert tone="warning" live>
+            {detail.currency === "USD"
+              ? "Switching hides your active products until you enter new prices, sets your delivery fee to 0 and turns off UPS, which needs prices in dollars."
+              : "Switching hides your active products until you enter new prices, and sets your delivery fee to 0."}
+          </InlineAlert>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPicked(detail.currency)} disabled={busy}>Cancel</Button>
+            <Button onClick={switchCurrency} pending={busy}>Switch to {currencyNames[picked]}</Button>
+          </div>
+        </>
       )}
-      {failure && <Notice>{failure}</Notice>}
+      {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
       {hidden !== null && (
-        <Notice tone="info">
+        <InlineAlert tone="success" live>
           You now sell in {currencyNames[detail.currency]}.{" "}
           {hidden > 0 && (
             <>
               {hidden === 1 ? "1 product is" : `${hidden} products are`} hidden until you enter a new price and set the status to active.{" "}
-              <Link href={links.products} className="underline font-semibold">
+              <Link href={links.products} className={textLink}>
                 Go to products
               </Link>
             </>
           )}
-        </Notice>
+        </InlineAlert>
       )}
-    </section>
+    </FormSection>
   );
 }
 
@@ -349,12 +306,13 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
   const [ups, setUps] = useState(initial.shipping_carrier === "ups");
   const [shipFrom, setShipFrom] = useState<FullAddress>(initial.ship_from ?? emptyAddress());
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [note, setNote] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+  const [note, setNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const usd = initial.currency === "USD";
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
     const cents = parseMoney(fee.trim() || "0");
     const outsideCents = areas ? parseMoney(outsideFee) : null;
     const invalid: FieldErrors = {};
@@ -365,7 +323,7 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
     if (Object.keys(invalid).length) {
       setErrors(invalid);
       setNote(null);
-      return;
+      return focusInvalid(form);
     }
     const hasAddress = shipFrom.line1.trim() !== "" || shipFrom.city.trim() !== "";
     setBusy(true);
@@ -384,12 +342,13 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
       setUps(v.shipping_carrier === "ups");
       setShipFrom(v.ship_from ?? emptyAddress());
       setErrors({});
-      setNote({ tone: "info", text: "Shipping settings saved." });
+      setNote({ tone: "success", text: "Shipping settings saved." });
     } catch (err) {
       if (onUnauthorized(err)) return;
       const { fields, message } = apiFailure(err);
       setErrors(fields);
       setNote({ tone: "error", text: message });
+      focusInvalid(form);
     } finally {
       setBusy(false);
     }
@@ -401,70 +360,54 @@ function ShippingSettings({ initial }: { initial: AdminVendorDetail }) {
   );
 
   return (
-    <form onSubmit={submit} noValidate className={`${cls.card} p-5 md:p-6 flex flex-col gap-5`} aria-labelledby="shipping-h">
-      <div>
-        <h2 id="shipping-h" className="text-title-lg font-semibold">
-          Shipping
-        </h2>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          {usd ? "Customers choose cash on delivery or UPS at checkout." : "Your orders go out cash on delivery. UPS is only for shops that sell in US dollars."} With several
-          vendors in one order, each vendor&apos;s fee is added.
-        </p>
-      </div>
-      <TextField
-        id="cod_fee"
-        label={usd ? "Cash-on-delivery fee per order (USD)" : areas ? "Inside the valley (NPR)" : "Delivery fee per order (NPR)"}
-        inputMode="decimal"
-        value={fee}
-        onChange={setFee}
-        error={errors.cod_fee_cents}
-        hint="0 for free delivery."
-        className="max-w-xs"
-      />
-      {!usd && (
-        <label className="flex items-center gap-2 font-body text-body-md">
-          <input type="checkbox" className="size-5 accent-primary" checked={areas} onChange={(e) => setAreas(e.target.checked)} />
-          Different fee outside Kathmandu Valley
-        </label>
-      )}
-      {areas && (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+      <FormSection
+        title="Shipping"
+        description={
+          <>
+            {usd ? "Customers choose cash on delivery or UPS at checkout." : "Your orders go out cash on delivery. UPS is only for shops that sell in US dollars."} With several
+            vendors in one order, each vendor&apos;s fee is added.
+          </>
+        }
+      >
         <TextField
-          id="outside_valley_fee"
-          label="Outside the valley (NPR)"
+          id="cod_fee"
+          label={usd ? "Cash-on-delivery fee per order (USD)" : areas ? "Inside the valley (NPR)" : "Delivery fee per order (NPR)"}
           inputMode="decimal"
-          value={outsideFee}
-          onChange={setOutsideFee}
-          error={errors.outside_valley_fee_cents}
+          value={fee}
+          onChange={setFee}
+          error={errors.cod_fee_cents}
           hint="0 for free delivery."
-          className="max-w-xs"
         />
-      )}
+        {!usd && <Checkbox label="Different fee outside Kathmandu Valley" checked={areas} onChange={setAreas} />}
+        {areas && (
+          <TextField
+            id="outside_valley_fee"
+            label="Outside the valley (NPR)"
+            inputMode="decimal"
+            value={outsideFee}
+            onChange={setOutsideFee}
+            error={errors.outside_valley_fee_cents}
+            hint="0 for free delivery."
+          />
+        )}
+        {usd && (
+          <Checkbox
+            label="Ship with UPS"
+            hint={errors.shipping_carrier ? undefined : "Off means cash on delivery only, and UPS is not offered for carts with your products."}
+            error={errors.shipping_carrier}
+            checked={ups}
+            onChange={setUps}
+          />
+        )}
+      </FormSection>
       {usd && (
-        <>
-          <div>
-            <label className="flex items-center gap-2 font-body text-body-md">
-              <input type="checkbox" className="size-5 accent-primary" checked={ups} onChange={(e) => setUps(e.target.checked)} />
-              Ship with UPS
-            </label>
-            {errors.shipping_carrier ? (
-              <p className="mt-1 font-body text-body-sm text-error">{errors.shipping_carrier}</p>
-            ) : (
-              <p className="mt-1 font-body text-body-sm text-on-surface-variant">
-                Off means cash on delivery only, and UPS is not offered for carts with your products.
-              </p>
-            )}
-          </div>
-          <fieldset className="flex flex-col gap-3">
-            <legend className="text-title-md font-semibold mb-1">Ship-from address</legend>
-            <p className="font-body text-body-sm text-on-surface-variant">Where UPS picks up. Needed for UPS rates.</p>
-            <AddressFields idPrefix="ship_from" value={shipFrom} onChange={setShipFrom} errors={addressErrors} />
-          </fieldset>
-        </>
+        <FormSection title="Ship-from address" description="Where UPS picks up. Needed for UPS rates.">
+          <AddressFields idPrefix="ship_from" value={shipFrom} onChange={setShipFrom} errors={addressErrors} />
+        </FormSection>
       )}
-      {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      <button type="submit" className={`${cls.btnPrimary} self-start px-6`} disabled={busy}>
-        {busy ? "Saving…" : "Save shipping"}
-      </button>
+      {note && <InlineAlert tone={note.tone} live>{note.text}</InlineAlert>}
+      <Button type="submit" className="self-end" pending={busy}>Save shipping</Button>
     </form>
   );
 }

@@ -1,0 +1,112 @@
+/*
+ * Values of the vendor shops' themes (plans N and U), under the names of oa.css, so cart, checkout and order pages
+ * follow the shop. Set by data-vendor-theme in app/(vendor)/site/[vendor]/layout.tsx and on the theme picker's pictures.
+ * Every name gets a value: nothing of TINGO's theme may show through.
+ */
+[data-vendor-theme] {
+  color-scheme: light;
+  --shade: #000000;
+  --on-primary: #ffffff;
+  --text-inverse: #ffffff;
+  --overlay: rgba(0, 0, 0, 0.4);
+  --tint-hover: rgba(0, 0, 0, 0.06);
+  --success: #15803d;
+  --on-success: #ffffff;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --info: #1d4ed8;
+  --on-info: #ffffff;
+  --on-warning: #ffffff;
+  --success-subtle: #dcfce7;
+  --success-strong: #166534;
+  --error-subtle: #ffdad6;
+  --error-strong: #93000a;
+  --oa-shadow-chip: 0 2px 2px rgba(0, 0, 0, 0.1);
+  --oa-shadow-floating: 0 4px 4px rgba(0, 0, 0, 0.14);
+  --oa-shadow-menu: 0 4px 6px rgba(0, 0, 0, 0.1);
+  --oa-shadow-popup: 0 10px 24px rgba(0, 0, 0, 0.16);
+  --oa-shadow-dialog: 0 10px 15px rgba(0, 0, 0, 0.1);
+}
+
+/* Classic: cobalt on lavender white. TINGO's own look until plan U. */
+[data-vendor-theme="classic"] {
+  --primary: #0037b0;
+  --primary-hover: #1d4ed8;
+  --primary-deep: #4d5b94;
+  --warning: #d97706;
+  --text-heading: #1a1b23;
+  --text-subtitle: #1a1b23;
+  --text-body: #434655;
+  --text-muted: #434655;
+  --text-placeholder: #747686;
+  --text-disabled: rgba(26, 27, 35, 0.5);
+  --surface-page: #faf8ff;
+  --surface-raised: #ffffff;
+  --surface-muted: #f3f2fe;
+  --surface-neutral: #ededf9;
+  --surface-disabled: #ededf9;
+  --surface-pressed: #f3f2fe;
+  --surface-inverse: #1a1b23;
+  --surface-track-off: #c4c5d7;
+  --border-control: #c4c5d7;
+  --border-control-hover: #747686;
+  --border-focus: #0037b0;
+  --border-divider: #c4c5d7;
+  --focus-ring: #0037b0;
+  --icon-default: #434655;
+
+  --font-heading: var(--font-dm-sans), sans-serif;
+  --font-sans: var(--font-instrument-sans), sans-serif;
+  --text-h3--font-weight: 700;
+  --text-h4--font-weight: 600;
+  --text-h5--font-weight: 600;
+  --text-h6--font-weight: 600;
+}
+
+/* Gallery: white, square photos, very light slab headlines, madder red for actions. */
+[data-vendor-theme="gallery"] {
+  --primary: #7e2235;
+  --primary-hover: #641a2a;
+  --primary-deep: #5a6266;
+  --warning: #8a5200;
+  --text-heading: #2f3437;
+  --text-subtitle: #2f3437;
+  --text-body: #2f3437;
+  --text-muted: #5a6266;
+  --text-placeholder: #6d7478;
+  --text-disabled: rgba(47, 52, 55, 0.5);
+  --surface-page: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #f2f2f0;
+  --surface-neutral: #ebebe8;
+  --surface-disabled: #f2f2f0;
+  --surface-pressed: #f2f2f0;
+  --surface-inverse: #2f3437;
+  --surface-track-off: #7a8285;
+  --border-control: #d9dbda;
+  --border-control-hover: #7a8285;
+  --border-focus: #7e2235;
+  --border-divider: #d9dbda;
+  --focus-ring: #7e2235;
+  --icon-default: #5a6266;
+
+  --font-heading: var(--font-hepta-slab), serif;
+  --font-sans: var(--font-figtree), sans-serif;
+  --font-mono: var(--font-figtree);
+  --font-weight-bold: 200;
+  --font-weight-semibold: 500;
+  --text-display-md: 40px;
+  --text-display-md--letter-spacing: -0.8px;
+  --text-headline-lg: 34px;
+  --text-headline-lg--line-height: 40px;
+  --text-headline-lg--letter-spacing: -0.6px;
+  --radius-button: 999px;
+  --text-h3: 34px;
+  --text-h3--font-weight: 200;
+  --text-h4: 28px;
+  --text-h4--font-weight: 200;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+}

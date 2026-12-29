@@ -1,13 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Store } from "lucide-react";
 import { ApiRequestError, adminApi, authApi, errorMessage } from "@/lib/api";
 import type { DevLoginUser } from "@/lib/types";
 import { hardNavigate } from "../account-provider";
-import { PasswordField, TextField, apiFailure, type FieldErrors } from "../form";
-import { Notice, cls } from "../ui";
+import { Button, ButtonLink } from "../ds/button";
+import { Card } from "../ds/card";
+import { PasswordField, TextField } from "../ds/field";
+import { ArrowRight2, Shop } from "../ds/icons";
+import { InlineAlert } from "../ds/inline-alert";
+import { Logo } from "../ds/logo";
+import { apiFailure, type FieldErrors } from "@/lib/form";
 
 export function LoginView() {
   const [email, setEmail] = useState("");
@@ -67,65 +70,50 @@ export function LoginView() {
   }
 
   return (
-    <main className="flex-1 grid place-items-center p-4">
-      <div className={`${cls.card} w-full max-w-[420px] p-8 flex flex-col gap-5`}>
-        <div className="flex flex-col gap-1">
-          <span className="inline-flex items-center gap-2">
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="2" y="2" width="20" height="20" rx="4" fill="#0037B0" />
-              <circle cx="12" cy="12" r="4.5" fill="#FFFFFF" />
-            </svg>
-            <span className="font-headline text-title-lg font-semibold">TINGO Admin</span>
-          </span>
-          <h1 className="text-headline-lg font-bold mt-2">Sign in</h1>
-          <p className="font-body text-body-md text-on-surface-variant">Manage vendor orders and products.</p>
+    <main className="grid flex-1 place-items-center bg-surface-muted p-4 font-sans text-body-1 text-body">
+      <Card className="flex w-full max-w-105 flex-col gap-6">
+        <div className="flex flex-col items-start gap-1">
+          <Logo word="TINGO Admin" />
+          <h1 className="mt-4 text-h4">Sign in</h1>
+          <p className="text-muted">Manage vendor orders and products.</p>
         </div>
 
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">
           <TextField id="email" label="Email" type="email" autoComplete="username" value={email} onChange={setEmail} error={errors.email} />
           <PasswordField id="password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} error={errors.password} />
-          <Link href="/forgot-password" className="self-start font-body text-body-sm font-semibold text-primary hover:underline">
-            Forgot password?
-          </Link>
-          {failure && <Notice>{failure}</Notice>}
-          <button type="submit" className={cls.btnPrimary} disabled={busy !== null}>
-            {busy === "password" ? "Signing in…" : "Sign in"}
-          </button>
+          <ButtonLink href="/forgot-password" variant="link" className="self-start">Forgot password?</ButtonLink>
+          {failure && <InlineAlert tone="error" live>{failure}</InlineAlert>}
+          <Button type="submit" size="lg" pending={busy === "password"} disabled={busy !== null}>Sign in</Button>
         </form>
 
         {users && users.length > 0 && (
-        <div className="flex flex-col gap-3 pt-4 border-t border-outline-variant">
-        <Notice tone="info">Test mode (DEV_LOGIN): choose an account, no password needed.</Notice>
-        <ul className="flex flex-col gap-3">
-          {users.map((u) => (
-            <li key={u.id}>
-              <button
-                type="button"
-                onClick={() => devSignIn(u.email)}
-                disabled={busy !== null}
-                className="w-full flex items-center justify-between gap-3 rounded-lg border border-outline-variant px-4 py-3 text-left hover:border-primary hover:bg-primary/5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <span className="min-w-0">
-                  <span className="block font-body text-label-lg font-semibold">
-                    {u.is_super_admin ? "Super admin" : `Vendor · ${u.org_names}`}
-                  </span>
-                  <span className="block font-body text-body-sm text-on-surface-variant truncate">{u.email}</span>
-                </span>
-                <ArrowRight className="size-[18px] shrink-0 text-primary" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-        </div>
+          <div className="flex flex-col gap-3 border-t border-divider pt-6">
+            <InlineAlert>Test mode (DEV_LOGIN): choose an account, no password needed.</InlineAlert>
+            <ul className="flex flex-col gap-2">
+              {users.map((u) => (
+                <li key={u.id}>
+                  <Button
+                    variant="bare"
+                    onClick={() => devSignIn(u.email)}
+                    disabled={busy !== null}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-control px-4 py-2 text-left transition-colors duration-150 not-data-disabled:hover:border-primary not-data-disabled:hover:bg-primary-subtle focus-ring data-disabled:opacity-60"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-heading">{u.is_super_admin ? "Super admin" : `Vendor · ${u.org_names}`}</span>
+                      <span className="block truncate text-body-2 text-muted">{u.email}</span>
+                    </span>
+                    <ArrowRight2 className="size-4 shrink-0 text-icon-default" aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
-        <div className="pt-4 border-t border-outline-variant">
-          <Link href="/" className="inline-flex items-center gap-2 font-body text-body-sm text-on-surface-variant hover:text-on-surface">
-            <Store className="size-4" aria-hidden="true" />
-            View storefront
-          </Link>
+        <div className="border-t border-divider pt-4">
+          <ButtonLink href="/" variant="link" icon={Shop}>View storefront</ButtonLink>
         </div>
-      </div>
+      </Card>
     </main>
   );
 }

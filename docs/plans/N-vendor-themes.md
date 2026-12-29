@@ -1,6 +1,7 @@
 # N — Vendor themes
 
 Status: **built** (N1–N5; design approved by the owner on 2026-12-28). Live since 2026-12-29, with Yangla on Gallery, except the picker (N4), which goes live with the merge of `n-theme-picker`
+Since plan [U](U-design-system.md) the files have moved: themes are in `web/components/vendor-themes/` and `web/styles/vendor-themes.css`, and the attribute is `data-vendor-theme`
 Touches: [web](../system/web.md), [data-model](../system/data-model.md), [api](../system/api.md)
 
 **TL;DR** — A vendor picks a theme for its own shop (`<slug>.yangla.store`) on **Admin → Store page**. Two themes: *Classic* (today's

@@ -1,8 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { FilterSelect } from "@/components/ds/table-toolbar";
 import { adminApi } from "@/lib/api";
-import { FilterSelect } from "./list/search-input";
 import { adminKeys } from "./query-keys";
 
 const optionParams = { per_page: 100, sort: "name" } as const;
@@ -35,38 +35,15 @@ export function useCategories() {
 /** Platform screens: narrow a list to one vendor ("" = all vendors). */
 export function VendorFilter({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const vendors = useVendorOptions();
-  return (
-    <FilterSelect id="vendor-filter" label="Vendor" value={value} onChange={onChange}>
-      <option value="">All vendors</option>
-      {vendors.data?.map((v) => (
-        <option key={v.id} value={v.id}>
-          {v.name}
-        </option>
-      ))}
-    </FilterSelect>
-  );
+  const options = (vendors.data ?? []).map((v) => ({ value: v.id, label: v.name }));
+  return <FilterSelect id="vendor-filter" label="Vendor" allLabel="All vendors" value={value} onChange={onChange} options={options} />;
 }
 
 /** Narrow a product list to a category (its subcategories included). */
 export function CategoryFilter({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const cats = useCategories();
-  const parents = cats.data?.filter((c) => !c.parent_id) ?? [];
-  return (
-    <FilterSelect id="category-filter" label="Category" value={value} onChange={onChange}>
-      <option value="">All categories</option>
-      {parents.map((p) => [
-        <option key={p.id} value={p.id}>
-          {p.name}
-        </option>,
-        ...(cats.data ?? [])
-          .filter((c) => c.parent_id === p.id)
-          .map((c) => (
-            <option key={c.id} value={c.id}>
-              {"  "}
-              {c.name}
-            </option>
-          )),
-      ])}
-    </FilterSelect>
-  );
+  const cats = useCategories().data ?? [];
+  const options = cats
+    .filter((c) => !c.parent_id)
+    .flatMap((p) => [{ value: p.id, label: p.name }, ...cats.filter((c) => c.parent_id === p.id).map((c) => ({ value: c.id, label: c.name, note: p.name }))]);
+  return <FilterSelect id="category-filter" label="Category" allLabel="All categories" value={value} onChange={onChange} options={options} />;
 }

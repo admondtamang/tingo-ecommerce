@@ -23,6 +23,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Two root layouts (TINGO and vendor shops), so unknown addresses need a page of their own.
+    globalNotFound: true,
+    optimizePackageImports: ["iconsax-reactjs"],
+  },
   images: s3RemotePattern(),
   turbopack: {
     rules: {

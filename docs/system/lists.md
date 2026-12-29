@@ -31,6 +31,13 @@ flowchart LR
     T -- sort / page / filter --> URL
     W[Any write] -- invalidate adminKeys --> Q
 ```
+| Part | Where |
+|---|---|
+| `DataTable` (loading, empty, error with "Try again", phone cards, pinned columns), `Pagination` | `components/ds/data-table.tsx` |
+| `TableToolbar`, `SearchInput`, `FilterSelect` (a search box above 20 options) | `components/ds/table-toolbar.tsx` |
+| `DateRangeFilter`: one filter for `from` and `to` | `components/ds/date-picker.tsx` |
+| `useListParams` (URL state), `ListBox`, `SortSelect` (phones), `usePlatformList` | `components/admin/list/use-list-params.ts`, `components/admin/common.tsx` |
+
 Paging, sort and filters `router.push` (Back works); search-only changes replace. Any change other than the page resets
 to page 1.
 
@@ -39,4 +46,6 @@ At 50k products / 200k orders some sorts still exceed 50 ms (orders default 66�
 product sorts by title/price/stock 350–410 ms). Fixes are listed in the F plan §6. The storefront still loads all
 products (F6–F7 not built).
 
-Verified against: `main` @ 72155b4; currency sort `o-vendor-currency` @ O3; phone search `r-order-history`, 2026-12-29
+Date filters are days in UTC, in the API too: "Today" in Nepal starts at 05:45, so earlier orders count as yesterday's.
+
+Verified against: branch `u-design-system`, 2026-12-29 (admin web); `main` @ 72155b4; currency sort `o-vendor-currency` @ O3; phone search `r-order-history`, 2026-12-29
