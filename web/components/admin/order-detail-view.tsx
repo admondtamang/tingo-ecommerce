@@ -135,7 +135,7 @@ export function OrderDetailView({ params }: { params: Promise<{ id: string }> })
               </section>
               <TrackingCard order={order} queryKey={key} />
               <CustomerCard order={order}>
-                <CustomerOrders order={order} listHref={links.customerOrders(order.email ?? order.phone ?? "")} />
+                <CustomerOrders order={order} listHref={links.customerOrders(order.phone ?? order.email ?? "")} />
               </CustomerCard>
               {links.primaryOrder && <RelatedPackages number={order.number} current={order.id} href={links.primaryOrder(order.number)} />}
             </aside>

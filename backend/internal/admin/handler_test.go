@@ -349,4 +349,7 @@ func TestConcurrentCancelRestocksOnce(t *testing.T) {
 	if n := column(t, d, `SELECT count(*)::text FROM order_events`); n != "1" {
 		t.Fatalf("%s events, want 1", n)
 	}
+	if n := column(t, d, `SELECT count(*)::text FROM outbox WHERE topic = 'email.package_status'`); n != "1" {
+		t.Fatalf("%s emails to the shopper, want 1", n)
+	}
 }
