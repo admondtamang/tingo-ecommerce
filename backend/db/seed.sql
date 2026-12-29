@@ -45,6 +45,12 @@ FROM (VALUES
 ) AS d(slug, description, banner)
 WHERE v.slug = d.slug;
 
+-- Yangla's own site uses the Gallery theme with its own photos (plan N).
+UPDATE vendors SET theme = 'gallery', logo_url = '/vendors/yangla/logo.png',
+    photos = ARRAY['/vendors/yangla/tee-white-street.jpg', '/vendors/yangla/tee-white-back.jpg', '/vendors/yangla/tee-white-reading.jpg',
+                   '/vendors/yangla/hoodie-white-terrace.jpg', '/vendors/yangla/hoodies-team.jpg', '/vendors/yangla/hoodie-navy-back.jpg']
+WHERE slug = 'yangla-clothing';
+
 INSERT INTO categories (name, slug, position) VALUES
     ('Tops', 'tops', 1),
     ('Hoodies', 'hoodies', 2),
